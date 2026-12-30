@@ -1,0 +1,87 @@
+start_outage:
+  fields:
+    entry_id:
+      required: false
+      selector:
+        text:
+    start:
+      required: false
+      example: "2026-12-30T13:00:00+01:00"
+      selector:
+        text:
+    source:
+      required: false
+      default: manual
+      selector:
+        select:
+          options:
+            - live
+            - recovered
+            - restored
+            - manual
+            - startup
+    note:
+      required: false
+      example: "Planned maintenance"
+      selector:
+        text:
+          multiline: true
+
+end_outage:
+  fields:
+    entry_id:
+      required: false
+      selector:
+        text:
+    end:
+      required: false
+      example: "2026-12-30T13:15:00+01:00"
+      selector:
+        text:
+    source:
+      required: false
+      default: manual
+      selector:
+        select:
+          options:
+            - live
+            - recovered
+            - startup
+            - manual
+    note:
+      required: false
+      example: "Maintenance finished"
+      selector:
+        text:
+          multiline: true
+
+import_events:
+  fields:
+    entry_id:
+      required: false
+      selector:
+        text:
+    events:
+      required: false
+      selector:
+        object:
+    path:
+      required: false
+      example: "power_outages_import.json"
+      selector:
+        text:
+
+export_events:
+  fields:
+    entry_id:
+      required: false
+      selector:
+        text:
+    format:
+      required: false
+      default: json
+      selector:
+        select:
+          options:
+            - json
+            - csv

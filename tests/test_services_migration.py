@@ -349,7 +349,7 @@ async def test_imported_history_survives_reload_and_diagnostics(
 
     diagnostics = await async_get_config_entry_diagnostics(hass, entry)
     assert diagnostics["domain"] == DOMAIN
-    assert diagnostics["version"] == "1.0.0"
+    assert diagnostics["version"] == "1.1.0"
     assert diagnostics["entry"]["entry_id"] == entry.entry_id
     assert diagnostics["runtime"]["loaded"] is True
     assert diagnostics["runtime"]["grid_state"] == "on"

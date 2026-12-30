@@ -44,13 +44,16 @@ for (const match of optionalUses) {
   const after = css.slice(match.index + match[0].length);
   check(/^\s*,/.test(after), `optional token lacks fallback: ${match[0]}var(...)`);
 }
-for (const token of ["--halcyon-surface", "--halcyon-surface-2", "--halcyon-text", "--halcyon-text-2", "--halcyon-muted", "--halcyon-line", "--halcyon-accent", "--halcyon-on", "--halcyon-blue", "--halcyon-yellow", "--halcyon-red", "--halcyon-green", "--hx-g"]) {
+for (const token of ["--halcyon-surface", "--halcyon-surface-2", "--halcyon-surface-3", "--halcyon-bg-2", "--halcyon-hi", "--halcyon-text", "--halcyon-text-2", "--halcyon-ink", "--halcyon-strong", "--halcyon-faint", "--halcyon-muted", "--halcyon-line", "--halcyon-line-width", "--halcyon-accent", "--halcyon-accent-2", "--halcyon-accent-3", "--halcyon-accent-text", "--halcyon-on", "--halcyon-on-ink", "--halcyon-blue", "--halcyon-yellow", "--halcyon-red", "--halcyon-green", "--halcyon-warn-text", "--halcyon-font", "--halcyon-font-display", "--halcyon-number-font", "--halcyon-number-weight", "--halcyon-num-font", "--halcyon-num-weight", "--halcyon-num-spacing", "--halcyon-display-spacing", "--halcyon-label-font", "--halcyon-label-case", "--halcyon-label-spacing", "--halcyon-weight-shift", "--halcyon-pill", "--halcyon-round", "--halcyon-pad", "--halcyon-gap", "--halcyon-zoom", "--halcyon-blur", "--halcyon-card-shadow", "--halcyon-well-shadow", "--halcyon-tile-shadow", "--halcyon-on-shadow", "--hx-g"]) {
   check(css.includes(`var(${token},`), `Halcyon token used with fallback: ${token}`);
 }
 check(/ha-card\.po-card[\s\S]*?container-type:\s*inline-size/.test(css), "card is a local query container");
 check(/container-name:\s*po-card/.test(css), "card container has a name");
 check(/zoom:\s*var\(--halcyon-zoom,\s*1\)/.test(css), "Halcyon zoom token has a neutral fallback");
 check(/@container\s+po-card\b/.test(css) && /@container\s+po-editor\b/.test(css), "layout responds to local container queries");
+check(/@container\s+po-card\s+\(min-width:\s*760px\)/.test(css) && /\.po-layout\s*\{/.test(css) && /\.po-col\s*\{/.test(css), "desktop two-column layout is defined with local containers");
+check(/\.po-editor[^{]*:focus-visible|input:focus-visible|select:focus-visible|\.po-field input:focus-visible/.test(css), "theme-aware keyboard focus styles are defined");
+check(/\.po-card[^}]*:hover|:hover[^}]*var\(--po-surface-raised/.test(css), "theme-aware hover styles are defined");
 check(/--po-fw-number:\s*calc\(var\(--halcyon-number-weight,\s*var\(--halcyon-num-weight/.test(css), "numeric weight reads Halcyon tokens with fallback");
 check(/--po-gap:\s*calc\(12px \* var\(--halcyon-gap,\s*1\)\)/.test(css) && /--po-pad:\s*calc\(16px \* var\(--halcyon-pad,\s*1\)\)/.test(css), "Halcyon density multipliers have neutral fallbacks");
 check(/--po-tone-grid:\s*var\(--halcyon-blue/.test(css) && /--po-tone-battery:\s*var\(--halcyon-yellow/.test(css) && /--po-tone-outage:\s*var\(--halcyon-red/.test(css) && /--po-tone-ok:\s*var\(--halcyon-green/.test(css), "semantic accents follow Halcyon tokens");
@@ -67,13 +70,35 @@ check(!/<script/i.test(source) && !/eval\s*\(/.test(source), "card does not eval
 const readme = read("README.md");
 const readmePl = read("README.pl.md");
 const changelog = read("CHANGELOG.md");
-check(readme.includes(`?v=${pkg.version}`), "README installation query uses current version");
-check(readme.includes("Halcyon is optional. Power Outages Card works without Halcyon and uses Home Assistant-compatible fallback styles."), "README states the optional-Halcyon contract");
-for (const section of ["## Requirements", "## Installation", "## Configuration", "## Entities", "## Dashboard card", "## Services", "## Optional Halcyon styling", "## Troubleshooting"]) {
+const credits = read("CREDITS.md");
+const halcyonRepo = "https://github.com/M1ck0/halcyon";
+const mainShot = "docs/images/power-outages-halcyon.png";
+const fallbackShot = "docs/images/power-outages-home-assistant.png";
+for (const [name, file] of [["README.md", readme], ["README.pl.md", readmePl]]) {
+  check(file.includes(pkg.version), `${name} documents current version ${pkg.version}`);
+  check(file.includes(`](${mainShot})`), `${name} embeds the main Halcyon screenshot`);
+  check(file.includes(`](${fallbackShot})`), `${name} embeds the Home Assistant fallback screenshot`);
+  check(file.includes(`(${halcyonRepo})`), `${name} credits Halcyon with the repository link`);
+  check(file.includes("[docs/TECHNICAL.md](docs/TECHNICAL.md)"), `${name} links the technical reference`);
+  check(file.includes("[CREDITS.md](CREDITS.md)"), `${name} links CREDITS.md`);
+  check(file.includes("(LICENSE)"), `${name} links the licence`);
+}
+for (const section of ["## What you get", "## Installation", "### Requirements", "### HACS or Home Assistant Marketplace", "### Manual installation", "## Configuration", "## Add the card to your dashboard", "## Appearance", "## Notifications", "## FAQ and troubleshooting", "## Updating", "## Credits", "## License"]) {
   check(readme.includes(section), `README section ${section}`);
 }
-check(readmePl.includes(`?v=${pkg.version}`), "Polish README uses current version query");
-check(readmePl.includes("Halcyon jest opcjonalny"), "Polish README states optional Halcyon contract");
+for (const section of ["## Najważniejsze funkcje", "## Instalacja", "### Wymagania", "### HACS lub Home Assistant Marketplace", "### Instalacja ręczna", "## Konfiguracja", "## Dodanie karty do dashboardu", "## Wygląd", "## Powiadomienia", "## Najczęstsze pytania i rozwiązywanie problemów", "## Aktualizacja", "## Podziękowania", "## Licencja"]) {
+  check(readmePl.includes(section), `Polish README section ${section}`);
+}
+const headings = (text) => [...text.matchAll(/^(#+) /gm)].map((match) => match[1].length);
+check(JSON.stringify(headings(readme)) === JSON.stringify(headings(readmePl)), "English and Polish README have the same heading structure");
+for (const file of [readme, readmePl]) {
+  for (const internal of ["## Entities", "## Services", "## Architecture", "## Development"]) {
+    check(!file.includes(internal), `main README omits internal section ${internal}`);
+  }
+  check((file.match(/^```/gm) || []).length === 2, "README has one short optional YAML example");
+}
+check(credits.includes(halcyonRepo) && credits.includes("M1ck0") && credits.includes(mainShot), "CREDITS.md attributes Halcyon with author, repository and screenshot");
+check(read("docs/release-notes/1.1.0.en.md").includes(halcyonRepo) && read("docs/release-notes/1.1.0.pl.md").includes(halcyonRepo), "release notes credit Halcyon in both languages");
 check(changelog.includes(`## ${pkg.version} — `), "CHANGELOG contains the current version");
 check(read("LICENSE").includes("MIT License"), "LICENSE is MIT");
 

@@ -35,7 +35,6 @@ from .const import (
     EVENT_POWER_RESTORED,
     GRID_STATE_OFF,
     GRID_STATE_ON,
-    NOTIFICATIONS,
     START_CONFIRM_DELAY,
     START_SOURCES,
     STATE_BATTERY,
@@ -44,6 +43,11 @@ from .const import (
     STORAGE_KEY,
     STORAGE_VERSION,
     TICK_INTERVAL,
+)
+from .notifications import (
+    async_get_notification_catalog,
+    build_notification_payload,
+    resolve_notification_language,
 )
 from .stats import (
     build_stats,
@@ -277,20 +281,34 @@ class OutageManager:
         payload = {"entry_id": self.entry.entry_id, **data}
         self.hass.bus.async_fire(event_type, payload)
 
-    def _notification_texts(self) -> dict[str, dict[str, str]]:
-        language = (self.hass.config.language or "en").lower()
-        return NOTIFICATIONS["pl" if language.startswith("pl") else "en"]
+    def notification_language(self) -> str:
+        """Return the notification catalog language from Home Assistant's config.
+
+        HA Core 2026.12 provides the configured instance language through
+        ``hass.config.language``. It does not persist a per-user UI language in
+        the auth user or mobile_app registration, and the integration must not
+        read browser storage or guess from the operating system. A single
+        recipient therefore uses this configured language; any value other than
+        exact ``pl`` (or a missing value) falls back to English.
+        """
+        return resolve_notification_language(self.hass.config.language)
 
     async def _async_notify(self, kind: str, **values: Any) -> None:
         if not self.notify_service:
             return
-        template = self._notification_texts().get(kind)
-        if template is None:
+        try:
+            catalog = await async_get_notification_catalog(self.hass, self.notification_language())
+            payload = build_notification_payload(catalog, kind, values)
+        except Exception:  # noqa: BLE001 - notifications must never stop detection
+            _LOGGER.exception("Unable to build notification through notify.%s", self.notify_service)
             return
-        payload: dict[str, Any] = {
-            "title": template["title"],
-            "message": template["message"].format(**values),
-        }
+        if payload is None:
+            _LOGGER.warning(
+                "Notification template %s is unavailable for language %s; notification skipped",
+                kind,
+                self.notification_language(),
+            )
+            return
         if kind == "power_lost" and self.notify_service.startswith("mobile_app_"):
             payload["data"] = {"push": {"interruption-level": "critical"}}
         if not self.hass.services.has_service("notify", self.notify_service):
@@ -571,7 +589,7 @@ class OutageManager:
                 notification,
                 start=format_clock(start_dt, self.tz),
                 end=format_clock(ended, self.tz),
-                duration=format_duration_notification(duration, self.hass.config.language or "en"),
+                duration=format_duration_notification(duration, self.notification_language()),
             )
         self._notify_listeners()
         return event

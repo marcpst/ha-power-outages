@@ -1,18 +1,29 @@
 /* Power Outages Card — dedicated read-only Lovelace card for the Power Outages integration.
  * Visual layer follows Halcyon tokens when a theme provides them and keeps complete
  * Home Assistant / local fallbacks. No runtime dependencies, network calls or service calls. */
-const CARD_VERSION = "1.0.0";
+const CARD_VERSION = "1.1.0";
 const CARD_TYPE = "power-outages-card";
 const EDITOR_TYPE = "power-outages-card-editor";
 const STYLE = `/* Power Outages Card — semantic visual layer for Halcyon and plain Home Assistant themes.
- * Halcyon tokens are read first when a theme supplies them. Every optional token has a
- * comma fallback; Home Assistant and Canvas system values keep the card usable alone. */
+ * Each role follows the same hierarchy: real Halcyon token, standard Home Assistant token,
+ * then a local/Canvas fallback. No JavaScript theme detection and no theme files are needed. */
 :host {
+  /* Native type primitives: Home Assistant first, local fallback last. */
   --po-font-base: var(--ha-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
   --po-font-heading-base: var(--ha-font-family-heading, var(--po-font-base));
+  --po-fs-xs: var(--ha-font-size-xs, 10px);
+  --po-fs-s: var(--ha-font-size-s, 12px);
+  --po-fs-m: var(--ha-font-size-m, 14px);
+  --po-fs-l: var(--ha-font-size-l, 16px);
+  --po-fs-xl: var(--ha-font-size-xl, 20px);
+  --po-lh-condensed: var(--ha-line-height-condensed, 1.2);
+  --po-lh-normal: var(--ha-line-height-normal, 1.5);
+
+  /* Typography roles: Halcyon font/shape/weight tokens -> Home Assistant -> local. */
   --po-font-role: var(--halcyon-font, var(--po-font-base));
   --po-font-heading-role: var(--halcyon-font-display, var(--po-font-heading-base));
   --po-font-number-role: var(--halcyon-number-font, var(--halcyon-num-font, var(--po-font-heading-base)));
+  --po-label-font: var(--halcyon-label-font, var(--po-font-base));
   --po-fw-body: calc(var(--ha-font-weight-body, var(--ha-font-weight-normal, 400)) + var(--halcyon-weight-shift, 0));
   --po-fw-medium: calc(var(--ha-font-weight-medium, 500) + var(--halcyon-weight-shift, 0));
   --po-fw-semibold: calc(var(--ha-font-weight-semibold, 600) + var(--halcyon-weight-shift, 0));
@@ -23,43 +34,53 @@ const STYLE = `/* Power Outages Card — semantic visual layer for Halcyon and p
   --po-letter-number: var(--halcyon-num-spacing, -0.02em);
   --po-letter-label: var(--halcyon-label-spacing, normal);
   --po-label-case: var(--halcyon-label-case, none);
-  --po-label-font: var(--halcyon-label-font, var(--po-font-base));
 
   /* Surfaces and ink: Halcyon -> Home Assistant -> local/Canvas. */
   --po-surface: var(--halcyon-surface, var(--ha-card-background, var(--card-background-color, Canvas)));
-  --po-surface-tile: var(--halcyon-surface-2, color-mix(in srgb, var(--halcyon-text, var(--primary-text-color, CanvasText)) 6%, var(--po-surface)));
-  --po-surface-well: var(--halcyon-surface, color-mix(in srgb, var(--primary-text-color, CanvasText) 8%, transparent));
+  --po-surface-tile: var(--halcyon-surface-2, color-mix(in srgb, var(--primary-text-color, CanvasText) 6%, var(--po-surface)));
+  --po-surface-raised: var(--halcyon-surface-3, color-mix(in srgb, var(--primary-text-color, CanvasText) 12%, var(--po-surface)));
+  --po-surface-well: var(--halcyon-bg-2, var(--secondary-background-color, color-mix(in srgb, var(--primary-text-color, CanvasText) 8%, transparent)));
   --po-ink: var(--halcyon-text, var(--primary-text-color, CanvasText));
-  --po-ink-strong: var(--halcyon-strong, var(--halcyon-text, var(--primary-text-color, CanvasText)));
+  --po-ink-strong: var(--halcyon-strong, var(--primary-text-color, CanvasText));
   --po-ink-secondary: var(--halcyon-text-2, var(--secondary-text-color, var(--po-ink)));
   --po-ink-muted: var(--halcyon-muted, var(--secondary-text-color, color-mix(in srgb, var(--po-ink) 72%, var(--po-surface))));
   --po-ink-faint: var(--halcyon-faint, var(--secondary-text-color, color-mix(in srgb, var(--po-ink) 55%, var(--po-surface))));
   --po-line: var(--halcyon-line, var(--ha-card-border-color, var(--divider-color, color-mix(in srgb, var(--po-ink) 18%, transparent))));
   --po-line-soft: color-mix(in srgb, var(--po-line) 62%, transparent);
+  --po-hi: var(--halcyon-hi, var(--primary-text-color, CanvasText));
   --po-accent: var(--halcyon-accent, var(--primary-color, var(--accent-color, var(--po-ink))));
-  --po-accent-ink: var(--halcyon-accent-text, var(--halcyon-accent, var(--primary-color, var(--po-ink))));
+  --po-accent-hover: var(--halcyon-accent-2, var(--po-accent));
+  --po-accent-pressed: var(--halcyon-accent-3, var(--po-accent-hover));
+  --po-accent-ink: var(--halcyon-accent-text, var(--primary-color, var(--po-accent)));
+  --po-focus: var(--halcyon-accent-text, var(--primary-color, var(--po-accent)));
   --po-on: var(--halcyon-on, var(--state-active-color, var(--primary-color, var(--po-accent))));
   --po-on-ink: var(--halcyon-on-ink, var(--halcyon-ink, var(--text-primary-color, var(--po-ink))));
   --po-active-gradient: var(--hx-g, none);
   --po-active-shadow: var(--halcyon-on-shadow, none);
 
-  /* Semantic accents; all are overridable through Halcyon tokens. */
-  --po-tone-grid: var(--halcyon-blue, var(--primary-color, #2f6fa8));
-  --po-tone-battery: var(--halcyon-yellow, var(--halcyon-warn, #96721f));
+  /* Semantic accents: Halcyon status tokens -> semantic Home Assistant colours -> local. */
+  --po-tone-grid: var(--halcyon-blue, var(--info-color, var(--primary-color, #2f6fa8)));
+  --po-tone-battery: var(--halcyon-yellow, var(--warning-color, #96721f));
   --po-tone-outage: var(--halcyon-red, var(--error-color, #c6453f));
   --po-tone-ok: var(--halcyon-green, var(--success-color, #2b8a5f));
   --po-tone-neutral: var(--halcyon-muted, var(--secondary-text-color, var(--po-ink-secondary)));
-  --po-meter-track: color-mix(in srgb, var(--po-ink) 10%, transparent);
+  --po-tone-grid-text: color-mix(in srgb, var(--po-tone-grid) 55%, var(--po-ink-strong));
+  --po-tone-battery-text: var(--halcyon-warn-text, var(--warning-color, var(--po-ink-strong)));
+  --po-tone-outage-text: color-mix(in srgb, var(--po-tone-outage) 55%, var(--po-ink-strong));
+  --po-tone-ok-text: color-mix(in srgb, var(--po-tone-ok) 55%, var(--po-ink-strong));
+  --po-tone-neutral-text: color-mix(in srgb, var(--po-tone-neutral) 75%, var(--po-ink-strong));
+  --po-meter-track: var(--po-surface-well);
 
   /* Shape, depth and density. */
   --po-radius-card: var(--ha-card-border-radius, calc(22px * var(--halcyon-round, 1)));
   --po-radius-tile: calc(20px * var(--halcyon-round, 1));
   --po-radius-control: calc(12px * var(--halcyon-round, 1));
   --po-radius-pill: calc(var(--halcyon-pill, 999px) * var(--halcyon-round, 1));
+  --po-radius-badge: var(--ha-badge-border-radius, var(--po-radius-pill));
   --po-border-width: var(--halcyon-line-width, var(--ha-card-border-width, 1px));
-  --po-card-shadow: var(--ha-card-box-shadow, none);
+  --po-card-shadow: var(--halcyon-card-shadow, var(--ha-card-box-shadow, none));
   --po-tile-shadow: var(--halcyon-tile-shadow, none);
-  --po-well-shadow: var(--halcyon-well-shadow, var(--halcyon-tile-shadow, none));
+  --po-well-shadow: var(--halcyon-well-shadow, none);
   --po-gap: calc(12px * var(--halcyon-gap, 1));
   --po-pad: calc(16px * var(--halcyon-pad, 1));
   --po-glass-depth: max(0, calc(var(--halcyon-blur, 1) - 1));
@@ -69,9 +90,9 @@ const STYLE = `/* Power Outages Card — semantic visual layer for Halcyon and p
   display: block;
   color: var(--po-ink);
   font-family: var(--po-font-role);
-  font-size: var(--ha-font-size-m, 14px);
+  font-size: var(--po-fs-m);
   font-weight: var(--po-fw-body);
-  line-height: var(--ha-line-height-normal, 1.5);
+  line-height: var(--po-lh-normal);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -94,9 +115,9 @@ ha-card.po-card {
   -webkit-backdrop-filter: blur(var(--po-glass-blur)) saturate(var(--po-glass-saturation));
   backdrop-filter: blur(var(--po-glass-blur)) saturate(var(--po-glass-saturation));
   font-family: var(--po-font-role);
-  font-size: var(--ha-font-size-m, 14px);
+  font-size: var(--po-fs-m);
   font-weight: var(--po-fw-body);
-  line-height: var(--ha-line-height-normal, 1.5);
+  line-height: var(--po-lh-normal);
 }
 
 .po-shell {
@@ -105,6 +126,28 @@ ha-card.po-card {
   gap: calc(var(--po-gap) * 1.1);
   padding: var(--po-pad);
   min-width: 0;
+}
+
+.po-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: calc(var(--po-gap) * 1.1);
+  align-items: start;
+  min-width: 0;
+}
+.po-col {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--po-gap) * 1.1);
+  min-width: 0;
+  container-type: inline-size;
+  container-name: po-col;
+}
+@container po-card (min-width: 760px) {
+  .po-layout {
+    grid-template-columns: minmax(0, 0.86fr) minmax(0, 1.14fr);
+    gap: var(--po-gap);
+  }
 }
 
 /* Header */
@@ -131,8 +174,9 @@ ha-card.po-card {
   height: 36px;
   border-radius: var(--po-radius-control);
   color: var(--po-accent-ink);
-  background: color-mix(in srgb, var(--po-accent) 14%, transparent);
-  box-shadow: var(--po-well-shadow);
+  background-color: color-mix(in srgb, var(--po-accent) 14%, transparent);
+  background-image: var(--po-active-gradient);
+  box-shadow: var(--po-active-shadow);
 }
 .po-brand svg { width: 20px; height: 20px; }
 .po-title {
@@ -174,11 +218,16 @@ ha-card.po-card {
   background: currentColor;
   box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 22%, transparent);
 }
-.po-tone-grid { color: var(--po-tone-grid); }
-.po-tone-battery { color: var(--po-tone-battery); }
-.po-tone-outage { color: var(--po-tone-outage); }
-.po-tone-ok { color: var(--po-tone-ok); }
-.po-tone-neutral { color: var(--po-tone-neutral); }
+.po-tone-grid { color: var(--po-tone-grid-text); }
+.po-tone-battery { color: var(--po-tone-battery-text); }
+.po-tone-outage { color: var(--po-tone-outage-text); }
+.po-tone-ok { color: var(--po-tone-ok-text); }
+.po-tone-neutral { color: var(--po-tone-neutral-text); }
+.po-tone-grid .po-dot { background: var(--po-tone-grid); }
+.po-tone-battery .po-dot { background: var(--po-tone-battery); }
+.po-tone-outage .po-dot { background: var(--po-tone-outage); }
+.po-tone-ok .po-dot { background: var(--po-tone-ok); }
+.po-tone-neutral .po-dot { background: var(--po-tone-neutral); }
 
 /* Hero tiles */
 .po-hero {
@@ -202,7 +251,7 @@ ha-card.po-card {
   background: color-mix(in srgb, var(--po-tone-outage) 6%, var(--po-surface-tile));
 }
 .po-tile-label {
-  color: var(--po-ink-muted);
+  color: var(--po-ink-secondary);
   font-family: var(--po-label-font);
   font-size: var(--ha-font-size-s, 12px);
   font-weight: var(--po-fw-medium);
@@ -274,8 +323,8 @@ ha-card.po-card {
   font-family: var(--po-label-font);
   font-size: var(--ha-font-size-xs, 11px);
   font-weight: var(--po-fw-semibold);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  letter-spacing: var(--po-letter-label);
+  text-transform: var(--po-label-case);
 }
 .po-stats {
   display: grid;
@@ -308,12 +357,12 @@ ha-card.po-card {
   font-family: var(--po-font-heading-role);
   font-size: var(--ha-font-size-l, 16px);
   font-variant-numeric: tabular-nums;
-  letter-spacing: -0.01em;
+  letter-spacing: var(--po-letter-number);
 }
 .po-stat-value--duration {
   font-family: var(--po-font-heading-role);
   font-size: var(--ha-font-size-l, 16px);
-  letter-spacing: -0.01em;
+  letter-spacing: var(--po-letter-title);
 }
 .po-stat-value--number {
   font-family: var(--po-font-number-role);
@@ -322,7 +371,7 @@ ha-card.po-card {
   font-variant-numeric: tabular-nums;
   letter-spacing: var(--po-letter-number);
 }
-.po-stat-value--empty { color: var(--po-ink-faint); }
+.po-stat-value--empty { color: var(--po-ink-muted); }
 .po-stat-sub {
   color: var(--po-ink-secondary);
   font-size: var(--ha-font-size-s, 12px);
@@ -356,7 +405,7 @@ ha-card.po-card {
   font-weight: var(--po-fw-medium);
 }
 .po-period-caption {
-  color: var(--po-ink-faint);
+  color: var(--po-ink-muted);
   font-size: var(--ha-font-size-xs, 11px);
   font-weight: var(--po-fw-body);
   white-space: nowrap;
@@ -371,7 +420,7 @@ ha-card.po-card {
   line-height: 1.1;
   white-space: nowrap;
 }
-.po-period-pct--empty { color: var(--po-ink-faint); }
+.po-period-pct--empty { color: var(--po-ink-muted); }
 .po-meter {
   display: block;
   height: 6px;
@@ -410,7 +459,7 @@ ha-card.po-card {
   font-size: var(--ha-font-size-s, 12px);
 }
 .po-notes li { display: flex; align-items: flex-start; gap: 6px; }
-.po-note-icon { width: 15px; height: 15px; flex: 0 0 auto; margin-top: 1px; color: var(--po-tone-battery); }
+.po-note-icon { width: 15px; height: 15px; flex: 0 0 auto; margin-top: 1px; color: var(--po-tone-battery-text); }
 
 /* History */
 .po-table {
@@ -434,13 +483,13 @@ ha-card.po-card {
 }
 .po-row + .po-row { border-top: 1px solid var(--po-line-soft); }
 .po-row--head {
-  color: var(--po-ink-muted);
-  background: color-mix(in srgb, var(--po-ink) 4%, transparent);
+  color: var(--po-ink-secondary);
+  background: color-mix(in srgb, var(--po-hi) 4%, transparent);
   font-family: var(--po-label-font);
   font-size: var(--ha-font-size-xs, 11px);
   font-weight: var(--po-fw-semibold);
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+  letter-spacing: var(--po-letter-label);
+  text-transform: var(--po-label-case);
 }
 .po-cell { min-width: 0; overflow-wrap: anywhere; }
 .po-cell--start, .po-cell--end {
@@ -459,21 +508,22 @@ ha-card.po-card {
   align-items: center;
   gap: 5px;
   padding: 3px 8px;
-  border-radius: var(--po-radius-pill);
+  border-radius: var(--po-radius-badge);
   border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
   background: color-mix(in srgb, currentColor 11%, transparent);
   font-size: var(--ha-font-size-xs, 11px);
   font-weight: var(--po-fw-semibold);
   white-space: nowrap;
 }
-.po-badge--ongoing { color: var(--po-tone-outage); }
-.po-badge--finished { color: var(--po-tone-neutral); }
+.po-badge--ongoing { color: var(--po-tone-outage-text); }
+.po-badge--finished { color: var(--po-tone-neutral-text); }
 .po-badge-dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: currentColor;
 }
+.po-badge--ongoing .po-badge-dot { background: var(--po-tone-outage); }
 .po-table--empty { background: transparent; border-style: dashed; box-shadow: none; }
 .po-empty {
   margin: 0;
@@ -484,8 +534,8 @@ ha-card.po-card {
 }
 .po-more {
   margin: 0;
-  color: var(--po-ink-faint);
-  font-size: var(--ha-font-size-xs, 11px);
+  color: var(--po-ink-muted);
+  font-size: var(--ha-font-size-s, 12px);
   text-align: right;
 }
 
@@ -503,7 +553,7 @@ ha-card.po-card {
   width: 44px;
   height: 44px;
   border-radius: var(--po-radius-control);
-  color: var(--po-ink-muted);
+  color: var(--po-ink-faint);
   background: var(--po-surface-tile);
 }
 .po-empty-icon svg { width: 24px; height: 24px; }
@@ -513,6 +563,10 @@ ha-card.po-card {
 /* Compact configuration */
 .po-card--compact .po-shell {
   padding: calc(var(--po-pad) * 0.75);
+  gap: calc(var(--po-gap) * 0.85);
+}
+.po-card--compact .po-layout,
+.po-card--compact .po-col {
   gap: calc(var(--po-gap) * 0.85);
 }
 .po-card--compact .po-tile,
@@ -525,8 +579,28 @@ ha-card.po-card {
 .po-card--compact .po-section { gap: calc(var(--po-gap) * 0.5); }
 .po-card--compact .po-row { padding: 7px calc(var(--po-pad) * 0.65); }
 
-/* Local responsive layout driven by the card's own width. */
-@container po-card (max-width: 560px) {
+/* Theme-driven hover feedback for read-only surfaces. */
+@media (hover: hover) {
+  .po-tile:hover,
+  .po-stat:hover,
+  .po-period:hover,
+  .po-status-chip:hover { background-color: var(--po-surface-raised); }
+  .po-tile--live:hover {
+    background-color: color-mix(in srgb, var(--po-tone-outage) 6%, var(--po-surface-raised));
+  }
+  .po-row:not(.po-row--head):hover {
+    background-color: color-mix(in srgb, var(--po-hi) 5%, var(--po-surface-raised));
+  }
+  .po-field input:hover,
+  .po-field select:hover { border-color: var(--po-accent-hover); }
+}
+
+/* Local responsive layout driven by the card's own width and by each column. */
+@container po-card (max-width: 420px) {
+  .po-shell { gap: var(--po-gap); }
+  .po-head { flex-wrap: wrap; }
+}
+@container po-col (max-width: 560px) {
   .po-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .po-stat--last { grid-column: 1 / -1; }
   .po-periods { gap: calc(var(--po-gap) * 0.75); }
@@ -545,7 +619,7 @@ ha-card.po-card {
   }
   .po-cell--start { grid-area: start; }
   .po-cell--end { grid-area: end; }
-  .po-cell--duration { grid-area: duration; text-align: right; }
+  .po-cell--duration { grid-area: duration; text-align: right; white-space: normal; }
   .po-cell--status { grid-area: status; text-align: left; margin-top: 3px; }
   .po-cell--start::before,
   .po-cell--end::before,
@@ -558,9 +632,7 @@ ha-card.po-card {
   .po-cell--status::before { content: none; }
 }
 
-@container po-card (max-width: 420px) {
-  .po-shell { gap: var(--po-gap); }
-  .po-head { flex-wrap: wrap; }
+@container po-col (max-width: 420px) {
   .po-hero { grid-template-columns: 1fr; }
   .po-status-strip { grid-template-columns: 1fr; }
   .po-stats { grid-template-columns: 1fr; }
@@ -571,6 +643,15 @@ ha-card.po-card {
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .po-tile,
+  .po-stat,
+  .po-period,
+  .po-status-chip,
+  .po-row,
+  .po-field input,
+  .po-field select {
+    transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+  }
   .po-badge--ongoing .po-badge-dot { animation: po-pulse 1.8s ease-in-out infinite; }
 }
 @keyframes po-pulse {
@@ -617,10 +698,15 @@ ha-card.po-card {
   font: inherit;
   font-size: var(--ha-font-size-m, 14px);
 }
+.po-field input::placeholder { color: var(--po-ink-muted); opacity: 1; }
+.po-field input:active,
+.po-field select:active { border-color: var(--po-accent-pressed); }
 .po-field input:focus-visible,
-.po-field select:focus-visible {
-  outline: 2px solid var(--po-accent);
-  outline-offset: 1px;
+.po-field select:focus-visible,
+.po-field--check input:focus-visible {
+  outline: 2px solid var(--po-focus);
+  outline-offset: 2px;
+  border-color: var(--po-focus);
 }
 .po-field--check {
   flex-direction: row;
@@ -630,6 +716,7 @@ ha-card.po-card {
   font-size: var(--ha-font-size-m, 14px);
 }
 .po-field--check input { accent-color: var(--po-on); width: 16px; height: 16px; margin: 0; }
+.po-field--check input:focus-visible { border-radius: 4px; }
 .po-editor-note {
   margin: 0;
   color: var(--po-ink-muted);
@@ -1460,7 +1547,9 @@ function renderMarkup(vm, config) {
       + "</section>";
   }
 
-  return `<ha-card class="${cardClass}"><div class="po-shell" data-card-version="${CARD_VERSION}">${header}${hero}${statusStrip}${stats}${periods}${history}</div></ha-card>`;
+  const statusColumn = `<div class="po-col po-col--status">${hero}${statusStrip}${stats}</div>`;
+  const detailsColumn = `<div class="po-col po-col--details">${periods}${history}</div>`;
+  return `<ha-card class="${cardClass}"><div class="po-shell" data-card-version="${CARD_VERSION}">${header}<div class="po-layout">${statusColumn}${detailsColumn}</div></div></ha-card>`;
 }
 
 function stateSignature(hass, config, lang) {

@@ -1,5 +1,23 @@
 {
   "title": "Power Outages",
+  "notifications": {
+    "power_lost": {
+      "title": "⚡ POWER OUTAGE",
+      "message": "Mains power loss detected at {time}."
+    },
+    "power_restored": {
+      "title": "✅ POWER RESTORED",
+      "message": "⚡ Mains power has been restored.\n\nOutage start: {start}\nPower restored: {end}\nTime on backup power: {duration}"
+    },
+    "power_restored_short": {
+      "title": "✅ POWER RESTORED",
+      "message": "Mains power detected again at {time}."
+    },
+    "power_restored_startup": {
+      "title": "✅ POWER RESTORED",
+      "message": "Home Assistant restarted and mains power is available again.\n\nOutage start: {start}\nPower restored (approximate): {end}\nTime on backup power: {duration}"
+    }
+  },
   "config": {
     "step": {
       "user": {

@@ -1,7 +1,7 @@
 /* Power Outages Card — dedicated read-only Lovelace card for the Power Outages integration.
  * Visual layer follows Halcyon tokens when a theme provides them and keeps complete
  * Home Assistant / local fallbacks. No runtime dependencies, network calls or service calls. */
-const CARD_VERSION = "1.0.0";
+const CARD_VERSION = "1.1.0";
 const CARD_TYPE = "power-outages-card";
 const EDITOR_TYPE = "power-outages-card-editor";
 const STYLE = "__PO_STYLES__";
@@ -826,7 +826,9 @@ function renderMarkup(vm, config) {
       + "</section>";
   }
 
-  return `<ha-card class="${cardClass}"><div class="po-shell" data-card-version="${CARD_VERSION}">${header}${hero}${statusStrip}${stats}${periods}${history}</div></ha-card>`;
+  const statusColumn = `<div class="po-col po-col--status">${hero}${statusStrip}${stats}</div>`;
+  const detailsColumn = `<div class="po-col po-col--details">${periods}${history}</div>`;
+  return `<ha-card class="${cardClass}"><div class="po-shell" data-card-version="${CARD_VERSION}">${header}<div class="po-layout">${statusColumn}${detailsColumn}</div></div></ha-card>`;
 }
 
 function stateSignature(hass, config, lang) {

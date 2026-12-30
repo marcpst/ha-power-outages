@@ -1,297 +1,131 @@
 # Power Outages
 
-Niezależna integracja Home Assistant wraz z dedykowaną kartą Lovelace do monitorowania awarii
-zasilania, rejestracji historii, obliczania statystyk dostępności oraz opcjonalnych powiadomień.
-Projekt przenosi i modernizuje sprawdzone lokalne rozwiązanie archiwum awarii do kompletnej
-integracji gotowej do publikacji w Home Assistant Marketplace, bez zależności od prywatnych
-repozytoriów ani urządzeń.
+Power Outages obserwuje zasilanie Twojego domu w Home Assistant. Zapisuje historię awarii, pokazuje dostępność zasilania w czasie i może wysyłać powiadomienia na telefon.
 
-**English:** [README.md](README.md) · **Przewodnik migracji:** [docs/MIGRATION.md](docs/MIGRATION.md)
+![Karta Power Outages w motywie Halcyon](docs/images/power-outages-halcyon.png)
 
-## Funkcje
+*Karta Power Outages w motywie [Halcyon](https://github.com/M1ck0/halcyon) (Halcyon Modern Dark). Zrzut ekranu używa syntetycznych danych demonstracyjnych. Halcyon jest opcjonalny.*
 
-- Monitoruje **istniejące** sensory binarne Home Assistant — jeden sensor dostępności sieci i
-  opcjonalny sensor zasilania zapasowego. Nie tworzy sensorów źródłowych i nie steruje
-  falownikiem, magazynem energii, UPS-em ani przekaźnikami.
-- Rejestruje zdarzenia z zachowaniem dotychczasowych zasad czasu i schematu JSON: 10 s
-  potwierdzenia początku, opcjonalne 30 s potwierdzenia zasilania zapasowego, 10 s
-  potwierdzenia powrotu, obsługa krótkich zaników i uzgodnienie po restarcie.
-- Przechowuje historię w pamięci Home Assistant i zachowuje ją po restarcie, przeładowaniu
-  oraz zmianie opcji.
-- Udostępnia źródło zasilania, dostępność sieci, status zasilania zapasowego, bieżący czas
-  trwania, ostatnią awarię, liczniki, czasy awarii, średni czas, uptime dzienny/miesięczny/roczny
-  oraz sensor historii zgodny z dotychczasowymi atrybutami.
-- Wysyła opcjonalne powiadomienia przez dowolną usługę `notify`; dla aplikacji Companion
-  stosuje krytyczny poziom przerwania.
-- Zawiera dedykowaną, tylko-odczytową kartę Lovelace (`custom:power-outages-card`) z czytelną
-  hierarchią informacji, interfejsem polskim/angielskim i opcjonalnym stylem Halcyon.
-- Importuje istniejące archiwum zdarzeń w sposób idempotentny z zachowaniem identyfikatorów
-  i znaczników czasu oraz eksportuje dane do JSON/CSV.
-- Brak zewnętrznych zależności Pythona i JavaScript.
+**English:** [README.md](README.md)
 
-## Wymagania
+## Najważniejsze funkcje
 
-- Home Assistant **2026.10.0** lub nowszy (testowane z Home Assistant 2026.10.4 w harnessie
-  deweloperskim; natywny Marketplace wymaga Home Assistant 2026.12 lub nowszego).
-- Istniejący `binary_sensor` dostępności sieci (`on` = sieć obecna, `off` = awaria).
-- Opcjonalnie istniejący `binary_sensor` zasilania zapasowego (`on` = praca z baterii lub
-  zasilania zapasowego).
-- Opcjonalnie usługa `notify`, np. `notify.mobile_app_example_phone`.
+- Korzysta z czujników, które już masz w Home Assistant — nie wymaga nowego sprzętu ani dodatkowych czujników.
+- Zapisuje historię awarii wraz z początkiem, końcem i czasem trwania.
+- Pokazuje aktualne źródło zasilania, dostępność sieci i stan zasilania zapasowego.
+- Pokazuje liczbę awarii, łączny i średni czas awarii oraz dostępność zasilania dzisiaj, w tym miesiącu i w tym roku.
+- Dodaje gotową kartę **Power Outages** do dashboardu.
+- Może wysyłać powiadomienia push o zaniku i powrocie zasilania, krótkiej przerwie w dostawie oraz o powrocie zasilania podczas restartu Home Assistant.
+- Nie ingeruje w urządzenia: tylko odczytuje wybrane czujniki, a po włączeniu powiadomień korzysta z istniejącej usługi powiadomień.
 
 ## Instalacja
 
-### Home Assistant Marketplace / HACS (zalecane)
+### Wymagania
 
-1. Repozytorium musi być opublikowane jako `marcpst/ha-power-outages` (GitHub Releases,
-   `hacs.json`, `manifest.json` i `custom_components/power_outages` w katalogu głównym).
-2. W Home Assistant otwórz **Ustawienia → Urządzenia i usługi → Dodaj integrację** i wybierz
-   wpis **Power Outages** z Marketplace (lub dodaj
-   `https://github.com/marcpst/ha-power-outages` jako własne repozytorium w HACS, kategoria
-   *Integracja*).
-3. Zainstaluj wersję **1.0.0**, uruchom ponownie Home Assistant, jeśli zostaniesz o to
-   poproszony, a następnie wybierz **Dodaj integrację → Power Outages**.
+- Home Assistant **2026.10.0** lub nowszy. Instalacja przez Home Assistant Marketplace wymaga Home Assistant **2026.12** lub nowszego.
+- Czujnik binarny informujący, czy sieć energetyczna jest dostępna (`on` = zasilanie z sieci, `off` = awaria). Czujnik mocy lub energii w watach albo kWh nie nadaje się do tego celu.
+- Opcjonalnie: czujnik binarny informujący, że dom pracuje z zasilania zapasowego lub baterii.
+- Opcjonalnie: usługa powiadomień dla Twojego telefonu, na przykład `notify.mobile_app_moj_telefon`.
+
+### HACS lub Home Assistant Marketplace
+
+1. Otwórz **HACS → Integracje**, znajdź **Power Outages** (albo dodaj `https://github.com/marcpst/ha-power-outages` jako niestandardowe repozytorium typu *Integration*).
+2. Zainstaluj wersję **1.1.0**.
+3. Uruchom ponownie Home Assistant, jeśli zostaniesz o to poproszony.
 
 ### Instalacja ręczna
 
-Skopiuj `custom_components/power_outages` do `/config/custom_components/power_outages` i
-uruchom ponownie Home Assistant. Karta jest automatycznie serwowana pod adresem
-`/power_outages/frontend/power-outages-card.js?v=1.0.0` i rejestrowana jako dodatkowy moduł
-frontendu — ręczny zasób Lovelace nie jest potrzebny. Jeśli konfiguracja blokuje dodatkowe
-moduły, dodaj zasób typu JavaScript z tym adresem ręcznie.
-
-### Aktualizacja
-
-Zainstaluj nową wersję przez Marketplace/HACS (lub podmień katalog integracji), uruchom ponownie
-Home Assistant i w razie potrzeby przeładuj integrację. Archiwum w `.storage` i identyfikatory
-encji pozostają zachowane.
+Skopiuj folder `custom_components/power_outages` do folderu `custom_components` w Home Assistant i uruchom ponownie Home Assistant. Karta jest instalowana razem z integracją.
 
 ## Konfiguracja
 
-Konfiguracja odbywa się w interfejsie:
+1. W Home Assistant otwórz **Ustawienia → Urządzenia i usługi → Dodaj integrację**.
+2. Wyszukaj **Power Outages**.
+3. Wybierz czujnik binarny dostępności sieci energetycznej.
+4. Opcjonalnie wybierz czujnik binarny zasilania zapasowego. Może to być ten sam rodzaj czujnika, którego używasz do sprawdzania, czy dom pracuje z baterii.
+5. Opcjonalnie wpisz usługę powiadomień, na przykład `notify.mobile_app_moj_telefon`. Pozostaw pole puste, aby wyłączyć powiadomienia z integracji Power Outages.
+6. Zakończ konfigurację. Historia i encje są gotowe od razu.
 
-1. **Ustawienia → Urządzenia i usługi → Dodaj integrację → Power Outages**.
-2. Wskaż encję sieci — istniejący `binary_sensor` ze stanem `on` przy dostępnej sieci i `off`
-   podczas awarii.
-3. Opcjonalnie wskaż encję zasilania zapasowego (`on` podczas pracy z baterii). Służy ona do
-   potwierdzenia początku awarii i określenia źródła zasilania.
-4. Opcjonalnie podaj usługę powiadomień, np. `notify.mobile_app_example_phone`. Puste pole
-   wyłącza powiadomienia integracji (dotychczasowe automatyzacje mogą wysyłać własne).
+Aby później zmienić te ustawienia, otwórz **Ustawienia → Urządzenia i usługi → Power Outages → Konfiguruj**. Zapis nie usuwa historii.
 
-Przycisk **Konfiguruj** pozwala zmienić encje lub usługę powiadomień. Zapis przeładowuje wpis
-i zachowuje archiwum. Integracja odrzuca encje nieistniejące, niebinarne lub o nieobsługiwanym
-stanie oraz tę samą encję jako potwierdzenie zasilania zapasowego. Jedna encja sieci może być
-monitorowana tylko przez jeden wpis. Konfiguracja jest przyjmowana, gdy encja jest chwilowo
-`unavailable`.
+## Dodanie karty do dashboardu
 
-## Encje
+1. Otwórz dashboard i wybierz **Edytuj** (ikonę ołówka).
+2. Wybierz **Dodaj kartę**, wyszukaj **Power Outages** i wybierz ją.
+3. Dostosuj opcjonalne ustawienia w edytorze wizualnym: tytuł, język, liczbę wierszy historii, widoczność historii i kompaktowe odstępy.
+4. Zapisz dashboard.
 
-Wszystkie encje mają `has_entity_name`, kanoniczne identyfikatory oraz `unique_id` w postaci
-`<config_entry_id>_<key>`.
-
-| Encja | Typ / jednostka | Opis |
-|---|---|---|
-| `binary_sensor.power_outages_ongoing` | binarny, `problem` | Włączony, gdy w archiwum jest otwarte zdarzenie awarii. |
-| `binary_sensor.power_outages_grid_available` | binarny, `power` | Dostępność sieci odwzorowana z monitorowanego sensora (`unavailable`, gdy brak odczytu). |
-| `binary_sensor.power_outages_backup_power` | binarny | Stan opcjonalnej encji zasilania zapasowego; `unavailable`, gdy nie skonfigurowano. |
-| `sensor.power_outages_power_source` | enum: `grid`, `battery`, `unknown` | Bieżące źródło zasilania. Atrybuty zawierają stan sieci i zasilania zapasowego. |
-| `sensor.power_outages_status` | enum: `none`, `ongoing` | Status awarii wraz z atrybutami początku i czasu trwania. |
-| `sensor.power_outages_current_duration` | czas, `s` | Bieżący czas awarii aktualizowany co 5 s; atrybut `hms`. |
-| `sensor.power_outages_last_start` | znacznik czasu | Początek ostatniej awarii. |
-| `sensor.power_outages_last_end` | znacznik czasu | Koniec ostatniej zakończonej awarii. |
-| `sensor.power_outages_last_duration` | czas, `s` | Czas ostatniej awarii (na żywo, gdy trwa). |
-| `sensor.power_outages_count_today` | licznik | Awarie rozpoczęte dzisiaj. |
-| `sensor.power_outages_count_month` | licznik | Awarie rozpoczęte w bieżącym miesiącu. |
-| `sensor.power_outages_count_year` | licznik | Awarie rozpoczęte w bieżącym roku. |
-| `sensor.power_outages_count_total` | licznik | Łączna liczba awarii w archiwum. |
-| `sensor.power_outages_time_today` | czas, `s` | Czas awarii przycięty do dzisiaj (czas pracy na zasilaniu zapasowym). |
-| `sensor.power_outages_time_month` | czas, `s` | Czas awarii w bieżącym miesiącu. |
-| `sensor.power_outages_time_year` | czas, `s` | Czas awarii w bieżącym roku. |
-| `sensor.power_outages_time_total` | czas, `s` | Łączny czas awarii. |
-| `sensor.power_outages_average_duration` | czas, `s` | Średni czas zakończonych awarii; atrybut `sample_size`. |
-| `sensor.power_outages_uptime_today` | `%` | Dostępność dzisiaj wraz z tekstem, czasem awarii, liczbą i ostrzeżeniami. |
-| `sensor.power_outages_uptime_month` | `%` | Dostępność w bieżącym miesiącu. |
-| `sensor.power_outages_uptime_year` | `%` | Dostępność w bieżącym roku. |
-| `sensor.power_outages_history` | licznik | Łączna liczba zdarzeń z listą `events`/`last_events`, statystykami i obiektem `uptime`. |
-
-Sensory czasu mają `device_class: duration` i wartość w sekundach; atrybut `hms` zachowuje
-format `X godz. Y min Z sek.`. Sensory uptime i czasu okresowego stają się niedostępne, gdy
-archiwum nie może być bezpiecznie ocenione — nigdy nie zwracają wymyślonej wartości.
-
-## Karta dashboardu
-
-Karta `custom:power-outages-card` jest dostarczana przez integrację, widoczna w wyborze kart
-Lovelace i automatycznie odnajduje encje po kanonicznym identyfikatorze lub rejestrze encji
-(`platform: power_outages`). Jest wyłącznie do odczytu: nie wykonuje połączeń sieciowych ani
-wywołań usług.
+Zaawansowani użytkownicy mogą dodać kartę także w YAML:
 
 ```yaml
 type: custom:power-outages-card
 title: Awarie zasilania
 language: auto        # auto | en | pl
 show_history: true
-history_limit: 5      # 1..25 wierszy
+history_limit: 5      # od 1 do 25 wierszy
 compact: false
 ```
 
-Karta prezentuje:
+Jeśli masz więcej niż jedną integrację Power Outages, zobacz [docs/TECHNICAL.md](docs/TECHNICAL.md), aby ustawić własne encje.
 
-- **Status zasilania:** źródło zasilania, status awarii z licznikiem, dostępność sieci i status
-  zasilania zapasowego.
-- **Statystyki awarii:** ostatnia awaria (początek i czas), średni czas oraz łączna liczba
-  awarii i łączny czas.
-- **Dostępność zasilania:** dzisiaj, ten miesiąc i ten rok — procent dostępności, pasek,
-  liczba awarii i czas awarii; ostrzeżenia i błędy są widoczne przy braku danych.
-- **Ostatnie awarie:** początek, koniec, czas i status, zwijane do opisanych wierszy na
-  wąskich kartach.
+## Wygląd
 
-Przy wielu wpisach integracji podaj jawne nadpisania w `entities` (role: `power_source`,
-`status`, `ongoing`, `current_duration`, `last_start`, `last_end`, `last_duration`,
-`count_today`, `count_month`, `count_year`, `count_total`, `time_today`, `time_month`,
-`time_year`, `time_total`, `average_duration`, `uptime_today`, `uptime_month`, `uptime_year`,
-`history`, `grid_available`, `backup_power`).
+Podstawowym wyglądem jest Halcyon: karta używa jego kolorów, powierzchni, cieni, zaokrągleń, odstępów i typografii, a zmiana motywu działa od razu — bez przeładowania strony i bez ponownej konfiguracji karty.
 
-Edytor wizualny karty pozwala zmienić tytuł, język, limit wierszy historii, widoczność historii
-i kompaktowe odstępy. Karta ma semantykę dostępności, respektuje `prefers-reduced-motion` i
-korzysta z lokalnych zapytań kontenera CSS.
+Halcyon jest opcjonalny. Bez niego karta korzysta ze standardowego motywu Home Assistant, w tym z jasnego i ciemnego wariantu. Każdy styl Halcyon ma odpowiednik w standardowym motywie Home Assistant, więc karta pozostaje czytelna z dowolnym motywem.
 
-## Usługi
+![Karta Power Outages w standardowym jasnym motywie Home Assistant](docs/images/power-outages-home-assistant.png)
 
-- `power_outages.start_outage` — ręcznie otwiera zdarzenie (`start`, `source`, `note`); nic nie
-  robi, gdy zdarzenie już istnieje; nie wysyła powiadomień.
-- `power_outages.end_outage` — zamyka najstarsze otwarte zdarzenie (`end`, `source`, `note`).
-- `power_outages.import_events` — importuje rekordy z listy `events` lub pliku `path` w
-  katalogu konfiguracji Home Assistant; pomija duplikaty identyfikatorów i czasu początku oraz
-  raportuje rekordy nieprawidłowe. Ścieżka poza katalogiem konfiguracji i pliki powyżej 10 MiB
-  są odrzucane.
-- `power_outages.export_events` — zwraca archiwum jako JSON (tablica zgodna z legacy) lub CSV
-  (dotychczasowe kolumny) bez zapisu na dysku.
+*Ta sama karta w standardowym jasnym motywie Home Assistant, z syntetycznymi danymi demonstracyjnymi.*
 
-Wszystkie usługi przyjmują opcjonalne `entry_id` (wymagane przy kilku wpisach).
+## Powiadomienia
 
-```yaml
-action: power_outages.import_events
-data:
-  path: pge_outages/events.json
-```
+Powiadomienia są opcjonalne. Wpisz usługę powiadomień telefonu podczas dodawania lub edycji integracji.
 
-Zdarzenia magistrali: `power_outages_power_lost`, `power_outages_power_restored` (z
-`recorded: true|false`), `power_outages_outage_started`, `power_outages_outage_finished`,
-`power_outages_events_imported`. Każdy ładunek zawiera `entry_id`.
+- **Zanik zasilania:** natychmiastowe powiadomienie. W aplikacji Home Assistant Companion ma priorytet krytyczny.
+- **Powrót zasilania:** wysyłane po potwierdzeniu powrotu zasilania, z godziną zaniku, godziną powrotu i czasem pracy na zasilaniu zapasowym.
+- **Krótka przerwa:** wysyłane, gdy zasilanie wróci przed zapisaniem krótkiej awarii; taka przerwa nie tworzy wpisu w historii.
+- **Powrót podczas restartu Home Assistant:** wysyłane, gdy awaria była nadal otwarta, a po starcie Home Assistant zasilanie jest już dostępne.
 
-## Jak działa wykrywanie
+Powiadomienia są po polsku, gdy język skonfigurowany w Home Assistant to dokładnie `pl`. Każdy inny język — w tym angielski, niemiecki, francuski, hiszpański i wszystkie nieobsługiwane języki — używa angielskiego. Sposób wyboru języka opisano w [docs/TECHNICAL.md](docs/TECHNICAL.md).
 
-Integracja rozdziela **dostępność sieci** (encja sieci) od **pracy z zasilania zapasowego**
-(opcjonalna encja backupu), tak jak rozwiązanie źródłowe:
+## Najczęstsze pytania i rozwiązywanie problemów
 
-1. **Alert zaniku:** przejście sieci `on → off` lub `unavailable → off` przy braku otwartej
-   awarii natychmiast wysyła opcjonalne powiadomienie (krytyczny priorytet dla `mobile_app_*`).
-2. **Potwierdzenie początku:** sieć musi pozostać `off` przez 10 s. Przy skonfigurowanym
-   backupie integracja czeka do 30 s na stan `on`; w przeciwnym razie start jest przerywany.
-   Początek to znacznik przejścia sieci w `off` (`last_changed`), źródło `live` lub
-   `recovered` po przejściu z `unavailable`/`unknown`.
-3. **Potwierdzenie powrotu:** sieć musi pozostać `on` przez 10 s. Koniec to moment włączenia
-   sieci; `end_source` to `live` lub `recovered` po powrocie z `unavailable`/`unknown`.
-4. **Krótki zanik:** powrót przed potwierdzeniem początku nie tworzy zdarzenia; po 10 s
-   przywróconej sieci wysyłane jest powiadomienie o krótkim powrocie.
-5. **Restart Home Assistant:** otwarte zdarzenie pozostaje otwarte, gdy sieć nadal jest `off`;
-   gdy przy starcie sieć jest już `on`, zdarzenie jest zamykane bieżącym czasem ze źródłem
-   `startup` i wysyłane jest powiadomienie startowe. Start z siecią `off` zapisuje początek
-   `recovered` po potwierdzeniu.
-6. **Bieżący czas:** podczas awarii sensory odświeżają się co 5 s; timer północy aktualizuje
-   statystyki zależne od dnia.
+**Nie widzę karty Power Outages na liście kart.**
 
-Zdarzenia zapisywane są atomowo; start jest ignorowany, gdy istnieje już otwarte zdarzenie.
+Po instalacji integracji uruchom ponownie Home Assistant, odśwież przeglądarkę i spróbuj ponownie. Możesz też dodać kartę ręcznie w YAML, jak pokazano wyżej.
 
-## Opcjonalny styl Halcyon
+**Czujnik nie jest akceptowany podczas konfiguracji.**
 
-Karta odczytuje rzeczywiste zmienne CSS Halcyon, gdy motyw je dostarcza, i reaguje na zmianę
-motywu automatycznie — bez wykrywania motywu w JavaScript i bez modyfikacji plików Halcyon.
+Wybierz istniejący czujnik binarny, który przyjmuje wartości `on` lub `off` i informuje o dostępności sieci. Czujnik podający waty, wolty lub kWh nie może być użyty jako czujnik sieci.
 
-Halcyon jest opcjonalny.
+**Karta pokazuje „Nieznane” lub „Niedostępne”.**
 
-Halcyon is optional. Power Outages Card works without Halcyon and uses Home Assistant-compatible fallback styles.
+Sprawdź, czy wybrane czujniki są dostępne w Home Assistant. Jeśli historii nie da się odczytać, karta pokaże wyjaśnienie zamiast wymyślonych wartości.
 
-Wykorzystywane tokeny (każdy z fallbackiem po przecinku): powierzchnie i tekst
-(`--halcyon-surface`, `--halcyon-surface-2`, `--halcyon-text`, `--halcyon-strong`,
-`--halcyon-text-2`, `--halcyon-muted`, `--halcyon-faint`), linie, kształt i głębia
-(`--halcyon-line`, `--halcyon-line-width`, `--halcyon-tile-shadow`, `--halcyon-well-shadow`,
-`--halcyon-blur`, `--halcyon-round`, `--halcyon-pill`), typografia (`--halcyon-font`,
-`--halcyon-font-display`, `--halcyon-label-font`, `--halcyon-number-font`/`--halcyon-num-font`,
-`--halcyon-number-weight`/`--halcyon-num-weight`, `--halcyon-weight-shift`,
-`--halcyon-display-spacing`, `--halcyon-num-spacing`, `--halcyon-label-spacing`,
-`--halcyon-label-case`), akcenty i interakcja (`--halcyon-accent`, `--halcyon-accent-text`,
-`--halcyon-on`, `--halcyon-on-ink`, `--halcyon-on-shadow`, `--hx-g`), kolory semantyczne
-(`--halcyon-blue`, `--halcyon-yellow`/`--halcyon-warn`, `--halcyon-red`, `--halcyon-green`,
-`--halcyon-muted`) oraz gęstość i zoom (`--halcyon-pad`, `--halcyon-gap`, `--halcyon-zoom`).
+**Nie dostaję powiadomień.**
 
-Fallbacki prowadzą do zmiennych Home Assistant (`--ha-card-background`, `--primary-text-color`,
-`--secondary-text-color`, `--ha-card-border-color`, `--divider-color`,
-`--ha-card-border-radius`, `--ha-font-family-*`, `--ha-font-weight-*`, `--ha-font-size-*`,
-`--primary-color`, `--state-active-color`, `--success-color`, `--warning-color`,
-`--error-color`), a następnie do wartości lokalnych i `Canvas`/`CanvasText`. Dzięki temu karta
-jest czytelna w jasnych i ciemnych motywach bez Halcyon. Karta jest lokalnym kontenerem zapytań
-z breakpointami `@container po-card` 560 px i 420 px; `zoom` używa `var(--halcyon-zoom, 1)`.
+Sprawdź nazwę usługi powiadomień, czy telefon jest zarejestrowany w aplikacji Home Assistant Companion i czy aplikacja ma zgodę na powiadomienia. Upewnij się, że stara automatyzacja nie wysyła równocześnie tych samych alertów.
 
-## Powiadomienia i zdarzenia
+**Czy mogę zmienić motyw?**
 
-Powiadomienia są opcjonalne. Integracja wywołuje `notify.<usługa>` z tytułem i treścią:
+Tak. Wybierz Halcyon albo dowolny standardowy motyw Home Assistant. Karta zmienia wygląd od razu, bez przeładowania i ponownej konfiguracji.
 
-- zanik zasilania: `⚡ ZANIK ZASILANIA` / `⚡ POWER OUTAGE` — natychmiast; usługi Companion App
-  otrzymują `data.push.interruption-level: critical`;
-- powrót zasilania: `✅ POWRÓT ZASILANIA` / `✅ POWER RESTORED` — po 10 s od powrotu, z czasem
-  początku, powrotu i pracy z magazynu;
-- krótki powrót: `✅ POWRÓT ZASILANIA` / `✅ POWER RESTORED` — dla niearchiwizowanych zaników;
-- powrót wykryty po restarcie: `✅ POWRÓT ZASILANIA` / `✅ POWER RESTORED` — gdy otwarte
-  zdarzenie jest zamykane przy starcie z obecną siecią.
+**Czy Power Outages steruje falownikiem, baterią lub UPS?**
 
-Treści są lokalizowane językiem Home Assistant (polski/angielski). Brak usługi lub błąd
-powiadomienia jest logowany i nie przerywa wykrywania. Usługi ręczne i import nie wysyłają
-powiadomień.
+Nie. Integracja tylko odczytuje istniejące czujniki, zapisuje historię i — jeśli ją skonfigurujesz — wysyła powiadomienia.
 
-## Bezpieczeństwo i prywatność
+**Gdzie jest zapisana historia?**
 
-- Integracja tylko odczytuje wybrane encje i przechowuje zdarzenia w lokalnym `.storage`.
-  Nie wykonuje połączeń zewnętrznych ani nie zbiera telemetrii.
-- Jest wyłącznie systemem monitorującym: nie steruje falownikiem, baterią, UPS ani przekaźnikami;
-  jedyne wywołanie usługi to opcjonalny `notify`.
-- Nie wymaga ani nie przechowuje poświadczeń. Diagnostyka zawiera konfigurację, archiwum i
-  statystyki, bez sekretów.
-- Repozytorium zawiera wyłącznie syntetyczne dane przykładowe. Mapowanie encji, procedurę
-  przełączenia i wycofania opisuje [docs/MIGRATION.md](docs/MIGRATION.md).
+Automatycznie w pamięci Home Assistant. Pozostaje zachowana po restarcie, przeładowaniu i aktualizacji integracji.
 
-## Rozwiązywanie problemów
+## Aktualizacja
 
-- **Encja odrzucona w konfiguracji:** musi istnieć, być `binary_sensor` i mieć stan `on`,
-  `off`, `unavailable` lub `unknown`. Wybierz sensor dostępności sieci, nie sensor mocy/energii.
-- **Źródło zasilania Nieznane:** źródło pokazuje „Magazyn energii” tylko gdy backup jest `on`,
-  „Sieć” gdy sieć jest `on`. Gdy sieć jest niedostępna, a backup wyłączony/nieznany, źródło
-  pozostaje nieznane.
-- **Brak powiadomienia:** puste pole usługi wyłącza powiadomienia integracji; sprawdź, czy
-  `notify.<nazwa>` istnieje. Przy równoległych automatyzacjach wyłącz jedną ścieżkę.
-- **Uptime Niedostępne:** archiwum jest nieczytelne lub zawiera wyłącznie błędne rekordy;
-  atrybuty zawierają `error` i `warnings`, które karta wyświetla zamiast 100%. Sprawdź
-  diagnostykę.
-- **Karta niewidoczna:** zrestartuj Home Assistant po instalacji, aby zarejestrować
-  `/power_outages/frontend/power-outages-card.js?v=1.0.0`; sprawdź konsolę przeglądarki i
-  diagnostykę integracji.
+Zaktualizuj Power Outages przez HACS lub Home Assistant Marketplace albo zastąp folder integracji przy instalacji ręcznej. Uruchom ponownie Home Assistant, jeśli zostaniesz o to poproszony. Historia, ustawienia i identyfikatory encji są zachowywane między aktualizacjami.
 
-## Rozwój i testy
+## Podziękowania
 
-```bash
-python3.14 -m venv .venv && . .venv/bin/activate
-pip install -r requirements-dev.txt
-ruff check custom_components/power_outages tests scripts/validate_distribution.py
-ruff format --check custom_components/power_outages tests scripts/validate_distribution.py
-python scripts/validate_distribution.py
-pytest -q
-npm run check
-```
-
-Testy Pythona korzystają z `pytest-homeassistant-custom-component` (Home Assistant 2026.10.4):
-testy jednostkowe, integracyjne w pamięci Home Assistant, parzystość z `tests/legacy_reference.py`,
-restarty, duplikaty, migracja/import i powiadomienia. Testy Node sprawdzają ponad 280 asercji
-modelu widoku, renderowania, escapowania, edytora i kontraktu motywu. Wszystkie dane testowe są
-syntetyczne. GitHub Actions uruchamia zadania integracji i karty dla każdego pusha na `main` i PR.
+- **Motyw Halcyon** autorstwa [M1ck0](https://github.com/M1ck0/halcyon). Zrzut ekranu w motywie Halcyon pokazuje ten osobny projekt razem z kartą Power Outages. Halcyon nie jest dołączony do tej integracji, nie jest przez nią modyfikowany ani nie jest wymagany do jej działania. Szczegóły atrybucji znajdziesz w [CREDITS.md](CREDITS.md).
 
 ## Licencja
 

@@ -1,5 +1,23 @@
 {
   "title": "Power Outages",
+  "notifications": {
+    "power_lost": {
+      "title": "⚡ ZANIK ZASILANIA",
+      "message": "Wykryto zanik zasilania sieciowego! Czas zdarzenia: {time}."
+    },
+    "power_restored": {
+      "title": "✅ POWRÓT ZASILANIA",
+      "message": "⚡ Przywrócono zasilanie sieciowe.\n\nZanik zasilania: {start}\nPowrót zasilania: {end}\nCzas zasilania z magazynu: {duration}"
+    },
+    "power_restored_short": {
+      "title": "✅ POWRÓT ZASILANIA",
+      "message": "Zasilanie sieciowe ponownie wykryte. Czas zdarzenia: {time}."
+    },
+    "power_restored_startup": {
+      "title": "✅ POWRÓT ZASILANIA",
+      "message": "Wykryto po restarcie Home Assistant, że zasilanie sieciowe wróciło.\n\nZanik zasilania: {start}\nPowrót (przybliżony): {end}\nCzas zasilania z magazynu: {duration}"
+    }
+  },
   "config": {
     "step": {
       "user": {

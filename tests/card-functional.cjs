@@ -81,7 +81,7 @@ function throws(fn, pattern, message) {
 // ---------------------------------------------------------------------------
 // Registration & metadata
 // ---------------------------------------------------------------------------
-ok(I.VERSION === pkg.version && pkg.version === "1.0.0", "runtime version matches package.json");
+ok(I.VERSION === pkg.version && pkg.version === "1.1.0", "runtime version matches package.json");
 ok(I.CARD_TYPE === "power-outages-card" && I.EDITOR_TYPE === "power-outages-card-editor", "custom element names");
 equal(definedElements.map(([name]) => name), ["power-outages-card", "power-outages-card-editor"], "custom elements registered");
 ok(context.window.customCards.length === 1, "customCards entry registered");
@@ -656,18 +656,50 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
 }
 
 // ---------------------------------------------------------------------------
-// Stylesheet contract: Halcyon optional, responsive, no card-owned palette leak
+// Stylesheet contract: strict Halcyon integration, HA fallbacks, responsive layout
 // ---------------------------------------------------------------------------
 ok(css.includes("container-type: inline-size") && css.includes("container-name: po-card"), "card is a local query container");
+ok(css.includes("container-name: po-col"), "columns are local query containers");
 ok(css.includes("zoom: var(--halcyon-zoom, 1)"), "Halcyon zoom has neutral fallback");
-ok(/@container\s+po-(?:card|editor)\b/.test(css), "local container queries present");
+ok(/@container\s+po-(?:card|col|editor)\b/.test(css), "local container queries present");
+ok(/@container\s+po-card\s+\(min-width:\s*760px\)/.test(css), "desktop two-column breakpoint present");
 ok(/--po-fw-number:\s*calc\(var\(--halcyon-number-weight,\s*var\(--halcyon-num-weight/.test(css), "numeric weight reads Halcyon tokens with fallback");
 ok(css.includes("prefers-reduced-motion"), "reduced motion respected");
-ok(css.includes("--po-tone-grid: var(--halcyon-blue") && css.includes("--po-tone-battery: var(--halcyon-yellow") && css.includes("--po-tone-outage: var(--halcyon-red") && css.includes("--po-tone-ok: var(--halcyon-green"), "semantic tones follow Halcyon tokens");
+const tokenChains = {
+  "--po-surface:": "var(--halcyon-surface, var(--ha-card-background",
+  "--po-surface-tile:": "var(--halcyon-surface-2, color-mix(",
+  "--po-surface-raised:": "var(--halcyon-surface-3, color-mix(",
+  "--po-surface-well:": "var(--halcyon-bg-2, var(--secondary-background-color",
+  "--po-ink:": "var(--halcyon-text, var(--primary-text-color",
+  "--po-ink-strong:": "var(--halcyon-strong, var(--primary-text-color",
+  "--po-ink-secondary:": "var(--halcyon-text-2, var(--secondary-text-color",
+  "--po-line:": "var(--halcyon-line, var(--ha-card-border-color, var(--divider-color",
+  "--po-card-shadow:": "var(--halcyon-card-shadow, var(--ha-card-box-shadow",
+  "--po-radius-badge:": "var(--ha-badge-border-radius",
+  "--po-tone-grid:": "var(--halcyon-blue, var(--info-color",
+  "--po-tone-battery:": "var(--halcyon-yellow, var(--warning-color",
+  "--po-tone-outage:": "var(--halcyon-red, var(--error-color",
+  "--po-tone-ok:": "var(--halcyon-green, var(--success-color",
+  "--po-tone-battery-text:": "var(--halcyon-warn-text, var(--warning-color",
+  "--po-active-gradient:": "var(--hx-g, none)",
+};
+for (const [role, chain] of Object.entries(tokenChains)) {
+  ok(css.includes(role + " " + chain), `token hierarchy starts with Halcyon and falls back to HA/local: ${role}`);
+}
+for (const token of ["--halcyon-surface-3", "--halcyon-bg-2", "--halcyon-hi", "--halcyon-accent-2", "--halcyon-accent-3", "--halcyon-card-shadow", "--halcyon-well-shadow", "--halcyon-tile-shadow", "--halcyon-on-shadow", "--halcyon-number-font", "--halcyon-warn-text", "--halcyon-label-case", "--halcyon-label-spacing"]) {
+  ok(css.includes(`var(${token},`) || css.includes(`var(${token})`), `real Halcyon token integrated: ${token}`);
+}
 for (const match of css.matchAll(/var\(\s*--(?:halcyon|hx)-[a-z0-9-]+/gi)) {
   const after = css.slice(match.index + match[0].length);
   ok(/^\s*,/.test(after), `optional token has fallback: ${match[0]}`);
 }
+const cssWithoutComments = css.replace(/\/\*[\s\S]*?\*\//g, "");
+const literalColors = [...new Set((cssWithoutComments.match(/#[0-9a-fA-F]{3,8}\b/g) || []).map((item) => item.toLowerCase()))].sort();
+equal(literalColors, ["#2b8a5f", "#2f6fa8", "#96721f", "#c6453f"], "hard-coded colours are limited to final local fallbacks");
+ok(/:hover/.test(css) && /:focus-visible/.test(css), "hover and keyboard focus states are styled");
+ok(/--po-focus:\s*var\(--halcyon-accent-text/.test(css), "focus indicator uses Halcyon accent text token with fallback");
+const layoutHtml = viewFor(makeHass(), {}).html;
+ok(layoutHtml.includes('class="po-layout"') && layoutHtml.includes("po-col po-col--status") && layoutHtml.includes("po-col po-col--details"), "markup exposes two responsive columns");
 ok(!/--halcyon-(?:font|text|surface)/.test(jsSource), "JavaScript does not detect or require Halcyon");
 ok(!/\bfetch\s*\(|XMLHttpRequest|EventSource|new WebSocket|\.callService\s*\(|\.callWS\s*\(/.test(source), "card is read-only with no network or service calls");
 ok(!/^\s*(?:import|export)\s/m.test(source) && !/\brequire\s*\(/.test(source), "distribution has no imports or runtime dependencies");

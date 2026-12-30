@@ -14,6 +14,7 @@ PACKAGE = ROOT / "custom_components" / "power_outages"
 REQUIRED_FILES = (
     "README.md",
     "README.pl.md",
+    "CREDITS.md",
     "CHANGELOG.md",
     "LICENSE",
     "hacs.json",
@@ -22,6 +23,11 @@ REQUIRED_FILES = (
     "requirements-dev.txt",
     ".gitignore",
     "docs/MIGRATION.md",
+    "docs/TECHNICAL.md",
+    "docs/images/power-outages-halcyon.png",
+    "docs/images/power-outages-home-assistant.png",
+    "docs/release-notes/1.1.0.en.md",
+    "docs/release-notes/1.1.0.pl.md",
     ".github/workflows/ci.yml",
     "src/power-outages-card.js",
     "src/power-outages-card.css",
@@ -30,6 +36,10 @@ REQUIRED_FILES = (
     "tests/card-functional.cjs",
     "tests/conftest.py",
     "tests/legacy_reference.py",
+    "tests/test_notifications.py",
+    "tests/test_services_yaml.py",
+    "tests/test_card_browser_visual.py",
+    "tests/fixtures/theme_profiles.json",
 )
 
 REQUIRED_MODULES = (
@@ -42,8 +52,10 @@ REQUIRED_MODULES = (
     "frontend.py",
     "manager.py",
     "manifest.json",
+    "notifications.py",
     "sensor.py",
     "services.py",
+    "services.yaml",
     "stats.py",
     "strings.json",
     "translations/en.json",
@@ -60,10 +72,49 @@ FORBIDDEN_PATHS = (
     "custom_components/power_outages/secrets.yaml",
 )
 
-REQUIRED_README_SENTENCE = (
-    "Halcyon is optional. Power Outages Card works without Halcyon and uses "
-    "Home Assistant-compatible fallback styles."
+HALCYON_REPO = "https://github.com/M1ck0/halcyon"
+MAIN_SCREENSHOT = "docs/images/power-outages-halcyon.png"
+FALLBACK_SCREENSHOT = "docs/images/power-outages-home-assistant.png"
+README_EN_SECTIONS = (
+    "# Power Outages",
+    "## What you get",
+    "## Installation",
+    "### Requirements",
+    "### HACS or Home Assistant Marketplace",
+    "### Manual installation",
+    "## Configuration",
+    "## Add the card to your dashboard",
+    "## Appearance",
+    "## Notifications",
+    "## FAQ and troubleshooting",
+    "## Updating",
+    "## Credits",
+    "## License",
 )
+README_PL_SECTIONS = (
+    "# Power Outages",
+    "## Najważniejsze funkcje",
+    "## Instalacja",
+    "### Wymagania",
+    "### HACS lub Home Assistant Marketplace",
+    "### Instalacja ręczna",
+    "## Konfiguracja",
+    "## Dodanie karty do dashboardu",
+    "## Wygląd",
+    "## Powiadomienia",
+    "## Najczęstsze pytania i rozwiązywanie problemów",
+    "## Aktualizacja",
+    "## Podziękowania",
+    "## Licencja",
+)
+NOTIFICATION_KINDS = (
+    "power_lost",
+    "power_restored",
+    "power_restored_short",
+    "power_restored_startup",
+)
+NOTIFICATION_FIELDS = ("title", "message")
+SERVICE_NAMES = ("start_outage", "end_outage", "import_events", "export_events")
 
 
 def load(path: Path) -> dict:
@@ -75,6 +126,61 @@ def key_shape(value: object) -> object:
     if isinstance(value, dict):
         return {key: key_shape(item) for key, item in value.items()}
     return type(value).__name__
+
+
+def headings(text: str) -> list[tuple[int, str]]:
+    found = []
+    in_fence = False
+    for line in text.splitlines():
+        if line.startswith("```"):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        match = re.match(r"^(#{1,6}) +(.+)$", line)
+        if match:
+            found.append((len(match.group(1)), match.group(2).strip()))
+    return found
+
+
+def placeholders(text: str) -> set[str]:
+    return set(re.findall(r"\{([a-z_]+)\}", text))
+
+
+def check_local_markdown_links(relative_path: str) -> None:
+    path = ROOT / relative_path
+    text = path.read_text(encoding="utf-8")
+    for target in re.findall(r"\[[^\]]*\]\(([^)\s]+)\)", text):
+        if target.startswith(("http://", "https://", "mailto:", "#")):
+            continue
+        local = target.split("#", 1)[0]
+        assert (path.parent / local).resolve().is_file(), (
+            f"broken local link in {relative_path}: {target}"
+        )
+
+
+def validate_screenshot(relative_path: str) -> None:
+    data = (ROOT / relative_path).read_bytes()
+    assert data[:8] == b"\x89PNG\r\n\x1a\n", f"{relative_path}: PNG signature"
+    offset = 8
+    chunks: list[tuple[str, int]] = []
+    while offset < len(data):
+        length = struct.unpack(">I", data[offset : offset + 4])[0]
+        kind = data[offset + 4 : offset + 8].decode("ascii")
+        chunks.append((kind, length))
+        offset += 12 + length
+    assert offset == len(data), f"{relative_path}: truncated PNG"
+    kinds = [kind for kind, _ in chunks]
+    assert kinds[0] == "IHDR" and kinds[-1] == "IEND", f"{relative_path}: PNG structure"
+    unexpected_chunks = sorted(set(kinds) - {"IHDR", "IDAT", "IEND"})
+    assert not unexpected_chunks, f"{relative_path}: unexpected metadata chunks {unexpected_chunks}"
+    width, height = struct.unpack(">II", data[16:24])
+    assert (width, height) == (2560, 1440), (
+        f"{relative_path}: 2560x1440 screenshot, got {width}x{height}"
+    )
+    assert 80_000 < len(data) < 350_000, (
+        f"{relative_path}: optimised file size, got {len(data)} bytes"
+    )
 
 
 def main() -> None:
@@ -190,8 +296,44 @@ def main() -> None:
         "grid_available",
     }
     assert entity_keys == expected_entities, "translated entity keys match implemented entities"
-    for service in ("start_outage", "end_outage", "import_events", "export_events"):
+    for service in SERVICE_NAMES:
         assert service in strings["services"], f"service translation present: {service}"
+        for field in ("name", "description"):
+            assert strings["services"][service].get(field), f"service {service} localized {field}"
+        for language in ("en", "pl"):
+            translated_service = load(PACKAGE / "translations" / f"{language}.json")["services"][
+                service
+            ]
+            assert translated_service.get("name") and translated_service.get("description"), (
+                f"service {service} has {language} name and description"
+            )
+
+    strings_notifications = strings.get("notifications")
+    assert isinstance(strings_notifications, dict), "notifications translations present"
+    assert set(strings_notifications) == set(NOTIFICATION_KINDS), "all notification kinds"
+    for kind in NOTIFICATION_KINDS:
+        assert set(strings_notifications[kind]) == set(NOTIFICATION_FIELDS), (
+            f"notification {kind} fields"
+        )
+        for field in NOTIFICATION_FIELDS:
+            english = strings_notifications[kind][field]
+            assert isinstance(english, str) and english.strip(), f"{kind}.{field} text"
+            for language in ("en", "pl"):
+                translated = load(PACKAGE / "translations" / f"{language}.json")["notifications"]
+                value = translated[kind][field]
+                assert isinstance(value, str) and value.strip(), f"{kind}.{field} {language} text"
+                assert placeholders(value) == placeholders(english), (
+                    f"{kind}.{field} {language} placeholders match English"
+                )
+    english_catalog = load(PACKAGE / "translations" / "en.json")["notifications"]
+    polish_catalog = load(PACKAGE / "translations" / "pl.json")["notifications"]
+    assert english_catalog == strings_notifications, "strings.json matches English catalog"
+    assert polish_catalog != english_catalog, "Polish notification catalog is translated"
+
+    services_yaml = (PACKAGE / "services.yaml").read_text(encoding="utf-8")
+    top_level = re.findall(r"^([a-z_]+):\s*$", services_yaml, re.MULTILINE)
+    assert top_level == list(SERVICE_NAMES), "services.yaml describes exactly the four services"
+    assert "Failed to load services.yaml for integration: power_outages" not in strings
 
     icon = (PACKAGE / "brand" / "icon.png").read_bytes()
     assert icon[:8] == b"\x89PNG\r\n\x1a\n" and icon[12:16] == b"IHDR", "brand icon PNG header"
@@ -201,29 +343,101 @@ def main() -> None:
         compile(module.read_text(encoding="utf-8"), str(module), "exec")
 
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert REQUIRED_README_SENTENCE in readme, "README optional-Halcyon contract"
-    for entity_id in (
-        "sensor.power_outages_power_source",
-        "binary_sensor.power_outages_grid_available",
-        "custom:power-outages-card",
-    ):
-        assert entity_id in readme, f"README documents {entity_id}"
     readme_pl = (ROOT / "README.pl.md").read_text(encoding="utf-8")
-    assert REQUIRED_README_SENTENCE in readme_pl, (
-        "Polish README includes the optional-Halcyon contract"
+    markdown_headings = lambda text: [  # noqa: E731
+        f"{'#' * level} {name}" for level, name in headings(text)
+    ]
+    assert markdown_headings(readme) == list(README_EN_SECTIONS), (
+        "English README follows the user-guide structure"
     )
+    assert markdown_headings(readme_pl) == list(README_PL_SECTIONS), (
+        "Polish README follows the matching user-guide structure"
+    )
+    assert [level for level, _ in headings(readme)] == [
+        level for level, _ in headings(readme_pl)
+    ], "English and Polish README have identical section depth"
+    for name, text in (("README.md", readme), ("README.pl.md", readme_pl)):
+        assert version in text, f"{name} documents version {version}"
+        assert f"]({MAIN_SCREENSHOT})" in text, f"{name} uses main Halcyon screenshot"
+        assert f"]({FALLBACK_SCREENSHOT})" in text, (
+            f"{name} uses Home Assistant fallback screenshot"
+        )
+        assert f"]({HALCYON_REPO})" in text, f"{name} credits Halcyon with repository link"
+        assert "[docs/TECHNICAL.md](docs/TECHNICAL.md)" in text, f"{name} links technical reference"
+        assert "[CREDITS.md](CREDITS.md)" in text, f"{name} links credits"
+        assert text.count("```") == 2, f"{name} contains one compact optional YAML example"
+        for internal in ("## Entities", "## Services", "## Architecture", "## Development"):
+            assert internal not in text, f"{name} omits internal section {internal}"
+        assert "custom:power-outages-card" in text, f"{name} shows the card type in optional YAML"
+    assert "Halcyon is optional" in readme and "Halcyon jest opcjonalny" in readme_pl
+    credits = (ROOT / "CREDITS.md").read_text(encoding="utf-8")
+    assert HALCYON_REPO in credits and "M1ck0" in credits and MAIN_SCREENSHOT in credits, (
+        "CREDITS.md attributes Halcyon with repository, author and screenshot"
+    )
+    assert "not bundled with, modified by or required" in credits, "Halcyon credit scope"
+    tech = (ROOT / "docs" / "TECHNICAL.md").read_text(encoding="utf-8")
+    for needle in (
+        "hass.config.language",
+        'language == "pl"',
+        "hass.config.language",
+        "English",
+        "fallback",
+        "resolve_notification_language()",
+        "async_get_translations",
+        "services.yaml",
+        "custom:power-outages-card",
+        "23 token profiles",
+        "CREDITS.md",
+    ):
+        assert needle in tech, f"technical reference documents {needle}"
     migration = (ROOT / "docs" / "MIGRATION.md").read_text(encoding="utf-8")
     for section in (
-        "## Legacy solution audit",
-        "## Entity mapping",
-        "## Data migration",
-        "## Cutover procedure",
+        "# Migrating from the legacy outage archive",
+        "## What replaced what",
+        "## Importing legacy events",
+        "## Cutover",
         "## Rollback",
-        "## Automation and notification migration",
+        "## Notification changes in 1.1.0",
     ):
         assert section in migration, f"migration guide section: {section}"
+    assert "1.0.0" not in migration, "migration guide does not describe stale version as current"
+    for language in ("en", "pl"):
+        notes = (ROOT / "docs" / "release-notes" / f"{version}.{language}.md").read_text(
+            encoding="utf-8"
+        )
+        assert notes.startswith(f"# Power Outages {version}"), f"{language} release notes title"
+        assert HALCYON_REPO in notes and MAIN_SCREENSHOT.split("docs/", 1)[1] in notes, (
+            f"{language} release notes credit Halcyon and link screenshot"
+        )
+        assert "319" in notes and "345" in notes, f"{language} release notes test summary"
+        assert f"v{version}" in notes, f"{language} release notes link release"
+    for markdown in (
+        "README.md",
+        "README.pl.md",
+        "CREDITS.md",
+        "docs/TECHNICAL.md",
+        "docs/MIGRATION.md",
+        "docs/release-notes/1.1.0.en.md",
+        "docs/release-notes/1.1.0.pl.md",
+    ):
+        check_local_markdown_links(markdown)
+    for screenshot in (MAIN_SCREENSHOT, FALLBACK_SCREENSHOT):
+        validate_screenshot(screenshot)
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     assert f"## {version} — " in changelog, "CHANGELOG current version"
+    assert (
+        f"[{version}]: https://github.com/marcpst/ha-power-outages/releases/tag/v{version}"
+        in changelog
+    ), "CHANGELOG links current release"
+    for relative in (
+        "README.md",
+        "README.pl.md",
+        "docs/TECHNICAL.md",
+        "docs/release-notes/1.1.0.en.md",
+        "docs/release-notes/1.1.0.pl.md",
+    ):
+        text = (ROOT / relative).read_text(encoding="utf-8")
+        assert f"v{version}" in text or version in text, f"{relative} references version {version}"
     gitignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
     for pattern in (
         ".env",
@@ -244,8 +458,9 @@ def main() -> None:
 
     print(
         f"OK Power Outages {version}: manifest, hacs.json, translations "
-        f"({len(entity_keys)} entities, 4 services), brand icon, documentation, "
-        "migration guide and Python syntax validated"
+        f"({len(entity_keys)} entities, 4 services, 4 notification kinds), services.yaml, "
+        "brand icon, bilingual docs, local links, synthetic screenshots, migration guide "
+        "and Python syntax validated"
     )
 
 

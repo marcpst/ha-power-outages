@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "power_outages"
 NAME = "Power Outages"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 CONF_GRID_ENTITY = "grid_entity"
 CONF_BACKUP_ENTITY = "backup_entity"
@@ -58,63 +58,12 @@ GRID_STATE_OFF = "off"
 STATE_UNAVAILABLE = "unavailable"
 STATE_UNKNOWN_RAW = "unknown"
 
-# Notification texts. Polish wording follows the original automations with
-# vendor-specific names replaced by generic power-source wording.
-NOTIFICATIONS = {
-    "pl": {
-        "power_lost": {
-            "title": "⚡ ZANIK ZASILANIA",
-            "message": "Wykryto zanik zasilania sieciowego! Czas zdarzenia: {time}.",
-        },
-        "power_restored": {
-            "title": "✅ POWRÓT ZASILANIA",
-            "message": (
-                "⚡ Przywrócono zasilanie sieciowe.\n\n"
-                "Zanik zasilania: {start}\n"
-                "Powrót zasilania: {end}\n"
-                "Czas zasilania z magazynu: {duration}"
-            ),
-        },
-        "power_restored_short": {
-            "title": "✅ POWRÓT ZASILANIA",
-            "message": ("Zasilanie sieciowe ponownie wykryte. Czas zdarzenia: {time}."),
-        },
-        "power_restored_startup": {
-            "title": "✅ POWRÓT ZASILANIA",
-            "message": (
-                "Wykryto po restarcie Home Assistant, że zasilanie sieciowe wróciło.\n\n"
-                "Zanik zasilania: {start}\n"
-                "Powrót (przybliżony): {end}\n"
-                "Czas zasilania z magazynu: {duration}"
-            ),
-        },
-    },
-    "en": {
-        "power_lost": {
-            "title": "⚡ POWER OUTAGE",
-            "message": "Mains power loss detected at {time}.",
-        },
-        "power_restored": {
-            "title": "✅ POWER RESTORED",
-            "message": (
-                "⚡ Mains power has been restored.\n\n"
-                "Outage start: {start}\n"
-                "Power restored: {end}\n"
-                "Time on backup power: {duration}"
-            ),
-        },
-        "power_restored_short": {
-            "title": "✅ POWER RESTORED",
-            "message": "Mains power detected again at {time}.",
-        },
-        "power_restored_startup": {
-            "title": "✅ POWER RESTORED",
-            "message": (
-                "Home Assistant restarted and mains power is available again.\n\n"
-                "Outage start: {start}\n"
-                "Power restored (approximate): {end}\n"
-                "Time on backup power: {duration}"
-            ),
-        },
-    },
-}
+# Notification templates live in translations/{en,pl}.json under
+# "notifications". Only exact "pl" selects Polish; every other value uses English.
+NOTIFICATION_KINDS = (
+    "power_lost",
+    "power_restored",
+    "power_restored_short",
+    "power_restored_startup",
+)
+NOTIFICATION_FIELDS = ("title", "message")

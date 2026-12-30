@@ -92,9 +92,13 @@ def format_uptime_duration(seconds: float | int) -> str:
     return "0 min"
 
 
-def format_duration_notification(seconds: float | int, language: str = "pl") -> str:
-    """Format outage duration for push notifications in the UI language."""
-    if (language or "pl").lower().startswith("pl"):
+def format_duration_notification(seconds: float | int, language: str = "en") -> str:
+    """Format outage duration for push notifications.
+
+    Only the exact language value ``pl`` selects Polish; every other value
+    (including missing or regional tags) uses English units.
+    """
+    if language == "pl":
         return format_hms(seconds)
     seconds = max(0, int(seconds))
     hours, remainder = divmod(seconds, 3600)
