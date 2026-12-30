@@ -1,0 +1,700 @@
+"""Runtime outage detection, archive persistence and notifications."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import Callable
+from datetime import datetime, timedelta
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, State, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.event import (
+    async_call_later,
+    async_track_state_change_event,
+)
+from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
+
+from .const import (
+    BACKUP_CONFIRM_TIMEOUT,
+    CONF_BACKUP_ENTITY,
+    CONF_GRID_ENTITY,
+    CONF_NOTIFY_SERVICE,
+    DEFAULT_HISTORY_LIMIT,
+    DOMAIN,
+    END_CONFIRM_DELAY,
+    END_SOURCES,
+    EVENT_IMPORT_COMPLETED,
+    EVENT_OUTAGE_FINISHED,
+    EVENT_OUTAGE_STARTED,
+    EVENT_POWER_LOST,
+    EVENT_POWER_RESTORED,
+    GRID_STATE_OFF,
+    GRID_STATE_ON,
+    NOTIFICATIONS,
+    START_CONFIRM_DELAY,
+    START_SOURCES,
+    STATE_BATTERY,
+    STATE_GRID,
+    STATE_UNKNOWN,
+    STORAGE_KEY,
+    STORAGE_VERSION,
+    TICK_INTERVAL,
+)
+from .stats import (
+    build_stats,
+    finish_event,
+    format_clock,
+    format_duration_notification,
+    make_event,
+    normalize_import_event,
+    open_events,
+    parse_ts,
+    to_iso,
+)
+
+_LOGGER = logging.getLogger(__name__)
+
+UNKNOWN_ORIGINS: tuple[str | None, ...] = ("unavailable", "unknown", None)
+
+
+def normalize_notify_service(value: str | None) -> str:
+    """Return the notify service name without the ``notify.`` prefix."""
+    text = (value or "").strip().lower()
+    if text.startswith("notify."):
+        text = text[len("notify.") :]
+    return text
+
+
+def runtime_signal(entry_id: str) -> str:
+    return f"{DOMAIN}_update_{entry_id}"
+
+
+def _state_value(state: State | None) -> str | None:
+    return state.state if state is not None else None
+
+
+class OutageManager:
+    """Owns the outage archive, state machine, timers and notifications."""
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        self.hass = hass
+        self.entry = entry
+        config = {**entry.data, **entry.options}
+        self.grid_entity: str = str(config.get(CONF_GRID_ENTITY, ""))
+        backup = str(config.get(CONF_BACKUP_ENTITY) or "").strip()
+        self.backup_entity: str | None = backup or None
+        self.notify_service: str = normalize_notify_service(config.get(CONF_NOTIFY_SERVICE))
+        try:
+            self.tz: Any = ZoneInfo(hass.config.time_zone)
+        except Exception:  # pragma: no cover - invalid zone falls back to local
+            self.tz = datetime.now().astimezone().tzinfo
+        self._store: Store = Store(
+            hass, STORAGE_VERSION, STORAGE_KEY.format(entry_id=entry.entry_id)
+        )
+        self.events: list[dict[str, Any]] = []
+        self._archive_error: str | None = None
+        self._unsub_states: CALLBACK_TYPE | None = None
+        self._timers: dict[str, CALLBACK_TYPE] = {}
+        self._tick_unsub: CALLBACK_TYPE | None = None
+        self._tick_active = False
+        self._stopped = False
+        self._lock = asyncio.Lock()
+
+        self._start_stage = "idle"  # idle | confirming | waiting_backup
+        self._start_origin: str | None = None
+        self._start_source: str | None = None
+        self._pending_start_ts: datetime | None = None
+        self._backup_event: asyncio.Event | None = None
+
+        self._end_pending: dict[str, Any] | None = None
+
+    # ------------------------------------------------------------------
+    # Lifecycle
+    # ------------------------------------------------------------------
+    async def async_start(self) -> None:
+        """Load the archive, subscribe to entities and reconcile state."""
+        await self._async_load()
+        watched = [self.grid_entity]
+        if self.backup_entity:
+            watched.append(self.backup_entity)
+        self._unsub_states = async_track_state_change_event(
+            self.hass, watched, self._handle_state_event
+        )
+        grid_state = self.hass.states.get(self.grid_entity)
+        grid_value = _state_value(grid_state)
+        if self.ongoing:
+            self._start_ticker()
+            if grid_value == GRID_STATE_ON:
+                async with self._lock:
+                    await self._async_close_event(
+                        self._now(),
+                        "startup",
+                        notification="power_restored_startup",
+                    )
+        elif grid_value == GRID_STATE_OFF and grid_state is not None:
+            await self._async_handle_grid_off("unavailable", grid_state)
+        self._schedule_midnight()
+        self._notify_listeners()
+
+    @callback
+    def async_stop(self) -> None:
+        """Cancel every timer and detach state listeners."""
+        self._stopped = True
+        if self._unsub_states is not None:
+            self._unsub_states()
+            self._unsub_states = None
+        for cancel in list(self._timers.values()):
+            cancel()
+        self._timers.clear()
+        if self._tick_unsub is not None:
+            self._tick_unsub()
+            self._tick_unsub = None
+        self._tick_active = False
+        self._start_stage = "idle"
+        self._backup_event = None
+
+    # ------------------------------------------------------------------
+    # Basic accessors
+    # ------------------------------------------------------------------
+    def _now(self) -> datetime:
+        return dt_util.now().astimezone(self.tz)
+
+    def _floor_local(self, value: datetime) -> datetime:
+        local = value.astimezone(self.tz)
+        return datetime.fromtimestamp(int(local.timestamp()), self.tz)
+
+    @property
+    def ongoing(self) -> bool:
+        return bool(open_events(self._valid_events()))
+
+    def _valid_events(self) -> list[dict[str, Any]]:
+        return [event for event in self.events if isinstance(event, dict)]
+
+    def _grid_state_value(self) -> str | None:
+        return _state_value(self.hass.states.get(self.grid_entity))
+
+    def _backup_state_value(self) -> str | None:
+        if not self.backup_entity:
+            return None
+        return _state_value(self.hass.states.get(self.backup_entity))
+
+    @property
+    def grid_state(self) -> str | None:
+        return self._grid_state_value()
+
+    @property
+    def backup_state(self) -> str | None:
+        return self._backup_state_value()
+
+    def backup_active(self) -> bool | None:
+        """Return True/False when the backup entity reported on/off, else None."""
+        if not self.backup_entity:
+            return None
+        value = self._backup_state_value()
+        if value == GRID_STATE_ON:
+            return True
+        if value == GRID_STATE_OFF:
+            return False
+        return None
+
+    def power_source(self) -> str:
+        backup = self.backup_active()
+        if backup is True:
+            return STATE_BATTERY
+        if self._grid_state_value() == GRID_STATE_ON:
+            return STATE_GRID
+        return STATE_UNKNOWN
+
+    def stats(self) -> dict[str, Any]:
+        return build_stats(
+            self.events,
+            self._now(),
+            self.tz,
+            limit=DEFAULT_HISTORY_LIMIT,
+            archive_error=self._archive_error,
+            language=self.hass.config.language or "en",
+        )
+
+    # ------------------------------------------------------------------
+    # Storage
+    # ------------------------------------------------------------------
+    async def _async_load(self) -> None:
+        try:
+            data = await self._store.async_load()
+        except Exception:  # noqa: BLE001 - corrupt store must not break setup
+            _LOGGER.exception("Unable to read the Power Outages archive store")
+            self.events = []
+            self._archive_error = "Unable to read outage archive store"
+            return
+        events: list[dict[str, Any]] = []
+        if isinstance(data, dict):
+            raw = data.get("events", [])
+            if isinstance(raw, list):
+                events = [event for event in raw if isinstance(event, dict)]
+        elif isinstance(data, list):
+            events = [event for event in data if isinstance(event, dict)]
+        self.events = events
+        self._archive_error = None
+
+    async def _async_save(self) -> None:
+        await self._store.async_save(
+            {
+                "schema": STORAGE_VERSION,
+                "updated_at": to_iso(self._now()),
+                "events": self.events,
+            }
+        )
+        self._archive_error = None
+
+    # ------------------------------------------------------------------
+    # Timers and notifications
+    # ------------------------------------------------------------------
+    def _cancel_timer(self, key: str) -> None:
+        cancel = self._timers.pop(key, None)
+        if cancel is not None:
+            cancel()
+
+    def _schedule_timer(self, key: str, delay: float, action: Callable[[], None]) -> None:
+        self._cancel_timer(key)
+
+        @callback
+        def _fire(_now: datetime) -> None:
+            self._timers.pop(key, None)
+            if not self._stopped:
+                action()
+
+        self._timers[key] = async_call_later(self.hass, delay, _fire)
+
+    def _notify_listeners(self) -> None:
+        async_dispatcher_send(self.hass, runtime_signal(self.entry.entry_id))
+
+    def _fire(self, event_type: str, data: dict[str, Any]) -> None:
+        payload = {"entry_id": self.entry.entry_id, **data}
+        self.hass.bus.async_fire(event_type, payload)
+
+    def _notification_texts(self) -> dict[str, dict[str, str]]:
+        language = (self.hass.config.language or "en").lower()
+        return NOTIFICATIONS["pl" if language.startswith("pl") else "en"]
+
+    async def _async_notify(self, kind: str, **values: Any) -> None:
+        if not self.notify_service:
+            return
+        template = self._notification_texts().get(kind)
+        if template is None:
+            return
+        payload: dict[str, Any] = {
+            "title": template["title"],
+            "message": template["message"].format(**values),
+        }
+        if kind == "power_lost" and self.notify_service.startswith("mobile_app_"):
+            payload["data"] = {"push": {"interruption-level": "critical"}}
+        if not self.hass.services.has_service("notify", self.notify_service):
+            _LOGGER.warning(
+                "Notify service notify.%s is not available; notification skipped",
+                self.notify_service,
+            )
+            return
+        try:
+            await self.hass.services.async_call(
+                "notify", self.notify_service, payload, blocking=True
+            )
+        except Exception:  # noqa: BLE001 - notifications must never stop detection
+            _LOGGER.exception("Failed to send notification through notify.%s", self.notify_service)
+
+    def _start_ticker(self) -> None:
+        if self._stopped or self._tick_active:
+            return
+        self._tick_active = True
+        self._schedule_tick()
+
+    def _schedule_tick(self) -> None:
+        if self._tick_unsub is not None:
+            self._tick_unsub()
+            self._tick_unsub = None
+
+        @callback
+        def _tick(_now: datetime) -> None:
+            self._tick_unsub = None
+            if self._stopped or not self._tick_active or not self.ongoing:
+                self._tick_active = False
+                return
+            self._notify_listeners()
+            self._schedule_tick()
+
+        self._tick_unsub = async_call_later(self.hass, TICK_INTERVAL, _tick)
+
+    def _stop_ticker(self) -> None:
+        self._tick_active = False
+        if self._tick_unsub is not None:
+            self._tick_unsub()
+            self._tick_unsub = None
+
+    def _schedule_midnight(self) -> None:
+        now = self._now()
+        tomorrow = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+        delay = max(0.5, (tomorrow - now).total_seconds() + 0.5)
+
+        def _midnight(_now: datetime) -> None:
+            if self._stopped:
+                return
+            self._notify_listeners()
+            self._schedule_midnight()
+
+        self._schedule_timer("midnight", delay, lambda: _midnight(self._now()))
+
+    # ------------------------------------------------------------------
+    # State machine
+    # ------------------------------------------------------------------
+    @callback
+    def _handle_state_event(self, event: Event[Event]) -> None:
+        data = event.data
+        entity_id: str | None = data.get("entity_id")
+        new_state: State | None = data.get("new_state")
+        old_state: State | None = data.get("old_state")
+        if entity_id == self.backup_entity:
+            self._handle_backup_change(old_state, new_state)
+            self._notify_listeners()
+            return
+        if entity_id != self.grid_entity:
+            return
+        old_value = _state_value(old_state)
+        new_value = _state_value(new_state)
+        if old_value == new_value:
+            self._notify_listeners()
+            return
+        self.hass.async_create_task(
+            self._async_handle_grid_transition(old_value, new_value, new_state)
+        )
+
+    def _cancel_start_flow(self) -> None:
+        self._cancel_timer("start_confirm")
+        self._cancel_timer("backup_timeout")
+        self._start_stage = "idle"
+        self._start_origin = None
+        self._start_source = None
+        self._pending_start_ts = None
+        self._backup_event = None
+
+    def _cancel_end_flow(self) -> None:
+        self._cancel_timer("end_confirm")
+        self._end_pending = None
+
+    async def _async_handle_grid_transition(
+        self, old_value: str | None, new_value: str | None, new_state: State | None
+    ) -> None:
+        if new_value != GRID_STATE_OFF and self._start_stage != "idle":
+            self._cancel_start_flow()
+        if new_value != GRID_STATE_ON and self._end_pending is not None:
+            self._cancel_end_flow()
+
+        if new_value == GRID_STATE_OFF and (
+            old_value == GRID_STATE_ON or old_value in UNKNOWN_ORIGINS
+        ):
+            if new_state is None:
+                new_state = self.hass.states.get(self.grid_entity)
+            if new_state is not None:
+                await self._async_handle_grid_off(old_value, new_state)
+        elif new_value == GRID_STATE_ON and (
+            old_value == GRID_STATE_OFF or old_value in UNKNOWN_ORIGINS
+        ):
+            if new_state is None:
+                new_state = self.hass.states.get(self.grid_entity)
+            if new_state is not None:
+                self._handle_grid_on(old_value, new_state)
+        self._notify_listeners()
+
+    async def _async_handle_grid_off(self, origin: str | None, new_state: State) -> None:
+        recovered = origin in UNKNOWN_ORIGINS
+        self._cancel_start_flow()
+        self._start_origin = origin
+        self._start_source = "recovered" if recovered else "live"
+        self._pending_start_ts = new_state.last_changed or self._now()
+        self._start_stage = "confirming"
+        self._schedule_timer("start_confirm", START_CONFIRM_DELAY, self._start_confirm_fired)
+
+        if origin == GRID_STATE_ON or not self.ongoing:
+            off_ts = self._pending_start_ts
+            self._fire(
+                EVENT_POWER_LOST,
+                {"entity_id": self.grid_entity, "at": to_iso(self._floor_local(off_ts))},
+            )
+            await self._async_notify("power_lost", time=format_clock(off_ts, self.tz))
+
+    def _start_confirm_fired(self) -> None:
+        self.hass.async_create_task(self._async_start_confirm())
+
+    async def _async_start_confirm(self) -> None:
+        if self._stopped or self._start_stage != "confirming":
+            return
+        if self._grid_state_value() != GRID_STATE_OFF:
+            self._cancel_start_flow()
+            return
+        if self.ongoing:
+            self._cancel_start_flow()
+            return
+        if not self.backup_entity or self.backup_active() is True:
+            await self._async_record_start()
+            return
+        self._start_stage = "waiting_backup"
+        self._backup_event = asyncio.Event()
+        self._schedule_timer("backup_timeout", BACKUP_CONFIRM_TIMEOUT, self._backup_timeout_fired)
+
+    def _backup_timeout_fired(self) -> None:
+        if self._start_stage == "waiting_backup":
+            self._cancel_start_flow()
+
+    def _handle_backup_change(self, old_state: State | None, new_state: State | None) -> None:
+        del old_state
+        if self._start_stage != "waiting_backup":
+            return
+        if _state_value(new_state) == GRID_STATE_ON:
+            if self._backup_event is not None:
+                self._backup_event.set()
+            self.hass.async_create_task(self._async_backup_ready())
+
+    async def _async_backup_ready(self) -> None:
+        if self._stopped or self._start_stage != "waiting_backup":
+            return
+        if self._grid_state_value() != GRID_STATE_OFF:
+            self._cancel_start_flow()
+            return
+        if self.backup_active() is not True:
+            return
+        await self._async_record_start()
+
+    async def _async_record_start(self) -> None:
+        if self.ongoing:
+            self._cancel_start_flow()
+            return
+        raw_start = self._pending_start_ts or self._now()
+        source = self._start_source or "live"
+        if source not in START_SOURCES:
+            source = "live"
+        started = self._floor_local(raw_start)
+        self._cancel_start_flow()
+        async with self._lock:
+            if self.ongoing:
+                return
+            event = make_event(started, source)
+            self.events.append(event)
+            await self._async_save()
+        self._start_ticker()
+        self._fire(EVENT_OUTAGE_STARTED, {"event": dict(event)})
+        self._notify_listeners()
+
+    def _handle_grid_on(self, origin: str | None, new_state: State) -> None:
+        recovered = origin in UNKNOWN_ORIGINS
+        on_ts = new_state.last_changed or self._now()
+        self._end_pending = {
+            "origin": origin,
+            "source": "recovered" if recovered else "live",
+            "on_ts": on_ts,
+        }
+        self._schedule_timer("end_confirm", END_CONFIRM_DELAY, self._end_confirm_fired)
+
+    def _end_confirm_fired(self) -> None:
+        self.hass.async_create_task(self._async_end_confirm())
+
+    async def _async_end_confirm(self) -> None:
+        pending = self._end_pending
+        self._end_pending = None
+        if self._stopped or pending is None:
+            return
+        if self._grid_state_value() != GRID_STATE_ON:
+            return
+        on_ts: datetime = pending["on_ts"]
+        if self.ongoing:
+            async with self._lock:
+                await self._async_close_event(
+                    on_ts,
+                    pending["source"],
+                    notification="power_restored",
+                )
+        elif pending["origin"] == GRID_STATE_OFF:
+            confirmed = self._now()
+            self._fire(
+                EVENT_POWER_RESTORED,
+                {
+                    "recorded": False,
+                    "at": to_iso(self._floor_local(on_ts)),
+                },
+            )
+            await self._async_notify(
+                "power_restored_short",
+                time=format_clock(on_ts, self.tz) or format_clock(confirmed, self.tz),
+            )
+        self._notify_listeners()
+
+    async def _async_close_event(
+        self, ended_raw: datetime, end_source: str, notification: str | None = None
+    ) -> dict[str, Any] | None:
+        if end_source not in END_SOURCES:
+            end_source = "live"
+        ended = self._floor_local(ended_raw)
+        pending = open_events(self._valid_events())
+        if not pending:
+            self._stop_ticker()
+            return None
+        pending.sort(key=lambda item: parse_ts(item.get("start"), self.tz, self._now()))
+        event = pending[0]
+        if len(pending) > 1:
+            _LOGGER.warning("Multiple open outage events (%s); closing the oldest", len(pending))
+        finish_event(event, ended, end_source, tz=self.tz)
+        await self._async_save()
+        if not self.ongoing:
+            self._stop_ticker()
+        self._fire(
+            EVENT_OUTAGE_FINISHED,
+            {
+                "event": dict(event),
+                "duration_seconds": event.get("duration_seconds"),
+                "duration_hms": event.get("duration_hms"),
+            },
+        )
+        if notification:
+            start_dt = parse_ts(event.get("start"), self.tz, self._now())
+            duration = int(event.get("duration_seconds") or 0)
+            self._fire(
+                EVENT_POWER_RESTORED,
+                {
+                    "recorded": True,
+                    "at": to_iso(ended),
+                    "event": dict(event),
+                },
+            )
+            await self._async_notify(
+                notification,
+                start=format_clock(start_dt, self.tz),
+                end=format_clock(ended, self.tz),
+                duration=format_duration_notification(duration, self.hass.config.language or "en"),
+            )
+        self._notify_listeners()
+        return event
+
+    # ------------------------------------------------------------------
+    # Service handlers
+    # ------------------------------------------------------------------
+    async def async_manual_start(
+        self, started: datetime, source: str, note: str = ""
+    ) -> dict[str, Any]:
+        started_local = self._floor_local(started)
+        async with self._lock:
+            pending = open_events(self._valid_events())
+            if pending:
+                pending.sort(key=lambda item: parse_ts(item.get("start"), self.tz, self._now()))
+                return {
+                    "ok": True,
+                    "action": "noop",
+                    "reason": "already_open",
+                    "event": dict(pending[0]),
+                }
+            event = make_event(started_local, source, note)
+            self.events.append(event)
+            await self._async_save()
+        self._start_ticker()
+        self._fire(EVENT_OUTAGE_STARTED, {"event": dict(event)})
+        self._notify_listeners()
+        return {"ok": True, "action": "started", "event": dict(event)}
+
+    async def async_manual_end(
+        self, ended: datetime, source: str, note: str | None = None
+    ) -> dict[str, Any]:
+        ended_local = self._floor_local(ended)
+        async with self._lock:
+            pending = open_events(self._valid_events())
+            if not pending:
+                return {"ok": True, "action": "noop", "reason": "no_open_event"}
+            pending.sort(key=lambda item: parse_ts(item.get("start"), self.tz, self._now()))
+            event = pending[0]
+            finish_event(event, ended_local, source, note=note, tz=self.tz)
+            warning = (
+                f"multiple_open_events={len(pending)}; closed oldest" if len(pending) > 1 else None
+            )
+            await self._async_save()
+            if not self.ongoing:
+                self._stop_ticker()
+            result: dict[str, Any] = {
+                "ok": True,
+                "action": "finished",
+                "event": dict(event),
+            }
+            if warning:
+                result["warning"] = warning
+        self._fire(
+            EVENT_OUTAGE_FINISHED,
+            {
+                "event": dict(event),
+                "duration_seconds": event.get("duration_seconds"),
+                "duration_hms": event.get("duration_hms"),
+            },
+        )
+        self._notify_listeners()
+        return result
+
+    async def async_import_events(self, records: list[Any]) -> dict[str, Any]:
+        now = self._now()
+        existing_ids: set[str] = set()
+        existing_starts: set[int] = set()
+        for event in self._valid_events():
+            if event.get("id"):
+                existing_ids.add(str(event.get("id")))
+            try:
+                start = parse_ts(event.get("start"), self.tz, now)
+            except (TypeError, ValueError, OverflowError):
+                continue
+            existing_starts.add(int(start.timestamp()))
+        imported: list[dict[str, Any]] = []
+        skipped_duplicates = 0
+        skipped_invalid = 0
+        errors: list[str] = []
+        for index, record in enumerate(records):
+            try:
+                event = normalize_import_event(record, self.tz, now)
+            except ValueError as err:
+                skipped_invalid += 1
+                if len(errors) < 20:
+                    errors.append(f"#{index}: {err}")
+                continue
+            start_epoch = int(parse_ts(event["start"], self.tz, now).timestamp())
+            if event["id"] in existing_ids or start_epoch in existing_starts:
+                skipped_duplicates += 1
+                continue
+            existing_ids.add(event["id"])
+            existing_starts.add(start_epoch)
+            imported.append(event)
+        async with self._lock:
+            if imported:
+                self.events.extend(imported)
+                await self._async_save()
+                if self.ongoing:
+                    self._start_ticker()
+        result = {
+            "ok": True,
+            "imported": len(imported),
+            "skipped_duplicates": skipped_duplicates,
+            "skipped_invalid": skipped_invalid,
+            "total_events": len(self.events),
+            "ongoing": self.ongoing,
+        }
+        if errors:
+            result["errors"] = errors
+        if imported:
+            self._fire(EVENT_IMPORT_COMPLETED, dict(result))
+        self._notify_listeners()
+        return result
+
+    def export_payload(self) -> dict[str, Any]:
+        return {
+            "events": [dict(event) for event in self._valid_events()],
+            "stats": self.stats(),
+            "config": {
+                "grid_entity": self.grid_entity,
+                "backup_entity": self.backup_entity,
+                "notify_service": self.notify_service or None,
+            },
+        }

@@ -1,0 +1,217 @@
+{
+  "title": "Power Outages",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Power Outages",
+        "description": "Monitor an existing mains-availability binary sensor (on = grid power present, off = outage). Optionally pick a backup-power binary sensor (on = house running from battery) and a notification service. The integration only reads existing entities; it does not create source sensors.",
+        "data": {
+          "grid_entity": "Mains grid entity",
+          "backup_entity": "Backup power entity (optional)",
+          "notify_service": "Notification service (optional)"
+        },
+        "data_description": {
+          "grid_entity": "Existing binary sensor that is on while mains power is available and off during an outage.",
+          "backup_entity": "Existing binary sensor that is on while the house runs from the battery or backup power. Together with the grid entity it determines the power source.",
+          "notify_service": "Optional notify service name, for example notify.mobile_app_phone. Leave empty to disable push notifications from the integration."
+        }
+      }
+    },
+    "error": {
+      "invalid_entity": "Select an existing binary_sensor entity.",
+      "entity_not_found": "The selected entity does not exist in Home Assistant.",
+      "invalid_entity_state": "The selected entity has an unsupported state. Use a binary sensor with on/off states.",
+      "same_entity": "The backup power entity must be different from the mains grid entity.",
+      "invalid_notify_service": "Enter a valid notify service name such as notify.mobile_app_phone.",
+      "already_configured": "This grid entity is already monitored by another Power Outages entry."
+    },
+    "abort": {
+      "already_configured": "This grid entity is already configured."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Power Outages options",
+        "description": "Change the monitored entities or the notification target. Saving reloads the integration and keeps the outage archive.",
+        "data": {
+          "grid_entity": "Mains grid entity",
+          "backup_entity": "Backup power entity (optional)",
+          "notify_service": "Notification service (optional)"
+        },
+        "data_description": {
+          "grid_entity": "Existing binary sensor that is on while mains power is available and off during an outage.",
+          "backup_entity": "Existing binary sensor that is on while the house runs from the battery or backup power.",
+          "notify_service": "Optional notify service name, for example notify.mobile_app_phone. Leave empty to disable push notifications."
+        }
+      }
+    },
+    "error": {
+      "invalid_entity": "Select an existing binary_sensor entity.",
+      "entity_not_found": "The selected entity does not exist in Home Assistant.",
+      "invalid_entity_state": "The selected entity has an unsupported state. Use a binary sensor with on/off states.",
+      "same_entity": "The backup power entity must be different from the mains grid entity.",
+      "invalid_notify_service": "Enter a valid notify service name such as notify.mobile_app_phone.",
+      "already_configured": "This grid entity is already monitored by another Power Outages entry."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "power_source": {
+        "name": "Power source",
+        "state": {
+          "grid": "Grid",
+          "battery": "Battery",
+          "unknown": "Unknown"
+        }
+      },
+      "status": {
+        "name": "Outage status",
+        "state": {
+          "none": "No outage",
+          "ongoing": "Ongoing"
+        }
+      },
+      "current_duration": {
+        "name": "Current outage duration"
+      },
+      "last_start": {
+        "name": "Last outage start"
+      },
+      "last_end": {
+        "name": "Last outage end"
+      },
+      "last_duration": {
+        "name": "Last outage duration"
+      },
+      "count_today": {
+        "name": "Outages today"
+      },
+      "count_month": {
+        "name": "Outages this month"
+      },
+      "count_year": {
+        "name": "Outages this year"
+      },
+      "count_total": {
+        "name": "Total outages"
+      },
+      "time_today": {
+        "name": "Outage time today"
+      },
+      "time_month": {
+        "name": "Outage time this month"
+      },
+      "time_year": {
+        "name": "Outage time this year"
+      },
+      "time_total": {
+        "name": "Total outage time"
+      },
+      "average_duration": {
+        "name": "Average outage duration"
+      },
+      "uptime_today": {
+        "name": "Uptime today"
+      },
+      "uptime_month": {
+        "name": "Uptime this month"
+      },
+      "uptime_year": {
+        "name": "Uptime this year"
+      },
+      "history": {
+        "name": "Outage history"
+      }
+    },
+    "binary_sensor": {
+      "ongoing": {
+        "name": "Ongoing outage"
+      },
+      "backup_power": {
+        "name": "Backup power active"
+      },
+      "grid_available": {
+        "name": "Grid available"
+      }
+    }
+  },
+  "services": {
+    "start_outage": {
+      "name": "Start outage",
+      "description": "Manually open an outage event in the archive. Does nothing if an event is already open.",
+      "fields": {
+        "entry_id": {
+          "name": "Config entry",
+          "description": "Optional config entry id when several monitors are configured."
+        },
+        "start": {
+          "name": "Start",
+          "description": "Outage start as ISO 8601 or Unix timestamp. Defaults to now."
+        },
+        "source": {
+          "name": "Source",
+          "description": "Origin label stored in the event (default: manual)."
+        },
+        "note": {
+          "name": "Note",
+          "description": "Optional note stored in the event."
+        }
+      }
+    },
+    "end_outage": {
+      "name": "End outage",
+      "description": "Close the oldest open outage event in the archive. Does nothing when no event is open.",
+      "fields": {
+        "entry_id": {
+          "name": "Config entry",
+          "description": "Optional config entry id when several monitors are configured."
+        },
+        "end": {
+          "name": "End",
+          "description": "Outage end as ISO 8601 or Unix timestamp. Defaults to now."
+        },
+        "source": {
+          "name": "Source",
+          "description": "End origin label stored in the event (default: manual)."
+        },
+        "note": {
+          "name": "Note",
+          "description": "Optional note appended to the event."
+        }
+      }
+    },
+    "import_events": {
+      "name": "Import events",
+      "description": "Import legacy outage events while preserving their ids and timestamps. Existing ids and start times are skipped, so repeated imports are safe.",
+      "fields": {
+        "entry_id": {
+          "name": "Config entry",
+          "description": "Optional config entry id when several monitors are configured."
+        },
+        "events": {
+          "name": "Events",
+          "description": "List of event objects in the legacy archive format."
+        },
+        "path": {
+          "name": "File path",
+          "description": "Path to a JSON file inside the Home Assistant configuration directory (for example an exported legacy events.json)."
+        }
+      }
+    },
+    "export_events": {
+      "name": "Export events",
+      "description": "Return the archive as JSON or CSV content without writing to disk.",
+      "fields": {
+        "entry_id": {
+          "name": "Config entry",
+          "description": "Optional config entry id when several monitors are configured."
+        },
+        "format": {
+          "name": "Format",
+          "description": "Export format: json (default) or csv."
+        }
+      }
+    }
+  }
+}
