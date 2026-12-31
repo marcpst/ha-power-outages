@@ -24,6 +24,7 @@ from custom_components.power_outages.const import (
     CONF_RUNTIME_ENTITY,
     DOMAIN,
 )
+from custom_components.power_outages.diagnostics import async_get_config_entry_diagnostics
 from custom_components.power_outages.sensor import PowerOutagesBatteryRuntimeSensor
 from tests.helpers import (
     BACKUP,
@@ -592,14 +593,14 @@ def test_estimate_rejects_stale_load_or_soc() -> None:
         == runtime.RUNTIME_STATUS_OK
     )
     stale_load = runtime.estimate_runtime(**base, load_reported_at=stale, soc_reported_at=fresh)
-    assert stale_load["status"] == runtime.RUNTIME_STATUS_STALE
+    assert stale_load["status"] == "stale"
     assert stale_load["value"] is None
     stale_soc = runtime.estimate_runtime(**base, load_reported_at=fresh, soc_reported_at=stale)
-    assert stale_soc["status"] == runtime.RUNTIME_STATUS_STALE
+    assert stale_soc["status"] == "stale"
     assert stale_soc["value"] is None
     assert runtime.runtime_from_entity("60", "min", reported_at=stale, now=now) == (
         None,
-        runtime.RUNTIME_STATUS_STALE,
+        "stale",
     )
 
 
@@ -1035,9 +1036,12 @@ async def test_stale_estimate_inputs_stop_producing_a_value(hass: HomeAssistant,
     await advance(hass, freezer, runtime.MAX_RUNTIME_INPUT_AGE_SECONDS + 1)
     state = _runtime_state(hass)
     assert state.state == "unknown"
-    assert state.attributes["status"] == runtime.RUNTIME_STATUS_STALE
+    assert state.attributes["status"] == "stale"
     assert state.attributes["source"] == "estimate"
     assert state.attributes["estimate"] is True
+    diagnostics = await async_get_config_entry_diagnostics(hass, entry)
+    assert diagnostics["runtime"]["battery_runtime"]["status"] == "stale"
+    assert diagnostics["config"]["battery_runtime"]["status"] == "stale"
     await _update_sensor(hass, LOAD_ENTITY, "2000", "W")
     await _update_sensor(hass, SOC_ENTITY, "70", "%")
     state = _runtime_state(hass)
@@ -1058,7 +1062,7 @@ async def test_stale_existing_runtime_sensor_is_not_trusted(hass: HomeAssistant,
     await advance(hass, freezer, runtime.MAX_RUNTIME_INPUT_AGE_SECONDS + 1)
     state = _runtime_state(hass)
     assert state.state == "unknown"
-    assert state.attributes["status"] == runtime.RUNTIME_STATUS_STALE
+    assert state.attributes["status"] == "stale"
     assert state.attributes["source"] == "runtime_entity"
     await _update_sensor(hass, RUNTIME_ENTITY, "30", "min")
     assert _runtime_state(hass).state == "1800"

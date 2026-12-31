@@ -40,6 +40,7 @@ from .runtime import (
     RUNTIME_STATUS_NOT_CONFIGURED,
     RUNTIME_STATUS_OK,
     RUNTIME_STATUS_STALE,
+    RUNTIME_STATUS_STALE_DATA,
     RUNTIME_STATUS_UNAVAILABLE,
     RUNTIME_STATUS_UNKNOWN_BATTERY_MODEL,
     RUNTIME_STATUS_UNKNOWN_DEVICE,
@@ -1222,6 +1223,8 @@ def calculate_v2_runtime(
         now=dt_util.utcnow(),
     )
     result.update(estimate)
+    if result["status"] == RUNTIME_STATUS_STALE:
+        result["status"] = RUNTIME_STATUS_STALE_DATA
     result["source"] = "estimate"
     result["estimate"] = True
     result["capacity_kwh"] = capacity_kwh
@@ -1232,7 +1235,7 @@ def calculate_v2_runtime(
     if result["status"] != RUNTIME_STATUS_OK and not result.get("error_field"):
         if result["status"] == RUNTIME_STATUS_NO_LOAD:
             result["error_field"] = "load_entity"
-        elif result["status"] == RUNTIME_STATUS_STALE:
+        elif result["status"] == RUNTIME_STATUS_STALE_DATA:
             result["error_field"] = "load_entity"
         elif result["status"] in (RUNTIME_STATUS_INVALID_UNIT, RUNTIME_STATUS_INVALID_VALUE):
             result["error_field"] = "load_entity"

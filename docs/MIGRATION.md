@@ -1,7 +1,7 @@
 # Migrating from the legacy outage archive
 
 This short guide is for installations that used the earlier YAML/script outage solution. It
-maps that solution to the `power_outages` integration (current version **2.2.0**) and shows how
+maps that solution to the `power_outages` integration (current version **2.2.1**) and shows how
 to migrate without losing history or sending duplicate notifications. Examples use synthetic
 entity names; use your own entities in Home Assistant.
 
@@ -80,7 +80,7 @@ Import is explicit and never changes the legacy files.
 
 ## Cutover
 
-1. Install version 2.2.0. Do the initial import while mains power is stable so both archives
+1. Install version 2.2.1. Do the initial import while mains power is stable so both archives
    start from the same state.
 2. In the shadow period keep legacy automations running. Confirm power source, grid
    availability, backup status, history totals and statistics look correct, and check that the
@@ -237,3 +237,15 @@ Home Assistant Companion `mobile_app_*` services; all other messages remain non-
   parallel 51.2 V units only). New statuses include `stale_data`, `unknown_device`,
   `unknown_battery_model`, `missing_capacity`, `invalid_modules`, `invalid_topology` and
   `ambiguous` recognition; every error still renders **— / Brak danych** without raw exceptions.
+
+## Changes in 2.2.1
+
+- **Compatibility-only patch.** Config entry version/minor version stay `1`/`4`; archive format,
+  storage version, entity IDs, unique IDs, services, notifications and dashboards are unchanged.
+  No migration or re-add is required.
+- **Legacy status `stale` restored.** `sensor.power_outages_battery_runtime`, the legacy
+  `power_outages/runtime_calculate` command in `sensor` mode and the 2.1 calculated payload
+  return status `stale` for stale inputs again. The entity remains `unknown` with no value.
+- **New 2.2 contract unchanged.** Source-based 2.2 calculations still return `stale_data` for
+  stale live inputs; all other runtime statuses keep their previous values. No UI or
+  configuration behavior changes.

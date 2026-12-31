@@ -25,8 +25,11 @@ RUNTIME_STATUS_INVALID_ENTITY = "invalid_entity"
 RUNTIME_STATUS_INVALID_MODE = "invalid_mode"
 RUNTIME_STATUS_NO_LOAD = "no_load"
 RUNTIME_STATUS_DISABLED = "disabled"
-RUNTIME_STATUS_STALE = "stale_data"
-RUNTIME_STATUS_STALE_LEGACY = "stale"
+# Legacy entity/API contract: pre-2.2 consumers can compare status with "stale".
+RUNTIME_STATUS_STALE = "stale"
+RUNTIME_STATUS_STALE_LEGACY = RUNTIME_STATUS_STALE
+# 2.2 source-based responses expose the more specific stale_data status.
+RUNTIME_STATUS_STALE_DATA = "stale_data"
 RUNTIME_STATUS_UNKNOWN_DEVICE = "unknown_device"
 RUNTIME_STATUS_UNKNOWN_BATTERY_MODEL = "unknown_battery_model"
 RUNTIME_STATUS_MISSING_CAPACITY = "missing_capacity"

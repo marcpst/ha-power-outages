@@ -32,7 +32,7 @@ Power Outages watches the electricity supply to your home in Home Assistant. It 
 ### HACS or Home Assistant Marketplace
 
 1. Open **HACS → Integrations**, search for **Power Outages** (or add `https://github.com/marcpst/ha-power-outages` as a custom repository of type *Integration*).
-2. Install version **2.2.0**.
+2. Install version **2.2.1**.
 3. Restart Home Assistant when prompted.
 
 ### Manual installation
@@ -202,7 +202,7 @@ Automatically in Home Assistant storage. It is kept when you restart, reload or 
 
 ## Updating
 
-Update Power Outages through HACS or the Home Assistant Marketplace, or replace the integration folder for a manual installation. Restart Home Assistant if prompted. Existing history, settings, entity IDs and unique identifiers are preserved across updates; no integration re-add is needed. Version 2.2.0 keeps the 2.1.0 config-entry migration (legacy runtime settings remain in `entry.data`, the existing `sensor.power_outages_battery_runtime` and old cards without a `runtime` section continue working, and Options Flow still manages only the grid/backup entities and notification target). Existing dashboards are not modified automatically. Older per-card runtime YAML keeps working; open the card editor to use the new source-driven **Battery backup time** (`Czas zasilania z magazynu`) section. Cards left untouched keep their existing configuration.
+Update Power Outages through HACS or the Home Assistant Marketplace, or replace the integration folder for a manual installation. Restart Home Assistant if prompted. Existing history, settings, entity IDs and unique identifiers are preserved across updates; no integration re-add is needed. Version 2.2.1 is a compatibility patch for legacy runtime consumers: `sensor.power_outages_battery_runtime`, the legacy `sensor` API mode and the 2.1 calculated payload again return status `stale` for stale inputs, while the source-based 2.2 model keeps returning `stale_data`. It also keeps the 2.1.0 config-entry migration (legacy runtime settings remain in `entry.data`, the existing `sensor.power_outages_battery_runtime` and old cards without a `runtime` section continue working, and Options Flow still manages only the grid/backup entities and notification target). Existing dashboards are not modified automatically. Older per-card runtime YAML keeps working; open the card editor to use the new source-driven **Battery backup time** (`Czas zasilania z magazynu`) section. Cards left untouched keep their existing configuration.
 
 ## Credits
 

@@ -1,6 +1,6 @@
 # Power Outages — technical reference
 
-This reference describes Power Outages **2.2.0** for maintainers and advanced users.
+This reference describes Power Outages **2.2.1** for maintainers and advanced users.
 Everyday configuration is described in [README.md](../README.md) and [README.pl.md](../README.pl.md).
 
 ## What the integration does
@@ -329,14 +329,19 @@ Pure functions without Home Assistant imports:
   and `seconds = round(available_energy_wh / load_power_w × 3600)`. Control example: 16 kWh,
   80 % SOC, 10 % reserve, 95 % efficiency, 2000 W → 10 640 Wh and 19 152 s = **05:19:12**.
 - Freshness uses `last_reported` (fallback `last_updated`) against `dt_util.utcnow()`. Live load
-  and SOC reports older than `MAX_RUNTIME_INPUT_AGE_SECONDS = 300` return `stale_data` with no
-  value. `valid_until` is the earliest live input timestamp + 300 s; manual SOC is not an input
-  to expiry (only load determines `valid_until`). Fresh reports make the next call valid again.
-- Status values: `ok`, `not_configured`, `unavailable`, `invalid_unit`, `invalid_value`,
-  `invalid_capacity`, `invalid_min_soc`, `invalid_efficiency`, `invalid_modules`,
-  `invalid_topology`, `soc_below_min`, `invalid_entity`, `invalid_mode`, `missing_capacity`,
-  `unknown_device`, `unknown_battery_model`, `no_load`, `stale_data`, `disabled`; legacy helper
-  constant `stale` remains recognised by the card as a generic no-data state.
+  and SOC reports older than `MAX_RUNTIME_INPUT_AGE_SECONDS = 300` return no value. `estimate_runtime()`
+  and `runtime_from_entity()` return the legacy status `stale`; `calculate_v2_runtime()` maps that
+  shared result to `stale_data` only for source-based 2.2 responses. `valid_until` is the earliest
+  live input timestamp + 300 s; manual SOC is not an input to expiry (only load determines
+  `valid_until`). Fresh reports make the next call valid again.
+- Status values shared by legacy and 2.2 responses: `ok`, `not_configured`, `unavailable`,
+  `invalid_unit`, `invalid_value`, `invalid_capacity`, `invalid_min_soc`, `invalid_efficiency`,
+  `invalid_modules`, `invalid_topology`, `soc_below_min`, `invalid_entity`, `invalid_mode`,
+  `missing_capacity`, `unknown_device`, `unknown_battery_model`, `no_load`, `disabled`. The
+  stale status is contract-specific: `sensor.power_outages_battery_runtime`, legacy
+  `power_outages/runtime_calculate` in `sensor` mode and the 2.1 calculated payload return
+  `stale`; source-based 2.2 calculated responses return `stale_data`. Both mean no value and are
+  rendered as no data by the card.
 
 ### Card runtime lifecycle and states
 
@@ -477,7 +482,7 @@ The same directory is used by the Marketplace icon sync:
   Home Assistant Brands documentation, a scheduled Netlify function syncs Marketplace icons from
   integrations' latest GitHub releases (hourly; it re-checks when a new release appears). This
   repository does not claim the Marketplace URL is populated before that external sync occurs;
-  after publishing the v2.2.0 GitHub Release it can be verified independently. No PR to
+  after publishing the v2.2.1 GitHub Release it can be verified independently. No PR to
   `home-assistant/brands` is required for HA ≥ 2026.3 (the minimum supported HA here is 2026.10,
   so local brand assets work after installation/restart). The old 2.0.1 icon had no source
   vector; it is preserved only in git history.

@@ -35,7 +35,7 @@ from custom_components.power_outages.runtime import (
     RUNTIME_STATUS_NOT_CONFIGURED,
     RUNTIME_STATUS_OK,
     RUNTIME_STATUS_SOC_BELOW_MIN,
-    RUNTIME_STATUS_STALE,
+    RUNTIME_STATUS_STALE_DATA,
     RUNTIME_STATUS_UNAVAILABLE,
     RUNTIME_STATUS_UNKNOWN_BATTERY_MODEL,
     RUNTIME_STATUS_UNKNOWN_DEVICE,
@@ -1102,13 +1102,13 @@ async def test_stale_data_is_never_presented_as_current(hass: HomeAssistant, fre
     async_fire_time_changed(hass, dt_util.utcnow() + __import__("datetime").timedelta(seconds=1))
     await hass.async_block_till_done()
     stale = runtime_api.calculate_runtime(hass, _manual())
-    _assert_no_value(stale, RUNTIME_STATUS_STALE)
+    _assert_no_value(stale, RUNTIME_STATUS_STALE_DATA)
     assert stale["status"] == "stale_data"
     assert stale["valid_until"] is None
 
     # Manual SOC does not make the estimate stale, but stale load still does.
     manual = runtime_api.calculate_runtime(hass, _manual(soc_source="manual", soc_value=80))
-    _assert_no_value(manual, RUNTIME_STATUS_STALE)
+    _assert_no_value(manual, RUNTIME_STATUS_STALE_DATA)
 
 
 # ---------------------------------------------------------------------------

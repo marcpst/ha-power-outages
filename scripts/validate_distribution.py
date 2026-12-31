@@ -40,6 +40,8 @@ REQUIRED_FILES = (
     "docs/release-notes/2.1.0.pl.md",
     "docs/release-notes/2.2.0.en.md",
     "docs/release-notes/2.2.0.pl.md",
+    "docs/release-notes/2.2.1.en.md",
+    "docs/release-notes/2.2.1.pl.md",
     "docs/images/power-outages-runtime-editor-halcyon.png",
     "docs/images/power-outages-runtime-editor-ha-light.png",
     "docs/images/power-outages-runtime-editor-ha-dark.png",
@@ -391,7 +393,7 @@ def validate_docs(version: str) -> None:
     assert "Brand icon" in credits and "docs/branding/power-outages-icon.svg" in credits
     tech = (ROOT / "docs" / "TECHNICAL.md").read_text(encoding="utf-8")
     for needle in (
-        "Power Outages **2.2.0**",
+        "Power Outages **2.2.1**",
         "runtime_api.py",
         "runtime_sources.py",
         "battery_profiles.py",
@@ -440,26 +442,43 @@ def validate_docs(version: str) -> None:
         "## Changes in 2.0.1",
         "## Changes in 2.1.0",
         "## Changes in 2.2.0",
+        "## Changes in 2.2.1",
     ):
         assert section in migration, f"migration guide section: {section}"
-    assert "**2.2.0**" in migration
+    assert "**2.2.1**" in migration
+    assert "**2.2.0**" not in migration, "migration guide does not describe 2.2.0 as current"
     assert "**2.1.0**" not in migration, "migration guide does not describe 2.1.0 as current"
     assert "**2.0.1**" not in migration, "migration guide does not describe 2.0.1 as current"
     assert "1.0.0" not in migration, "migration guide does not describe stale version as current"
     assert "removed from `entry.options`" in migration
     assert "does **not** copy legacy runtime settings" in migration
 
+    # Feature-specific assertions for the archived 2.2.0 notes remain enforced independently
+    # of the current patch release notes.
+    for language in ("en", "pl"):
+        archived = (ROOT / "docs" / "release-notes" / f"2.2.0.{language}.md").read_text(
+            encoding="utf-8"
+        )
+        assert archived.startswith("# Power Outages 2.2.0"), f"{language} 2.2.0 notes title"
+        assert HALCYON_REPO in archived and MAIN_SCREENSHOT.split("docs/", 1)[1] in archived
+        normalized = archived.replace(",", "").replace(" ", "")
+        assert "1380" in normalized, f"{language} 2.2.0 notes test summary"
+        assert "23" in archived and "v2.2.0" in archived
+        assert "brand/icon.png" in archived and "icon@2x.png" in archived
+        assert "Home Assistant 2026.3" in archived or "HA 2026.3" in archived
+
     for language in ("en", "pl"):
         notes = (ROOT / "docs" / "release-notes" / f"{version}.{language}.md").read_text(
             encoding="utf-8"
         )
         assert notes.startswith(f"# Power Outages {version}"), f"{language} release notes title"
-        assert HALCYON_REPO in notes and MAIN_SCREENSHOT.split("docs/", 1)[1] in notes
-        normalized = notes.replace(",", "").replace(" ", "")
-        assert "1380" in normalized, f"{language} release notes test summary"
-        assert "23" in notes and f"v{version}" in notes
-        assert "brand/icon.png" in notes and "icon@2x.png" in notes
-        assert "Home Assistant 2026.3" in notes or "HA 2026.3" in notes
+        assert f"v{version}" in notes, f"{language} release notes release tag"
+        assert "`stale`" in notes and "`stale_data`" in notes
+        assert "sensor.power_outages_battery_runtime" in notes
+        assert "power_outages/runtime_calculate" in notes
+        assert "315" in notes and "12" in notes
+        assert "1380" in notes.replace(",", "").replace(" ", "")
+        assert "591" in notes and "331" in notes
 
 
 def main() -> None:
@@ -496,7 +515,7 @@ def main() -> None:
     assert manifest["issue_tracker"] == "https://github.com/marcpst/ha-power-outages/issues"
     assert manifest["integration_type"] == "hub" and manifest["iot_class"] == "local_push"
     version = manifest["version"]
-    assert version == "2.2.0", "manifest version is 2.2.0"
+    assert version == "2.2.1", "manifest version is 2.2.1"
     assert package["version"] == version, "package.json version matches manifest"
     assert hacs.get("name") == "Power Outages" and hacs.get("render_readme") is True
     assert hacs.get("homeassistant") == "2026.10.0", "minimum HA supports local brand assets"
@@ -566,6 +585,8 @@ def main() -> None:
         "docs/release-notes/2.1.0.pl.md",
         "docs/release-notes/2.2.0.en.md",
         "docs/release-notes/2.2.0.pl.md",
+        "docs/release-notes/2.2.1.en.md",
+        "docs/release-notes/2.2.1.pl.md",
     ):
         check_local_markdown_links(markdown)
     for screenshot in (MAIN_SCREENSHOT, FALLBACK_SCREENSHOT):

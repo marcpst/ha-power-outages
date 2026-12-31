@@ -30,7 +30,6 @@ from custom_components.power_outages.runtime import (
     RUNTIME_STATUS_NOT_CONFIGURED,
     RUNTIME_STATUS_OK,
     RUNTIME_STATUS_SOC_BELOW_MIN,
-    RUNTIME_STATUS_STALE,
     RUNTIME_STATUS_UNAVAILABLE,
 )
 from tests.helpers import GRID, advance, setup_monitor
@@ -399,7 +398,7 @@ async def test_stale_inputs_return_stale_without_value(hass: HomeAssistant, free
     assert fresh["valid_until"] is not None
     await advance(hass, freezer, MAX_RUNTIME_INPUT_AGE_SECONDS + 1)
     stale = runtime_api.calculate_runtime(hass, _params())
-    _assert_no_value(stale, RUNTIME_STATUS_STALE)
+    _assert_no_value(stale, "stale")
     assert stale["valid_until"] is None
     # A fresh report makes the next call valid again.
     _set_inputs(hass)
@@ -414,7 +413,7 @@ async def test_stale_sensor_only_invalidates_soc_after_expiry(hass: HomeAssistan
     _set_sensor(hass, LOAD, "2000", "W", device_class="power")  # fresh load only
     await advance(hass, freezer, 11)
     stale = runtime_api.calculate_runtime(hass, _params())
-    _assert_no_value(stale, RUNTIME_STATUS_STALE)
+    _assert_no_value(stale, "stale")
 
 
 async def test_valid_until_reflects_oldest_input(hass: HomeAssistant, freezer) -> None:
@@ -486,7 +485,7 @@ async def test_sensor_mode_staleness(hass: HomeAssistant, freezer) -> None:
     params = {"mode": CARD_RUNTIME_MODE_SENSOR, "runtime_entity": RUNTIME}
     assert runtime_api.calculate_runtime(hass, params)["status"] == RUNTIME_STATUS_OK
     await advance(hass, freezer, MAX_RUNTIME_INPUT_AGE_SECONDS + 1)
-    _assert_no_value(runtime_api.calculate_runtime(hass, params), RUNTIME_STATUS_STALE)
+    _assert_no_value(runtime_api.calculate_runtime(hass, params), "stale")
     _set_sensor(hass, RUNTIME, "30", "min")
     assert runtime_api.calculate_runtime(hass, params)["value"] == 1800
 

@@ -32,7 +32,7 @@ Power Outages obserwuje zasilanie Twojego domu w Home Assistant. Zapisuje histor
 ### HACS lub Home Assistant Marketplace
 
 1. Otwórz **HACS → Integracje**, znajdź **Power Outages** (albo dodaj `https://github.com/marcpst/ha-power-outages` jako niestandardowe repozytorium typu *Integration*).
-2. Zainstaluj wersję **2.2.0**.
+2. Zainstaluj wersję **2.2.1**.
 3. Uruchom ponownie Home Assistant, jeśli zostaniesz o to poproszony.
 
 ### Instalacja ręczna
@@ -202,7 +202,7 @@ Automatycznie w pamięci Home Assistant. Pozostaje zachowana po restarcie, prze�
 
 ## Aktualizacja
 
-Zaktualizuj Power Outages przez HACS lub Home Assistant Marketplace albo zastąp folder integracji przy instalacji ręcznej. Uruchom ponownie Home Assistant, jeśli zostaniesz o to poproszony. Historia, ustawienia i identyfikatory encji są zachowywane między aktualizacjami; ponowne dodawanie integracji nie jest potrzebne. Wersja 2.2.0 zachowuje migrację wpisu konfiguracji z 2.1.0 (dotychczasowe ustawienia czasu podtrzymania pozostają w `entry.data`, istniejący sensor `sensor.power_outages_battery_runtime` oraz stare karty bez sekcji `runtime` nadal działają, a **Konfiguruj** nadal zarządza tylko encjami sieci/backupu i usługą powiadomień). Dashboardy nie są modyfikowane automatycznie. Starszy YAML konfiguracji per karta działa bez zmian; otwórz edytor karty, aby użyć nowej sekcji **Czas zasilania z magazynu** (`Battery backup time`). Karty pozostawione bez zmian zachowują dotychczasową konfigurację.
+Zaktualizuj Power Outages przez HACS lub Home Assistant Marketplace albo zastąp folder integracji przy instalacji ręcznej. Uruchom ponownie Home Assistant, jeśli zostaniesz o to poproszony. Historia, ustawienia i identyfikatory encji są zachowywane między aktualizacjami; ponowne dodawanie integracji nie jest potrzebne. Wersja 2.2.1 to poprawka kompatybilności dla odbiorców legacy’owego runtime: `sensor.power_outages_battery_runtime`, tryb `sensor` starego API i stary payload obliczeniowy 2.1 ponownie zwracają status `stale` dla nieaktualnych danych, a nowy model 2.2 nadal zwraca `stale_data`. Zachowuje też migrację wpisu konfiguracji z 2.1.0 (dotychczasowe ustawienia czasu podtrzymania pozostają w `entry.data`, istniejący sensor `sensor.power_outages_battery_runtime` oraz stare karty bez sekcji `runtime` nadal działają, a **Konfiguruj** nadal zarządza tylko encjami sieci/backupu i usługą powiadomień). Dashboardy nie są modyfikowane automatycznie. Starszy YAML konfiguracji per karta działa bez zmian; otwórz edytor karty, aby użyć nowej sekcji **Czas zasilania z magazynu** (`Battery backup time`). Karty pozostawione bez zmian zachowują dotychczasową konfigurację.
 
 ## Podziękowania
 

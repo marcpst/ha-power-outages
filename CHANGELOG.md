@@ -4,6 +4,33 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## 2.2.1 — 2026-12-31
+
+Compatibility patch for the legacy runtime status contract. Restores `stale` for legacy runtime
+consumers while retaining `stale_data` for source-based 2.2 responses. There are no functional,
+entity, archive, statistics, configuration or UI changes.
+
+### Fixed
+
+- `sensor.power_outages_battery_runtime`, the legacy `power_outages/runtime_calculate` command
+  in `sensor` mode and the 2.1 calculated payload again return status `stale` for stale inputs.
+  The legacy sensor remains `unknown` with no numeric value.
+- Source-based 2.2 runtime calculations keep returning `stale_data` for stale live load/SOC
+  inputs. `RUNTIME_STATUS_STALE` again represents the legacy `stale` status and
+  `RUNTIME_STATUS_STALE_DATA` represents the 2.2 `stale_data` status; all other runtime statuses
+  are unchanged.
+- Regression tests pin the literal statuses for the legacy sensor, both legacy API payloads,
+  diagnostics and the new 2.2 model.
+
+### Compatibility
+
+- No changes to outage detection, `OutageManager`, archive/history, uptime/downtime, statistics,
+  the 23 entities and their IDs, services, notifications, config-entry migration, diagnostics
+  fields, Options Flow or the Lovelace card UI and configuration.
+- No migration, dashboard edit or integration re-add is required.
+
+[2.2.1]: https://github.com/marcpst/ha-power-outages/releases/tag/v2.2.1
+
 ## 2.2.0 — 2026-12-31
 
 Smart energy-storage recognition and source-driven battery backup-time configuration. The
