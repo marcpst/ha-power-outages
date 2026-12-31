@@ -4,6 +4,60 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## 3.1.1 — 2026-12-31
+
+Frontend-only visual refinement of 3.1.0 based on the real PowerWalker UPS metric-tile and
+runtime-tile patterns. No backend module, entity, archive, uptime/downtime, statistics
+calculation, service, notification, migration, configuration contract or production deployment
+changed.
+
+### Changed
+
+- **Source and outage tiles.** Use the exact PowerWalker metric-tile geometry: `justify-content:
+  space-between`, an 8 px Halcyon-density-scaled gap between label and value, 84 px minimum height
+  and 10/12 px density-scaled padding around the existing 40 px icon well. Typography and the
+  label-right/value-left structure are preserved.
+- **Runtime tile (`Czas podtrzymania` / `Battery backup time`).** The unchanged `HH:MM:SS` clock
+  now sits in a 96 px PowerWalker time area with balanced `auto 0` vertical margins. A subtle
+  horizontal Halcyon/HA separator with a centered 28 px icon disc in a 44 px native button toggles
+  the additional parameters. Parameters appear in two columns (capacity, SOC and load on the left;
+  available energy and range on the right), remain two columns at 390 px and wider, and stack only
+  below 340 px card width. The toggle exposes `aria-expanded`, localized `aria-label`,
+  `aria-controls`, keyboard focus and `prefers-reduced-motion`; collapse state is local to the card
+  instance, requires no configuration, does not rebuild or refetch data and persists across
+  Home Assistant re-renders. Runtime tiles without parameter data render no empty disclosure.
+- **Availability and statistics panels.** Keep all data and calculations, but share one panel
+  construction with unified padding variables and fixed aligned row tracks for labels, values and
+  compact captions. Availability captions read `0 awarii` for zero outages or e.g.
+  `2 awarie (00:07:00)` using `HH:MM:SS` for non-zero durations; statistics use the same compact
+  caption style, with no total-duration caption when the outage count is zero.
+- **Preserved UI.** Header spacing, source/outage highlights, supply availability values,
+  statistics values, history records (`Start`/`Stop`/`HH:MM:SS`/status), `mdi:history` icon,
+  unified history panel surface and its collapsible keyboard-accessible header are unchanged.
+
+### Compatibility
+
+No changes to outage detection/confirmation, `OutageManager`, archive format, history data,
+uptime/downtime definitions, statistics, all 23 entities/IDs/`unique_id`/units, four services,
+Home Assistant events, notification behavior, config entry `1`/`4` or the legacy
+`sensor.power_outages_battery_runtime` / `power_outages/runtime_calculate` contracts. No
+production Home Assistant deployment or data migration was performed.
+
+### Tests
+
+- Node: **771** functional assertions + **303** runtime/editor assertions; build, syntax,
+  `validate-card.cjs`, `ruff check`, `ruff format --check` and `validate_distribution.py` passed.
+- Targeted real Firefox 3.1.1 verification: four environments (Halcyon Modern Dark/Light, Home
+  Assistant default dark/light) × normal/outage × six widths 390/430/768/1024/1440/360 px =
+  **48** card renders, runtime disclosure click/focus/rotation/re-render checks at 390 and 1440 px,
+  editor workflow, contrast and overflow checks; **8** new synthetic screenshots.
+- The extended full browser matrix (23 theme profiles, 1,740 card renders, 24 editor layouts) and
+  Python backend pytest suite remain in the repository and run in CI; backend files were not
+  changed for this visual patch.
+
+[3.1.1]: https://github.com/marcpst/ha-power-outages/releases/tag/v3.1.1
+
+
 ## 3.1.0 — 2026-12-31
 
 Frontend-only visual release rebuilding the runtime tile, source/outage tiles, availability and

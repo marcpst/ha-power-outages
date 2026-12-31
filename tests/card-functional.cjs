@@ -346,19 +346,20 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
   equal(model.stats.map((stat) => stat.label), ["Ostatnio", "Średnio", "Łącznie"], "statistics labels");
   equal(model.stats[0].date, "30.12.2026", "last outage date on first line");
   equal(model.stats[0].time, "13:00:05", "last outage time on second line");
-  equal(model.stats[0].sub, "00:00:15", "last outage duration HH:MM:SS");
+  equal(model.stats[0].sub, "1 awaria (00:00:15)", "last outage compact caption with count and HH:MM:SS");
   equal(model.stats[0].empty, false, "last outage present");
   equal(model.stats[1].parts.map((part) => `${part.digits}${part.label}`), ["00h", "11min", "18s"], "average clock parts");
   equal(model.stats[1].text, "00:11:18", "average HH:MM:SS");
-  equal(model.stats[1].sub, "", "finished-outage basis text removed");
+  equal(model.stats[1].sub, "", "average keeps an empty caption when available");
   equal(model.stats[2].count, { number: "6", unit: "awarii" }, "total count with Polish plural form");
-  equal(model.stats[2].totalText, "01:07:52", "total time HH:MM:SS under the count");
-  equal(model.stats[2].sub, "", "no total-time text label");
+  equal(model.stats[2].totalText, "01:07:52", "total time HH:MM:SS kept in the model");
+  equal(model.stats[2].sub, "(01:07:52)", "total compact caption is parenthesised HH:MM:SS");
   equal(model.availability.periods.map((p) => p.label), ["Dzisiaj", "Grudzień", "2026"], "dynamic period names PL");
   equal(model.availability.periods[0].pctText, "99,98%", "today uptime text from attributes");
   equal(model.availability.periods[0].tone, "ok", "high uptime tone");
-  equal(model.availability.periods[0].summary, "Awarie: 1 · 15 sek.", "today summary");
-  equal(model.availability.periods[1].summary, "Awarie: 3 · 6 min 40 sek.", "month summary");
+  equal(model.availability.periods[0].summary, "1 awaria (00:00:15)", "today compact summary");
+  equal(model.availability.periods[1].summary, "3 awarie (00:06:40)", "month compact summary");
+  equal(model.availability.periods[2].summary, "6 awarii (01:07:52)", "year compact summary");
   ok(!("meterWidth" in model.availability.periods[0]), "progress bar width removed from view model");
   equal(model.availability.notes, [], "no warnings in healthy state");
   equal(model.history.rows.length, 2, "history limit applied");
@@ -386,8 +387,8 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
   ok(!html.includes("po-tile--active"), "no tile is highlighted during normal grid operation");
   ok(html.includes("Czas podtrzymania"), "runtime tile label rendered");
   ok(!html.includes(">Szacunek<") && !html.includes("Szacunek"), "estimate tag is not rendered");
-  ok(html.includes('class="po-runtime-body"') && html.includes('class="po-runtime-divider"'), "legacy sensor attributes populate the two-column runtime layout");
-  ok(html.includes('data-runtime-metric="capacity"') && html.includes('data-runtime-metric="available_energy"') && html.includes('data-runtime-metric="soc"') && html.includes('data-runtime-metric="load"'), "legacy sensor telemetry mapped into runtime details");
+  ok(html.includes('class="po-runtime-main"') && html.includes('class="po-runtime-separator"') && html.includes('data-action="toggle-runtime-details"'), "runtime uses a horizontal separator with a disclosure button");
+  ok(html.includes('data-runtime-metric="capacity"') && html.includes('data-runtime-metric="soc"') && html.includes('data-runtime-metric="load"') && html.includes('data-runtime-metric="available_energy"'), "legacy sensor telemetry mapped into runtime details");
   ok(html.includes("16 kWh") && html.includes("11,2 kWh") && html.includes("80%") && html.includes("2 kW"), "legacy runtime metric values formatted");
   ok(html.includes('aria-label="Czas podtrzymania magazynu energii: 04:35:20"'), "runtime tile accessible label");
 
@@ -431,7 +432,9 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
   ok(!html.includes("Łączny czas"), "total time label removed");
   ok(html.includes('<span class="po-stat-date">30.12.2026</span><span class="po-stat-time">13:00:05</span>'), "last outage date and time rendered on separate lines");
   ok(html.includes('<span class="po-stat-number">6</span><span class="po-stat-unit">awarii</span>'), "total count reads 6 awarii");
-  ok(html.includes('<span class="po-stat-total-time">01:07:52</span>'), "total time rendered under the count");
+  ok(html.includes('<span class="po-stat-total-time">(01:07:52)</span>'), "total time rendered as compact parenthesised caption");
+  ok(html.includes('<span class="po-stat-sub">1 awaria (00:00:15)</span>'), "last outage compact caption rendered");
+  ok(!html.includes("Awarie:") && !html.includes("godz.") && !html.includes("sek."), "verbose availability captions removed");
   ok(!html.includes('<h3 class="po-section-title"'), "standalone availability and statistics headings removed");
   ok(html.includes('aria-label="Statystyki awarii"') && html.includes('aria-label="Dostępność zasilania"'), "panels keep accessible names without visible headings");
   ok(html.includes('class="po-availability"') && html.includes('class="po-stats"'), "unified availability and statistics panels rendered");
@@ -490,10 +493,11 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
   equal(pl.vm.runtime.tag, "", "no estimate tag for an existing runtime sensor");
   equal(pl.vm.runtime.text, "03:23:00", "runtime from existing sensor");
   equal(pl.vm.runtime.source, "runtime_entity", "runtime source reported");
-  equal(pl.vm.stats[0].sub, "Czas trwania: 00:02:05", "last outage ongoing sub");
+  equal(pl.vm.stats[0].sub, "1 awaria (00:02:05)", "last outage ongoing compact caption");
   equal(pl.vm.stats[2].count, { number: "7", unit: "awarii" }, "total plural form during outage");
+  equal(pl.vm.stats[2].sub, "(01:09:57)", "active outage total caption in HH:MM:SS");
   equal(pl.vm.availability.periods[0].tone, "warn", "uptime below 99% uses warning tone");
-  equal(pl.vm.availability.periods[0].summary, "Awarie: 2 · 2 min 20 sek.", "uses outage seconds attribute");
+  equal(pl.vm.availability.periods[0].summary, "2 awarie (00:02:20)", "uses outage seconds attribute in compact caption");
   equal(pl.vm.history.rows[0].statusLabel, "Trwa", "ongoing badge PL");
   equal(pl.vm.history.rows[0].stop, "Trwa", "ongoing stop value");
   equal(pl.vm.history.rows[0].duration, "00:02:05", "ongoing duration HH:MM:SS");
@@ -573,7 +577,7 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
   equal(model.stats[2].totalText, "—", "total time shows a dash");
   equal(model.availability.periods[0].pctText, "—", "no invented uptime");
   equal(model.availability.periods[0].tone, "neutral", "unavailable availability tone");
-  ok(model.availability.periods[0].summary.includes("Awarie: 2") && model.availability.periods[0].summary.includes("Niedostępne"), "period summary shows count and unavailable");
+  equal(model.availability.periods[0].summary, "2 awarie", "unavailable period keeps compact count without invented duration");
   ok(model.availability.notes.some((note) => note.includes("Dane dostępności niedostępne: No valid events")), "error surfaced");
   ok(model.availability.notes.some((note) => note.includes("Pominięto 2 błędnych rekordów")), "warning surfaced once");
   equal(model.history.emptyText, "Brak danych", "history unavailable message");
@@ -613,13 +617,16 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
   };
   const { vm: model, html } = viewFor(makeHass(states), {});
   equal(model.stats[0].empty, true, "no last outage placeholder");
-  equal(model.stats[0].sub, "Brak zarejestrowanych awarii", "empty archive subtitle");
+  equal(model.stats[0].sub, "0 awarii", "empty archive last caption uses compact zero format");
   equal(model.stats[1].empty, true, "no average when nothing closed");
   equal(model.stats[1].text, "—", "average shows a dash");
-  equal(model.stats[1].sub, "Brak danych", "average no-data message");
+  equal(model.stats[1].sub, "0 awarii", "average zero-outage caption uses compact zero format");
   equal(model.stats[2].count, { number: "0", unit: "awarii" }, "zero total with plural form");
-  equal(model.stats[2].totalText, "00:00:00", "zero total time HH:MM:SS");
+  equal(model.stats[2].totalText, "00:00:00", "zero total data remains in the model");
+  equal(model.stats[2].sub, "", "zero total caption hides the duration");
   equal(model.stats[2].empty, false, "zero outages is real data");
+  equal(model.availability.periods.map((p) => p.summary), ["0 awarii", "0 awarii", "0 awarii"], "zero-outage availability captions omit durations");
+  ok(!html.includes("po-stat-total-time") && !html.includes("00:00:00"), "zero outages render no total duration caption");
   equal(model.availability.periods.map((p) => p.pctText), ["100,00%", "100,00%", "100,00%"], "full availability values");
   equal(model.history.rows.length, 0, "no history rows");
   equal(model.history.emptyText, "Brak zarejestrowanych awarii", "empty history message");
@@ -800,10 +807,20 @@ ok(/@container\s+po-card\b/.test(css) && /@container\s+po-tile\b/.test(css) && /
 ok(css.includes(".po-layout") && !css.includes(".po-col"), "configurable layout grid replaces the old fixed hero wrapper");
 ok(/\.po-layout\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/.test(css), "layout grid pairs the source and outage tiles");
 ok(!css.includes(".po-hero") && !css.includes(".po-runtime-tag"), "legacy fixed hero wrapper and estimate tag styles removed");
-ok(/\.po-availability\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/.test(css), "three availability tiles in one row");
-ok(/\.po-stats\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/.test(css), "three statistics tiles in one row");
+ok(/\.po-availability,\s*\.po-stats\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/.test(css), "availability and statistics panels use three equal columns");
 ok(/\.po-runtime-tile\s*\{[^}]*min-height:\s*96px/.test(css), "runtime tile keeps the PowerWalker-like proportions");
-ok(/\.po-period\s*\{[^}]*min-height:\s*132px/.test(css), "availability tiles keep load-tile proportions");
+ok(/\.po-tile--source,\s*\.po-tile--status\s*\{[^}]*gap:\s*calc\(8px \* var\(--halcyon-gap,\s*1\)\)[^}]*min-height:\s*84px[^}]*padding:\s*calc\(10px \* var\(--halcyon-pad,\s*1\)\) calc\(12px \* var\(--halcyon-pad,\s*1\)\)/.test(css), "source/status tiles use the PowerWalker metric-tile gap, min-height and padding");
+ok(/\.po-runtime-tile\s*\{[^}]*gap:\s*calc\(5px \* var\(--halcyon-gap,\s*1\)\)[^}]*min-height:\s*96px/.test(css), "runtime tile mirrors the PowerWalker 5px flex gap and 96px minimum height");
+ok(/\.po-runtime-main\s*\{[^}]*min-height:\s*96px/.test(css) && /\.po-runtime-clock\s*\{[^}]*margin:\s*auto 0/.test(css), "runtime clock keeps auto vertical margins inside a 96px time area");
+ok(/\.po-runtime-separator\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto\s+minmax\(0,\s*1fr\)/.test(css) && /\.po-runtime-separator-line\s*\{[^}]*background:\s*var\(--po-runtime-divider\)/.test(css), "horizontal runtime separator uses a centered control and the Halcyon divider token");
+ok(/\.po-runtime-toggle\s*\{[^}]*width:\s*44px[^}]*height:\s*44px[^}]*border-radius:\s*var\(--po-radius-circle\)/.test(css) && /\.po-runtime-toggle-disc\s*\{[^}]*width:\s*28px[^}]*height:\s*28px[^}]*box-shadow:\s*var\(--po-well-shadow\)/.test(css), "runtime disclosure button has adequate target size and existing Halcyon button style");
+ok(/\.po-runtime-details\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/.test(css), "runtime details use two columns");
+for (const [key, column, row] of [["capacity", 1, 1], ["soc", 1, 2], ["load", 1, 3], ["available_energy", 2, 1], ["range", 2, 2]]) {
+  ok(new RegExp(`\\.po-runtime-detail\\[data-runtime-metric="${key}"\\]\\s*\\{\\s*grid-column:\\s*${column};\\s*grid-row:\\s*${row};`).test(css), `runtime metric ${key} placed in column ${column}, row ${row}`);
+}
+ok(/\.po-runtime-toggle:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--po-focus\)/.test(css) && /prefers-reduced-motion:\s*reduce[\s\S]*?\.po-runtime-toggle-icon\s*\{[^}]*transition:\s*none !important/.test(css), "runtime toggle has visible focus and reduced-motion support");
+ok(!css.includes(".po-runtime-body") && !css.includes(".po-runtime-divider"), "obsolete vertical runtime divider removed");
+ok(/\.po-period,\s*\.po-stat\s*\{[^}]*min-height:\s*132px/.test(css), "availability and statistics tiles keep matching proportions");
 ok(/\.po-tile--active\s*\{[^}]*background-color:\s*var\(--po-on\)[^}]*background-image:\s*var\(--po-active-gradient\)[^}]*box-shadow:\s*var\(--po-active-shadow\)[^}]*color:\s*var\(--po-on-ink\)/.test(css), "active role uses Halcyon on/gradient/shadow/ink tokens");
 ok(/\.po-tile--active \.po-tile-head,\s*\.po-tile--active \.po-tile-value,\s*\.po-tile--active \.po-tile-sub\s*\{\s*color:\s*var\(--po-on-ink\)/.test(css), "active role recolours tile text");
 ok(!/\.po-tile\s*\{[^}]*background-image:\s*var\(--po-active-gradient\)/.test(css), "standard tiles have no decorative gradient");
@@ -969,6 +986,52 @@ ok(!/^\s*(?:import|export)\s/m.test(source) && !/\brequire\s*\(/.test(source), "
 }
 
 // ---------------------------------------------------------------------------
+// Runtime disclosure: local state, ARIA, no rebuild, hidden when metrics absent
+// ---------------------------------------------------------------------------
+{
+  const card = new I.PowerOutagesCard();
+  card.setConfig({ title: "Karta czasu", language: "pl" });
+  card.hass = makeHass();
+  const initialHtml = card.shadowRoot.innerHTML;
+  const toggle = card.shadowRoot.querySelector("[data-action='toggle-runtime-details']");
+  const details = card.shadowRoot.querySelector("#po-runtime-details");
+  ok(initialHtml.includes('class="po-runtime-main"') && initialHtml.includes('class="po-runtime-separator"'), "runtime time and parameters split by horizontal separator");
+  ok(initialHtml.includes('aria-expanded="true"') && initialHtml.includes('aria-label="Ukryj dodatkowe parametry"'), "runtime disclosure starts expanded with localized label");
+  ok(initialHtml.includes('id="po-runtime-details" aria-label="Szczegóły czasu podtrzymania">'), "runtime details initially visible and named");
+  ok(typeof toggle.listeners.click === "function", "runtime toggle click listener attached");
+  equal(card._runtimeDetailsExpanded, true, "runtime disclosure initial state");
+  toggle.listeners.click();
+  equal(card._runtimeDetailsExpanded, false, "runtime click collapses parameters");
+  equal(toggle.attrs["aria-expanded"], "false", "runtime click updates aria-expanded");
+  equal(toggle.attrs["aria-label"], "Pokaż dodatkowe parametry", "runtime click updates aria-label");
+  equal(details.hidden, true, "runtime click hides details");
+  ok(card.shadowRoot.innerHTML === initialHtml, "runtime toggle mutates DOM without rebuilding or refetching");
+  toggle.listeners.click();
+  equal(card._runtimeDetailsExpanded, true, "runtime second click expands parameters");
+  equal(toggle.attrs["aria-expanded"], "true", "runtime second click updates aria-expanded");
+  equal(toggle.attrs["aria-label"], "Ukryj dodatkowe parametry", "runtime second click restores aria-label");
+  equal(details.hidden, false, "runtime second click shows details");
+  toggle.listeners.click();
+  card.hass = makeHass({
+    "sensor.power_outages_battery_runtime": runtimeState("7200", {
+      load_power_w: 1800, soc_percent: 75, available_energy_wh: 10000, capacity_kwh: 16,
+      min_soc_percent: 10, efficiency_percent: 100,
+    }),
+  });
+  ok(card.shadowRoot.innerHTML.includes('aria-expanded="false"') && card.shadowRoot.innerHTML.includes('aria-label="Pokaż dodatkowe parametry"'), "collapsed runtime disclosure persists across hass re-render");
+  ok(card.shadowRoot.innerHTML.includes('id="po-runtime-details" aria-label="Szczegóły czasu podtrzymania" hidden>'), "re-rendered collapsed runtime details hidden");
+  equal(card._runtimeDetailsExpanded, false, "collapse state remains local to card instance");
+  const emptyCard = new I.PowerOutagesCard();
+  emptyCard.setConfig({ title: "Karta czasu", language: "pl" });
+  emptyCard.hass = makeHass({
+    "sensor.power_outages_battery_runtime": runtimeState("unknown", { status: "not_configured", enabled: true }),
+  });
+  ok(!emptyCard.shadowRoot.innerHTML.includes('class="po-runtime-separator"') && !emptyCard.shadowRoot.innerHTML.includes('data-action="toggle-runtime-details"'), "runtime without metrics renders no empty disclosure");
+  ok(!emptyCard.shadowRoot.innerHTML.includes('class="po-runtime-details"'), "runtime without metrics renders no empty details list");
+  ok(emptyCard.shadowRoot.innerHTML.includes("Brak danych"), "runtime without metrics still shows no-data state");
+}
+
+// ---------------------------------------------------------------------------
 // Stylesheet contract for header geometry and unified collapsible history
 // ---------------------------------------------------------------------------
 {
@@ -1083,10 +1146,12 @@ ok(!/^\s*(?:import|export)\s/m.test(source) && !/\brequire\s*\(/.test(source), "
   const calcConfig = I.normalizeConfig({ language: "pl", runtime: { capacity_source: "manual", capacity_value: 16 } });
   const calcModel = I.buildViewModel(I.readMonitorState(makeHass(), calcConfig), calcConfig, "pl", "Europe/Warsaw", new Date(NOW), mappedRuntime);
   const calcHtml = I.renderMarkup(calcModel, calcConfig);
-  ok(calcHtml.includes('class="po-runtime-body"') && calcHtml.includes('class="po-runtime-divider" aria-hidden="true"'), "runtime tile has two columns with a subtle separator");
+  ok(calcHtml.includes('class="po-runtime-main"') && calcHtml.includes('class="po-runtime-separator"') && calcHtml.includes('class="po-runtime-toggle"'), "runtime time is separated by a horizontal line with center toggle");
+  ok(calcHtml.includes('data-action="toggle-runtime-details"') && calcHtml.includes('aria-expanded="true"') && calcHtml.includes('aria-controls="po-runtime-details"'), "runtime toggle exposes ARIA expanded/controls state");
+  ok(calcHtml.includes('id="po-runtime-details"') && calcHtml.includes('class="po-runtime-details"'), "runtime details container is present and expanded by default");
   ok(calcHtml.includes("Czas podtrzymania") && !calcHtml.includes("Szacunek") && !calcHtml.includes("po-runtime-tag"), "runtime title renamed and estimate tag removed");
   ok(calcHtml.includes("05:36:00"), "runtime clock format remains HH:MM:SS");
-  ok(count(calcHtml, "data-runtime-metric=") === 5, "right runtime column shows five metrics");
+  ok(count(calcHtml, "data-runtime-metric=") === 5, "runtime details show five metrics");
   ok(/--po-clock-size:\s*clamp\(calc\(var\(--po-fs-xl\) \* 1\.55\), 11cqw, calc\(var\(--po-fs-xl\) \* 2\.1\)\)/.test(css), "main runtime clock font size is unchanged");
   const runtimeCss = (css.match(/\.po-runtime-tile\s*\{([^}]*)\}/) || [])[1] || "";
   ok(/--po-runtime-ink:\s*var\(--po-ink\)/.test(runtimeCss) && /--po-runtime-divider:\s*var\(--po-line-soft\)/.test(runtimeCss), "runtime uses standard surface tokens on grid");
@@ -1100,17 +1165,21 @@ ok(!/^\s*(?:import|export)\s/m.test(source) && !/\brequire\s*\(/.test(source), "
   const periodReadings = healthy.html.match(/<span class="po-period-reading">[\s\S]*?<\/span><\/span>/g) || [];
   equal(periodReadings.length, 3, "all availability readings use the split numeric/unit wrapper");
   ok(periodReadings.every((block) => /po-period-value/.test(block) && /po-period-unit/.test(block)), "every availability reading contains value and unit spans");
-  const availabilityCss = (css.match(/\.po-availability\s*\{([^}]*)\}/) || [])[1] || "";
-  const periodCss = (css.match(/\.po-period\s*\{([^}]*)\}/) || [])[1] || "";
+  const availabilityCss = (css.match(/\.po-availability,\s*\.po-stats\s*\{([^}]*)\}/) || [])[1] || "";
+  const periodCss = (css.match(/\.po-period,\s*\.po-stat\s*\{([^}]*)\}/) || [])[1] || "";
   const periodReadingCss = (css.match(/\.po-period-reading\s*\{([^}]*)\}/) || [])[1] || "";
   const periodUnitCss = (css.match(/\.po-period-unit\s*\{([^}]*)\}/) || [])[1] || "";
   ok(/background:\s*var\(--po-surface-tile\)/.test(availabilityCss) && /box-shadow:\s*var\(--po-tile-shadow\)/.test(availabilityCss), "availability uses one shared Halcyon tile surface");
   ok(/background:\s*transparent/.test(periodCss) && /box-shadow:\s*none/.test(periodCss), "availability cells do not paint separate tiles");
   ok(/border-left:\s*var\(--po-border-width\) solid var\(--po-line-soft\)/.test(css), "availability and stats cells use Halcyon border tokens as subtle separators");
   ok(/align-self:\s*center/.test(periodReadingCss), "availability percentage is vertically centered");
+  ok(/--po-panel-pad-block:\s*calc\(10px \* var\(--halcyon-pad,\s*1\)\)/.test(availabilityCss) && /--po-panel-pad-inline:\s*calc\(12px \* var\(--halcyon-pad,\s*1\)\)/.test(availabilityCss), "shared panel padding tokens use the PowerWalker 10px/12px geometry");
+  ok(/\.po-period,\s*\.po-stat\s*\{[^}]*padding:\s*var\(--po-panel-pad-block\) var\(--po-panel-pad-inline\)/.test(css), "availability and statistics cells share identical padding variables");
+  ok(/--po-panel-row-head:\s*calc\(var\(--po-fs-m\) \* 1\.25\)/.test(availabilityCss) && /--po-panel-row-reading:\s*calc\(var\(--po-fs-xl\) \* 2\.25\)/.test(availabilityCss) && /--po-panel-row-caption:\s*calc\(var\(--po-fs-s\) \* 2\.6\)/.test(availabilityCss) && /\.po-period,\s*\.po-stat\s*\{[^}]*grid-template-rows:\s*var\(--po-panel-row-head\)\s+minmax\(var\(--po-panel-row-reading\),\s*1fr\)\s+var\(--po-panel-row-caption\)/.test(css), "panel rows use shared track sizes so values and captions share common lines");
   ok(/font-family:\s*var\(--po-label-font\)/.test(periodUnitCss) && /font-size:\s*var\(--po-fs-m\)/.test(periodUnitCss) && /color:\s*var\(--po-ink-muted\)/.test(periodUnitCss), "percent sign uses smaller muted Halcyon unit typography");
-  const statsCss = (css.match(/\.po-stats\s*\{([^}]*)\}/) || [])[1] || "";
-  const statCss = (css.match(/\.po-stat\s*\{([^}]*)\}/) || [])[1] || "";
+  ok(/\.po-period-summary,\s*\.po-stat-total-time,[\s\S]*?\.po-stat-sub,\s*\.po-stat-total-time\s*\{[^}]*font-size:\s*var\(--po-fs-s\)/.test(css) || /\.po-stat-total-time,\s*\.po-stat-sub\s*\{[^}]*font-size:\s*var\(--po-fs-s\)/.test(css), "availability and statistics captions share one compact caption typography");
+  const statsCss = availabilityCss;
+  const statCss = periodCss;
   const statReadingCss = (css.match(/\.po-stat-reading\s*\{([^}]*)\}/) || [])[1] || "";
   ok(/background:\s*var\(--po-surface-tile\)/.test(statsCss) && /box-shadow:\s*var\(--po-tile-shadow\)/.test(statsCss), "statistics uses one shared Halcyon tile surface");
   ok(/background:\s*transparent/.test(statCss) && /box-shadow:\s*none/.test(statCss), "statistics cells do not paint separate tiles");
@@ -1174,7 +1243,7 @@ ok(!/^\s*(?:import|export)\s/m.test(source) && !/\brequire\s*\(/.test(source), "
   // Layout editor is responsive without horizontal scrolling.
   ok(/\.po-layout-editor-row\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto\s+72px/.test(css), "editor layout row fits name, checkbox and select in one row");
   ok(/@container po-editor \(max-width: 380px\)[\s\S]*?\.po-layout-editor-row/.test(css), "editor layout row tightens on mobile widths");
-  ok(/@container po-card \(max-width: 430px\)[\s\S]*?\.po-runtime-body\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\)/.test(css), "runtime tile stacks columns on narrow cards while preserving clock size");
+  ok(/@container po-card \(max-width: 340px\)[\s\S]*?\.po-runtime-details\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/.test(css), "runtime parameters can stack on very narrow cards while keeping two columns on mobile 390px");
 }
 
 console.log(`OK Power Outages Card ${I.VERSION}: ${assertions} functional assertions passed`);

@@ -3,7 +3,7 @@
  * Home Assistant / local fallbacks. Battery runtime is configured per card and
  * calculated by the integration through the dedicated power_outages/runtime_calculate
  * WebSocket operation; this file never implements the runtime formula. */
-const CARD_VERSION = "3.1.0";
+const CARD_VERSION = "3.1.1";
 const CARD_TYPE = "power-outages-card";
 const EDITOR_TYPE = "power-outages-card-editor";
 const STYLE = "__PO_STYLES__";
@@ -178,6 +178,8 @@ const STRINGS = {
     runtime_range: "Range",
     runtime_load: "Load",
     runtime_details_aria: "Battery runtime details",
+    runtime_details_hide: "Hide additional parameters",
+    runtime_details_show: "Show additional parameters",
     runtime_high_soc: "Max SOC",
     editor_section_runtime: "Battery backup time",
     editor_runtime_description: "Estimate how long the home can run from energy storage during a power outage at the current load.",
@@ -359,7 +361,9 @@ const STRINGS = {
     runtime_soc: "SOC",
     runtime_range: "Zakres",
     runtime_load: "Obciążenie",
-    runtime_details_aria: "Szczegóły czasu zasilania z magazynu",
+    runtime_details_aria: "Szczegóły czasu podtrzymania",
+    runtime_details_hide: "Ukryj dodatkowe parametry",
+    runtime_details_show: "Pokaż dodatkowe parametry",
     runtime_high_soc: "Maks. SOC",
     editor_section_runtime: "Czas podtrzymania",
     editor_runtime_description: "Określ, jak oszacować czas podtrzymania domu z magazynu podczas awarii sieci przy bieżącym obciążeniu.",
@@ -1380,6 +1384,12 @@ function formatOutageCount(count, lang) {
   return { number: String(value), unit };
 }
 
+function formatOutageCountLabel(count, lang) {
+  const formatted = formatOutageCount(count, lang);
+  if (formatted.number === "—") return formatted.number;
+  return `${formatted.number} ${formatted.unit}`.trim();
+}
+
 function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
   const s = STRINGS[lang] || STRINGS.en;
   const title = config.title || s.card_title;
@@ -1483,20 +1493,20 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
   const metricOrNull = (value, formatter) => (value === null || value === undefined ? null : formatter(value));
   const runtimeMetrics = [
     { key: "capacity", label: s.runtime_capacity, value: metricOrNull(runtimeDetails.capacityKwh, (value) => formatKwh(value, lang)) },
-    { key: "available_energy", label: s.runtime_available_energy, value: metricOrNull(runtimeDetails.availableEnergyKwh, (value) => formatKwh(value, lang)) },
     { key: "soc", label: s.runtime_soc, value: metricOrNull(runtimeDetails.socPercent, (value) => `${formatLocalizedNumber(value, lang, 1, true)}%`) },
-    {
-      key: "range",
-      label: s.runtime_range,
-      value: runtimeDetails.minSocPercent !== null && runtimeDetails.maxSocPercent !== null
-        ? `${formatLocalizedNumber(runtimeDetails.minSocPercent, lang, 1, true)}–${formatLocalizedNumber(runtimeDetails.maxSocPercent, lang, 1, true)}%`
-        : null,
-    },
     {
       key: "load",
       label: s.runtime_load,
       value: runtimeDetails.loadPowerW !== null
         ? formatRuntimeLoad(runtimeDetails.loadPowerW, runtimeDetails.loadPowerKw, lang)
+        : null,
+    },
+    { key: "available_energy", label: s.runtime_available_energy, value: metricOrNull(runtimeDetails.availableEnergyKwh, (value) => formatKwh(value, lang)) },
+    {
+      key: "range",
+      label: s.runtime_range,
+      value: runtimeDetails.minSocPercent !== null && runtimeDetails.maxSocPercent !== null
+        ? `${formatLocalizedNumber(runtimeDetails.minSocPercent, lang, 1, true)}–${formatLocalizedNumber(runtimeDetails.maxSocPercent, lang, 1, true)}%`
         : null,
     },
   ].filter((metric) => metric.value !== null);
@@ -1555,8 +1565,8 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
     const data = model.periods[key] || {};
     const label = periodLabel(key, lang, calendar);
     if (!data.available) {
-      const countPart = data.count !== null && data.count !== undefined
-        ? `${t(lang, "period_count", { count: data.count })} · `
+      const countLabel = data.count !== null && data.count !== undefined
+        ? formatOutageCountLabel(data.count, lang)
         : "";
       return {
         key,
@@ -1566,7 +1576,7 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
         pctNumber: "—",
         pctUnit: "",
         tone: "neutral",
-        summary: `${countPart}${s.availability_unavailable}`,
+        summary: countLabel || s.availability_unavailable,
       };
     }
     const pct = Number(data.pct);
@@ -1574,9 +1584,11 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
     const pctParts = splitPercentText(pctText);
     const tone = pct >= 99 ? "ok" : pct >= 95 ? "warn" : "bad";
     const count = data.count !== null && data.count !== undefined ? data.count : 0;
-    const durationText = data.outageSeconds !== null && data.outageSeconds !== undefined
-      ? formatDuration(data.outageSeconds, lang)
-      : "—";
+    const countLabel = formatOutageCountLabel(count, lang);
+    const durationSeconds = numberOrNull(data.outageSeconds);
+    const summary = count > 0 && durationSeconds !== null && durationSeconds >= 0
+      ? `${countLabel} (${formatHms(durationSeconds)})`
+      : countLabel;
     return {
       key,
       label,
@@ -1585,7 +1597,9 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
       pctNumber: pctParts.number,
       pctUnit: pctParts.unit,
       tone,
-      summary: t(lang, "period_summary", { count, duration: durationText }),
+      outageSeconds: durationSeconds,
+      count,
+      summary,
     };
   });
 
@@ -1598,20 +1612,28 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
 
   const lastDate = model.lastStart ? formatDate(model.lastStart, lang, timeZone) : "";
   const lastTime = model.lastStart ? formatClock(model.lastStart, lang, timeZone) : "";
-  let lastSub = model.totalCount === 0 && model.lastStart === null ? s.no_outages : s.data_unavailable;
+  let lastSub = s.data_unavailable;
   if (model.lastStart) {
-    const duration = model.lastSeconds !== null ? formatHms(model.lastSeconds) : null;
-    if (model.lastStatus === "ongoing") {
-      lastSub = duration ? t(lang, "status_ongoing_sub", { duration }) : s.status_ongoing_confirming;
-    } else if (duration) {
-      lastSub = duration;
-    } else if (model.lastStatus === "finished") {
-      lastSub = s.status_finished;
-    } else {
-      lastSub = s.data_unavailable;
-    }
+    const lastSeconds = model.lastSeconds !== null
+      ? model.lastSeconds
+      : (model.lastStatus === "ongoing" ? model.currentSeconds : null);
+    const lastCountLabel = formatOutageCountLabel(1, lang);
+    lastSub = lastSeconds !== null && lastSeconds >= 0
+      ? `${lastCountLabel} (${formatHms(lastSeconds)})`
+      : lastCountLabel;
+  } else if (model.totalCount === 0) {
+    lastSub = formatOutageCountLabel(0, lang);
   }
+  const zeroCountLabel = formatOutageCountLabel(0, lang);
   const totalCount = formatOutageCount(model.totalCount, lang);
+  let totalSub = "";
+  if (model.totalCount === null) {
+    totalSub = s.data_unavailable;
+  } else if (model.totalCount === 0) {
+    totalSub = "";
+  } else if (model.totalSeconds !== null) {
+    totalSub = `(${formatHms(model.totalSeconds)})`;
+  }
   const stats = [
     {
       key: "last",
@@ -1627,7 +1649,9 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
       parts: model.avgSeconds !== null ? clockParts(model.avgSeconds, lang) : null,
       text: model.avgSeconds !== null ? formatHms(model.avgSeconds) : "—",
       empty: model.avgSeconds === null,
-      sub: model.avgSeconds === null ? s.data_unavailable : "",
+      sub: model.avgSeconds === null
+        ? (model.totalCount === 0 ? zeroCountLabel : s.data_unavailable)
+        : "",
     },
     {
       key: "total",
@@ -1635,7 +1659,7 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
       count: totalCount,
       totalText: model.totalSeconds !== null ? formatHms(model.totalSeconds) : "—",
       empty: model.totalCount === null,
-      sub: model.totalCount === null ? s.data_unavailable : "",
+      sub: totalSub,
     },
   ];
 
@@ -1715,7 +1739,7 @@ function renderClock(parts, className, label) {
     + "</span>";
 }
 
-function renderMarkup(vm, config, historyExpanded = true) {
+function renderMarkup(vm, config, historyExpanded = true, runtimeDetailsExpanded = true) {
   void config;
   const s = STRINGS[vm.language] || STRINGS.en;
   const cardClass = `po-card${vm.compact ? " po-card--compact" : ""}`;
@@ -1753,17 +1777,25 @@ function renderMarkup(vm, config, historyExpanded = true) {
   const runtimeMain = runtimeAvailable
     ? renderClock(vm.runtime.parts, "po-runtime-clock", vm.runtime.text)
     : `<span class="po-runtime-empty">—</span><span class="po-runtime-message">${escapeHtml(vm.runtime.message)}</span>`;
-  const runtimeMetrics = Array.isArray(vm.runtime.metrics) && vm.runtime.metrics.length
-    ? `<dl class="po-runtime-details" aria-label="${escapeHtml(s.runtime_details_aria)}">`
+  const hasRuntimeMetrics = Array.isArray(vm.runtime.metrics) && vm.runtime.metrics.length > 0;
+  const runtimeExpanded = runtimeDetailsExpanded !== false;
+  const runtimeDetails = hasRuntimeMetrics
+    ? `<dl class="po-runtime-details" id="po-runtime-details" aria-label="${escapeHtml(s.runtime_details_aria)}"${runtimeExpanded ? "" : " hidden"}>`
       + vm.runtime.metrics.map((metric) => `<div class="po-runtime-detail" data-runtime-metric="${escapeHtml(metric.key)}">`
         + `<dt>${escapeHtml(metric.label)}</dt><dd>${escapeHtml(metric.value)}</dd></div>`).join("")
       + "</dl>"
     : "";
-  const runtimeBody = runtimeMetrics
-    ? `<div class="po-runtime-body"><div class="po-runtime-main">${runtimeMain}</div>`
-      + '<div class="po-runtime-divider" aria-hidden="true"></div>'
-      + runtimeMetrics + "</div>"
-    : `<div class="po-runtime-body po-runtime-body--single"><div class="po-runtime-main">${runtimeMain}</div></div>`;
+  const runtimeToggleLabel = runtimeExpanded ? s.runtime_details_hide : s.runtime_details_show;
+  const runtimeSeparator = hasRuntimeMetrics
+    ? '<div class="po-runtime-separator">'
+      + '<span class="po-runtime-separator-line" aria-hidden="true"></span>'
+      + `<button type="button" class="po-runtime-toggle" data-action="toggle-runtime-details" aria-expanded="${runtimeExpanded ? "true" : "false"}" aria-controls="po-runtime-details" aria-label="${escapeHtml(runtimeToggleLabel)}">`
+      + `<span class="po-runtime-toggle-disc"><span class="po-runtime-toggle-icon">${mdiIcon("mdi:chevron-down")}</span></span>`
+      + "</button>"
+      + '<span class="po-runtime-separator-line" aria-hidden="true"></span>'
+      + "</div>"
+    : "";
+  const runtimeBody = `<div class="po-runtime-main">${runtimeMain}</div>` + runtimeSeparator + runtimeDetails;
   const runtimeNumAttrs = [
     ["data-capacity-kwh", vm.runtime.capacityKwh],
     ["data-available-energy-kwh", vm.runtime.availableEnergyKwh],
@@ -1853,7 +1885,7 @@ function renderMarkup(vm, config, historyExpanded = true) {
       : `<span class="po-stat-empty">—</span>`;
     const time = stat.empty
       ? `<span class="po-stat-sub">${escapeHtml(stat.sub)}</span>`
-      : `<span class="po-stat-total-time">${escapeHtml(stat.totalText)}</span>`;
+      : (stat.sub ? `<span class="po-stat-total-time">${escapeHtml(stat.sub)}</span>` : "");
     return `<article class="po-stat po-stat--total" data-stat="total" data-state="${stat.empty ? "empty" : "ok"}">`
       + `<span class="po-tile-head"><span class="po-tile-name">${escapeHtml(stat.label)}</span></span>`
       + `<span class="po-stat-reading po-stat-reading--total">${reading}</span>`
@@ -1901,6 +1933,7 @@ class PowerOutagesCard extends HTMLElement {
     this._rendered = false;
     this._viewModel = null;
     this._historyExpanded = true;
+    this._runtimeDetailsExpanded = true;
     this._isConnected = false;
     this._runtimeResult = null;
     this._runtimeResultKey = "";
@@ -2123,9 +2156,11 @@ class PowerOutagesCard extends HTMLElement {
       new Date(),
       this._runtimeDataForRender(),
     );
-    this.shadowRoot.innerHTML = `<style>${STYLE}</style>${renderMarkup(this._viewModel, this._config, this._historyExpanded)}`;
+    this.shadowRoot.innerHTML = `<style>${STYLE}</style>${renderMarkup(this._viewModel, this._config, this._historyExpanded, this._runtimeDetailsExpanded)}`;
     const toggle = this.shadowRoot.querySelector("[data-action='toggle-history']");
     if (toggle) toggle.addEventListener("click", () => this._toggleHistory());
+    const runtimeToggle = this.shadowRoot.querySelector("[data-action='toggle-runtime-details']");
+    if (runtimeToggle) runtimeToggle.addEventListener("click", () => this._toggleRuntimeDetails());
     this._rendered = true;
   }
 
@@ -2138,6 +2173,20 @@ class PowerOutagesCard extends HTMLElement {
     if (panel) panel.setAttribute("data-expanded", next ? "true" : "false");
     if (toggle) toggle.setAttribute("aria-expanded", next ? "true" : "false");
     if (body) body.hidden = !next;
+  }
+
+  _toggleRuntimeDetails() {
+    const next = !this._runtimeDetailsExpanded;
+    this._runtimeDetailsExpanded = next;
+    const toggle = this.shadowRoot.querySelector("[data-action='toggle-runtime-details']");
+    const details = this.shadowRoot.querySelector("#po-runtime-details");
+    if (toggle) {
+      toggle.setAttribute("aria-expanded", next ? "true" : "false");
+      const lang = resolveLanguage(this._config, this._hass);
+      const s = STRINGS[lang] || STRINGS.en;
+      toggle.setAttribute("aria-label", next ? s.runtime_details_hide : s.runtime_details_show);
+    }
+    if (details) details.hidden = !next;
   }
 }
 

@@ -479,8 +479,9 @@ function okResult(seconds = 20160, extra = {}) {
   for (const metric of ["Pojemność", "16 kWh", "Dostępna energia", "11,2 kWh", "SOC", "80%", "Zakres", "10–100%", "Obciążenie", "2 kW"]) {
     ok(html.includes(metric), `runtime tile metric rendered: ${metric}`);
   }
-  ok(html.includes('class="po-runtime-body"') && html.includes('class="po-runtime-divider"'), "two-column runtime body with vertical divider rendered");
-  ok(html.includes('class="po-runtime-details"') && html.includes('data-runtime-metric="available_energy"'), "compact runtime details list present");
+  ok(html.includes('class="po-runtime-main"') && html.includes('class="po-runtime-separator"') && html.includes('class="po-runtime-toggle"'), "runtime clock, horizontal separator and disclosure button rendered");
+  ok(html.includes('id="po-runtime-details"') && html.includes('class="po-runtime-details"') && html.includes('data-runtime-metric="available_energy"'), "two-column collapsible runtime details list present");
+  ok(html.includes('data-action="toggle-runtime-details"') && html.includes('aria-expanded="true"') && html.includes('aria-controls="po-runtime-details"'), "runtime disclosure exposes ARIA state and controls");
   ok(!html.includes("po-tile--active"), "calculated runtime is not highlighted while mains power is available");
   ok(!html.includes("undefined") && !html.includes("NaN"), "no rendering artefacts in calculated tile");
 
@@ -933,9 +934,9 @@ function okResult(seconds = 20160, extra = {}) {
   ok(/\.po-runtime-group\s*\{[^}]*min-inline-size:\s*0/.test(css), "fieldset min-inline-size reset for narrow layouts");
   ok(/\.po-fieldset-body\s*\{[^}]*display:\s*flex/.test(css) && /\.po-fieldset-body\.po-fields-grid\s*\{\s*display:\s*grid/.test(css), "fieldset body has separate flex/grid layout");
   ok(/\.po-field--entity ha-entity-picker[\s\S]*?width:\s*100%/.test(css), "entity picker constrained to field width");
-  ok(/\.po-runtime-details\s*\{[^}]*display:\s*flex[^}]*flex-direction:\s*column/.test(css), "runtime metrics form a vertical right-hand list");
-  ok(/\.po-runtime-body\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1\.15fr\)\s+var\(--po-border-width\)\s+minmax\(0,\s*0\.85fr\)/.test(css), "runtime body splits into clock, divider and metrics columns");
-  ok(/\.po-runtime-divider\s*\{[^}]*background:\s*var\(--po-runtime-divider\)/.test(css) && /\.po-runtime-tile\s*\{[^}]*--po-runtime-divider:\s*var\(--po-line-soft\)/.test(css), "runtime divider uses the Halcyon border token chain");
+  ok(/\.po-runtime-details\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/.test(css), "runtime parameters use two columns");
+  ok(/\.po-runtime-separator\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto\s+minmax\(0,\s*1fr\)/.test(css), "runtime horizontal separator is split by the center button");
+  ok(/\.po-runtime-separator-line\s*\{[^}]*background:\s*var\(--po-runtime-divider\)/.test(css) && /\.po-runtime-tile\s*\{[^}]*--po-runtime-divider:\s*var\(--po-line-soft\)/.test(css), "runtime horizontal separator uses the Halcyon border token chain");
   ok(/\.po-layout-editor-row\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto\s+72px/.test(css), "layout editor row keeps name, checkbox and position select in one row");
   ok(css.includes(".po-field--invalid .po-input") && css.includes(".po-field-error") && css.includes("var(--po-error-color)"), "inline validation styling present");
   ok(css.includes(".po-threshold-card") && css.includes(".po-threshold-list") && css.includes(".po-btn--primary") && css.includes(".po-btn--danger-ghost"), "threshold list and primary/danger controls styled");

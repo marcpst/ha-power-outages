@@ -3,7 +3,7 @@
  * Home Assistant / local fallbacks. Battery runtime is configured per card and
  * calculated by the integration through the dedicated power_outages/runtime_calculate
  * WebSocket operation; this file never implements the runtime formula. */
-const CARD_VERSION = "3.1.0";
+const CARD_VERSION = "3.1.1";
 const CARD_TYPE = "power-outages-card";
 const EDITOR_TYPE = "power-outages-card-editor";
 const STYLE = `/* Power Outages Card — semantic visual layer for Halcyon and plain Home Assistant themes.
@@ -294,8 +294,8 @@ ha-card.po-card {
 .po-tile--status {
   justify-content: space-between;
   gap: calc(8px * var(--halcyon-gap, 1));
-  min-height: 104px;
-  padding: calc(clamp(10px, 3.2cqw, 12px) * var(--halcyon-pad, 1)) calc(clamp(10px, 3.6cqw, 12px) * var(--halcyon-pad, 1));
+  min-height: 84px;
+  padding: calc(10px * var(--halcyon-pad, 1)) calc(12px * var(--halcyon-pad, 1));
 }
 .po-tile--source .po-tile-head,
 .po-tile--status .po-tile-head {
@@ -347,15 +347,18 @@ ha-card.po-card {
   box-shadow: var(--po-well-shadow);
 }
 
-/* Runtime tile: standard surface on grid, highlighted only during an actual outage. */
+/* Runtime tile: standard surface on grid, highlighted only during an actual outage.
+ * Vertical spacing mirrors the PowerWalker runtime tile: flex gap 5px, min-height 96px,
+ * clock margin: auto 0 and the same paddings inherited from .po-tile. */
 .po-runtime-tile {
   --po-runtime-ink: var(--po-ink);
   --po-runtime-muted: var(--po-ink-muted);
   --po-runtime-divider: var(--po-line-soft);
+  --po-runtime-control-bg: var(--po-surface-raised);
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: calc(8px * var(--halcyon-gap, 1));
+  gap: calc(5px * var(--halcyon-gap, 1));
   width: 100%;
   min-height: 96px;
   color: var(--po-runtime-ink);
@@ -364,35 +367,22 @@ ha-card.po-card {
   --po-runtime-ink: var(--po-on-ink);
   --po-runtime-muted: var(--po-on-ink);
   --po-runtime-divider: color-mix(in srgb, var(--po-on-ink) 24%, transparent);
+  --po-runtime-control-bg: color-mix(in srgb, var(--po-on-ink) 14%, transparent);
 }
 .po-runtime-tile .po-tile-head,
 .po-runtime-tile .po-tile-name { color: var(--po-runtime-muted); }
-.po-runtime-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1.15fr) var(--po-border-width) minmax(0, 0.85fr);
-  align-items: stretch;
-  gap: calc(clamp(10px, 2.4cqw, 16px) * var(--halcyon-gap, 1));
-  width: 100%;
-  min-width: 0;
-}
-.po-runtime-body--single { grid-template-columns: minmax(0, 1fr); }
-.po-runtime-body--single .po-runtime-main { grid-column: 1 / -1; }
 .po-runtime-main {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  min-width: 0;
-}
-.po-runtime-divider {
-  display: block;
   width: 100%;
-  min-height: 100%;
-  background: var(--po-runtime-divider);
+  min-width: 0;
+  min-height: 96px;
 }
 .po-runtime-clock {
   --po-clock-size: clamp(calc(var(--po-fs-xl) * 1.55), 11cqw, calc(var(--po-fs-xl) * 2.1));
-  margin: 0;
+  margin: auto 0;
   width: 100%;
 }
 .po-runtime-empty {
@@ -401,7 +391,7 @@ ha-card.po-card {
   justify-content: center;
   width: 100%;
   min-height: calc(var(--po-fs-xl) * 1.55);
-  margin: 0;
+  margin: auto 0;
   color: var(--po-runtime-ink);
   font-family: var(--po-font-number-role);
   font-size: clamp(calc(var(--po-fs-xl) * 1.55), 11cqw, calc(var(--po-fs-xl) * 2.1));
@@ -421,10 +411,67 @@ ha-card.po-card {
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.po-runtime-details {
-  display: flex;
-  flex-direction: column;
+.po-runtime-separator {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
   gap: calc(8px * var(--halcyon-gap, 1));
+  width: 100%;
+  min-width: 0;
+}
+.po-runtime-separator-line {
+  display: block;
+  width: 100%;
+  height: var(--po-border-width);
+  border-radius: var(--po-radius-pill);
+  background: var(--po-runtime-divider);
+}
+.po-runtime-toggle {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: var(--po-radius-circle);
+  background: transparent;
+  color: var(--po-runtime-ink);
+  cursor: pointer;
+  font: inherit;
+  line-height: 0;
+}
+.po-runtime-toggle-disc {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--po-radius-circle);
+  background: var(--po-runtime-control-bg);
+  color: var(--po-runtime-ink);
+  box-shadow: var(--po-well-shadow);
+}
+.po-runtime-toggle-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transform: rotate(0deg);
+}
+.po-runtime-toggle-icon svg { width: 18px; height: 18px; display: block; }
+.po-runtime-toggle[aria-expanded="false"] .po-runtime-toggle-icon { transform: rotate(180deg); }
+.po-runtime-toggle:focus-visible {
+  outline: 2px solid var(--po-focus);
+  outline-offset: 2px;
+}
+.po-runtime-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(3, auto);
+  column-gap: calc(10px * var(--halcyon-gap, 1));
+  row-gap: calc(8px * var(--halcyon-gap, 1));
   width: 100%;
   min-width: 0;
   margin: 0;
@@ -436,6 +483,11 @@ ha-card.po-card {
   gap: 1px;
   min-width: 0;
 }
+.po-runtime-detail[data-runtime-metric="capacity"] { grid-column: 1; grid-row: 1; }
+.po-runtime-detail[data-runtime-metric="soc"] { grid-column: 1; grid-row: 2; }
+.po-runtime-detail[data-runtime-metric="load"] { grid-column: 1; grid-row: 3; }
+.po-runtime-detail[data-runtime-metric="available_energy"] { grid-column: 2; grid-row: 1; }
+.po-runtime-detail[data-runtime-metric="range"] { grid-column: 2; grid-row: 2; }
 .po-runtime-detail dt {
   color: var(--po-runtime-muted);
   font-family: var(--po-label-font);
@@ -698,10 +750,18 @@ ha-card.po-card {
   text-align: right;
 }
 
-/* Supply availability: one shared surface panel with three equal areas and subtle separators. */
-.po-availability {
+/* Supply availability and outage statistics: one shared construction with three equal
+ * areas, synchronized subgrid rows, unified padding and subtle vertical separators. */
+.po-availability,
+.po-stats {
+  --po-panel-pad-block: calc(10px * var(--halcyon-pad, 1));
+  --po-panel-pad-inline: calc(12px * var(--halcyon-pad, 1));
+  --po-panel-row-head: calc(var(--po-fs-m) * 1.25);
+  --po-panel-row-reading: calc(var(--po-fs-xl) * 2.25);
+  --po-panel-row-caption: calc(var(--po-fs-s) * 2.6);
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: auto auto auto;
   gap: 0;
   align-items: stretch;
   min-width: 0;
@@ -710,16 +770,18 @@ ha-card.po-card {
   box-shadow: var(--po-tile-shadow);
   overflow: hidden;
 }
-.po-period {
+.po-period,
+.po-stat {
   position: relative;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-rows: var(--po-panel-row-head) minmax(var(--po-panel-row-reading), 1fr) var(--po-panel-row-caption);
   align-items: center;
   justify-items: start;
-  gap: calc(6px * var(--halcyon-gap, 1));
+  row-gap: calc(6px * var(--halcyon-gap, 1));
+  column-gap: 0;
   min-width: 0;
   min-height: 132px;
-  padding: calc(clamp(10px, 3.2cqw, 13px) * var(--halcyon-pad, 1)) calc(clamp(6px, 2.2cqw, 12px) * var(--halcyon-pad, 1));
+  padding: var(--po-panel-pad-block) var(--po-panel-pad-inline);
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -728,16 +790,17 @@ ha-card.po-card {
   box-shadow: none;
   container-type: inline-size;
   container-name: po-tile;
-  overflow: hidden;
 }
 .po-period + .po-period { border-left: var(--po-border-width) solid var(--po-line-soft); }
-.po-period .po-tile-head {
+.po-stat + .po-stat { border-left: var(--po-border-width) solid var(--po-line-soft); }
+.po-period .po-tile-head,
+.po-stat .po-tile-head {
   align-self: start;
   color: var(--po-ink-muted);
   font-family: var(--po-label-font);
   font-size: var(--po-fs-m);
   font-weight: var(--po-fw-medium);
-  line-height: var(--po-lh-condensed);
+  line-height: 1.25;
   letter-spacing: var(--po-letter-label);
   text-transform: var(--po-label-case);
 }
@@ -779,7 +842,7 @@ ha-card.po-card {
 .po-period-summary {
   display: flex;
   align-items: flex-start;
-  align-self: end;
+  align-self: start;
   gap: calc(6px * var(--halcyon-gap, 1));
   min-width: 0;
   max-width: 100%;
@@ -820,49 +883,6 @@ ha-card.po-card {
 .po-notes li { display: flex; align-items: flex-start; gap: 6px; }
 .po-note-icon { width: 15px; height: 15px; flex: none; margin-top: 1px; color: var(--po-tone-battery-text); }
 
-/* Outage statistics: one shared surface panel with three equal areas and subtle separators. */
-.po-stats {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0;
-  align-items: stretch;
-  min-width: 0;
-  border-radius: var(--po-radius-tile);
-  background: var(--po-surface-tile);
-  box-shadow: var(--po-tile-shadow);
-  overflow: hidden;
-}
-.po-stat {
-  position: relative;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  align-items: center;
-  justify-items: start;
-  gap: calc(8px * var(--halcyon-gap, 1));
-  min-width: 0;
-  min-height: 96px;
-  padding: calc(10px * var(--halcyon-pad, 1)) calc(clamp(6px, 2.2cqw, 12px) * var(--halcyon-pad, 1));
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  background-image: none;
-  color: var(--po-ink);
-  box-shadow: none;
-  container-type: inline-size;
-  container-name: po-tile;
-  overflow: hidden;
-}
-.po-stat + .po-stat { border-left: var(--po-border-width) solid var(--po-line-soft); }
-.po-stat .po-tile-head {
-  align-self: start;
-  color: var(--po-ink-muted);
-  font-family: var(--po-label-font);
-  font-size: var(--po-fs-m);
-  font-weight: var(--po-fw-medium);
-  line-height: 1.25;
-  letter-spacing: var(--po-letter-label);
-  text-transform: var(--po-label-case);
-}
 .po-stat-reading {
   display: flex;
   align-items: baseline;
@@ -924,24 +944,17 @@ ha-card.po-card {
   line-height: 1.1;
   letter-spacing: var(--po-letter-label);
 }
-.po-stat-total-time {
-  align-self: end;
-  color: var(--po-ink);
-  font-family: var(--po-font-number-role);
-  font-size: var(--po-fs-l);
-  font-weight: var(--po-fw-number);
-  line-height: 1.05;
-  letter-spacing: var(--po-letter-number);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
+.po-stat-total-time,
 .po-stat-sub {
-  align-self: end;
-  color: var(--po-ink-secondary);
+  align-self: start;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--po-ink);
   font-family: var(--po-font-role);
   font-size: var(--po-fs-s);
-  font-weight: var(--po-fw-body);
+  font-weight: var(--po-fw-medium);
   line-height: 1.3;
+  white-space: normal;
   overflow-wrap: anywhere;
 }
 .po-stat-empty {
@@ -990,10 +1003,15 @@ ha-card.po-card {
 .po-card--compact .po-head { min-height: 40px; }
 .po-card--compact .po-title { font-size: var(--po-fs-l); }
 .po-card--compact .po-tile { min-height: 100px; padding: calc(clamp(6px, 6cqw, 9px) * var(--halcyon-pad, 1)) calc(clamp(6px, 7cqw, 10px) * var(--halcyon-pad, 1)); }
-.po-card--compact .po-period { min-height: 108px; padding: calc(clamp(8px, 2.8cqw, 10px) * var(--halcyon-pad, 1)) calc(clamp(5px, 1.8cqw, 9px) * var(--halcyon-pad, 1)); }
-.po-card--compact .po-stat { min-height: 84px; padding: calc(8px * var(--halcyon-pad, 1)) calc(clamp(5px, 1.8cqw, 9px) * var(--halcyon-pad, 1)); }
 .po-card--compact .po-tile--source,
-.po-card--compact .po-tile--status { min-height: 96px; }
+.po-card--compact .po-tile--status { min-height: 84px; }
+.po-card--compact .po-availability,
+.po-card--compact .po-stats {
+  --po-panel-pad-block: calc(8px * var(--halcyon-pad, 1));
+  --po-panel-pad-inline: calc(8px * var(--halcyon-pad, 1));
+}
+.po-card--compact .po-period,
+.po-card--compact .po-stat { min-height: 108px; }
 .po-card--compact .po-runtime-tile { min-height: 84px; }
 .po-card--compact .po-content { gap: calc(12px * var(--halcyon-gap, 1)); }
 .po-card--compact .po-section { gap: calc(8px * var(--halcyon-gap, 1)); }
@@ -1006,6 +1024,9 @@ ha-card.po-card {
   .po-stats:hover { background-color: var(--po-surface-raised); }
   .po-tile--active:hover { background-color: var(--po-active-hover); }
   .po-history-toggle:hover { background-color: var(--po-surface-raised); }
+  .po-runtime-toggle:hover .po-runtime-toggle-disc {
+    background: color-mix(in srgb, var(--po-runtime-ink) 10%, var(--po-runtime-control-bg));
+  }
   .po-event:hover { background-color: color-mix(in srgb, var(--po-hi) 5%, transparent); }
   .po-field input:hover,
   .po-field select:hover { border-color: var(--po-accent-hover); }
@@ -1013,11 +1034,8 @@ ha-card.po-card {
 
 /* Local responsive layout driven only by the card's own width. */
 @container po-card (max-width: 390px) {
-  .po-period,
-  .po-stat {
-    padding-left: calc(5px * var(--halcyon-pad, 1));
-    padding-right: calc(5px * var(--halcyon-pad, 1));
-  }
+  .po-availability,
+  .po-stats { --po-panel-pad-inline: calc(5px * var(--halcyon-pad, 1)); }
   .po-stat-clock {
     --po-clock-size: clamp(calc(var(--po-fs-xl) * 0.9), 11.5cqw, calc(var(--po-fs-xl) * 1.5));
     column-gap: 1px;
@@ -1032,22 +1050,18 @@ ha-card.po-card {
     width: 100%;
   }
 }
-@container po-tile (max-width: 430px) {
-  .po-runtime-body { grid-template-columns: minmax(0, 1fr); gap: calc(10px * var(--halcyon-gap, 1)); }
-  .po-runtime-divider { display: none; }
-  .po-runtime-details {
-    padding-top: calc(10px * var(--halcyon-gap, 1));
-    border-top: var(--po-border-width) solid var(--po-runtime-divider);
-  }
-}
+
 @container po-card (max-width: 340px) {
   .po-layout { grid-template-columns: minmax(0, 1fr); }
   .po-element--half { grid-column: 1 / -1; }
   .po-availability,
-  .po-stats { grid-template-columns: minmax(0, 1fr); }
+  .po-stats { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-auto-rows: auto; }
+  .po-period,
+  .po-stat { grid-template-rows: var(--po-panel-row-head) minmax(var(--po-panel-row-reading), 1fr) var(--po-panel-row-caption); min-height: 88px; }
   .po-period + .po-period,
   .po-stat + .po-stat { border-left: 0; border-top: var(--po-border-width) solid var(--po-line-soft); }
-  .po-period { min-height: 88px; }
+  .po-runtime-details { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-auto-rows: auto; }
+  .po-runtime-detail { grid-column: 1 !important; grid-row: auto !important; }
 }
 @container po-tile (max-width: 150px) {
   .po-period .po-tile-head,
@@ -1080,6 +1094,9 @@ ha-card.po-card {
   .po-tile--active .po-clock-label,
   .po-tile--active .po-runtime-detail dt,
   .po-tile--active .po-runtime-detail dd { color: HighlightText !important; }
+  .po-runtime-separator-line { background: CanvasText !important; }
+  .po-runtime-toggle:focus-visible { outline-color: Highlight !important; }
+  .po-runtime-toggle-disc { background: ButtonFace !important; color: ButtonText !important; box-shadow: none !important; border: 1px solid ButtonText; }
   .po-pill--ok .po-pill-dot { background: Highlight !important; }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -1096,6 +1113,8 @@ ha-card.po-card {
   .po-badge--ongoing .po-badge-dot { animation: po-pulse 1.8s ease-in-out infinite; }
   .po-history-chevron { transition: transform var(--po-motion-duration) var(--po-motion-ease); }
   .po-history-toggle { transition: background-color 160ms ease, border-radius 160ms ease; }
+  .po-runtime-toggle-icon { transition: transform var(--po-motion-duration) var(--po-motion-ease); }
+  .po-runtime-toggle-disc { transition: background-color 160ms ease; }
 }
 @media (prefers-reduced-motion: reduce) {
   .po-tile,
@@ -1108,6 +1127,8 @@ ha-card.po-card {
   .po-btn { transition: none !important; }
   .po-history-chevron { transition: none !important; }
   .po-history-toggle { transition: none !important; }
+  .po-runtime-toggle-icon { transition: none !important; }
+  .po-runtime-toggle-disc { transition: none !important; }
   .po-badge--ongoing .po-badge-dot { animation: none !important; }
 }
 @keyframes po-pulse {
@@ -1850,6 +1871,8 @@ const STRINGS = {
     runtime_range: "Range",
     runtime_load: "Load",
     runtime_details_aria: "Battery runtime details",
+    runtime_details_hide: "Hide additional parameters",
+    runtime_details_show: "Show additional parameters",
     runtime_high_soc: "Max SOC",
     editor_section_runtime: "Battery backup time",
     editor_runtime_description: "Estimate how long the home can run from energy storage during a power outage at the current load.",
@@ -2031,7 +2054,9 @@ const STRINGS = {
     runtime_soc: "SOC",
     runtime_range: "Zakres",
     runtime_load: "Obciążenie",
-    runtime_details_aria: "Szczegóły czasu zasilania z magazynu",
+    runtime_details_aria: "Szczegóły czasu podtrzymania",
+    runtime_details_hide: "Ukryj dodatkowe parametry",
+    runtime_details_show: "Pokaż dodatkowe parametry",
     runtime_high_soc: "Maks. SOC",
     editor_section_runtime: "Czas podtrzymania",
     editor_runtime_description: "Określ, jak oszacować czas podtrzymania domu z magazynu podczas awarii sieci przy bieżącym obciążeniu.",
@@ -3052,6 +3077,12 @@ function formatOutageCount(count, lang) {
   return { number: String(value), unit };
 }
 
+function formatOutageCountLabel(count, lang) {
+  const formatted = formatOutageCount(count, lang);
+  if (formatted.number === "—") return formatted.number;
+  return `${formatted.number} ${formatted.unit}`.trim();
+}
+
 function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
   const s = STRINGS[lang] || STRINGS.en;
   const title = config.title || s.card_title;
@@ -3155,20 +3186,20 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
   const metricOrNull = (value, formatter) => (value === null || value === undefined ? null : formatter(value));
   const runtimeMetrics = [
     { key: "capacity", label: s.runtime_capacity, value: metricOrNull(runtimeDetails.capacityKwh, (value) => formatKwh(value, lang)) },
-    { key: "available_energy", label: s.runtime_available_energy, value: metricOrNull(runtimeDetails.availableEnergyKwh, (value) => formatKwh(value, lang)) },
     { key: "soc", label: s.runtime_soc, value: metricOrNull(runtimeDetails.socPercent, (value) => `${formatLocalizedNumber(value, lang, 1, true)}%`) },
-    {
-      key: "range",
-      label: s.runtime_range,
-      value: runtimeDetails.minSocPercent !== null && runtimeDetails.maxSocPercent !== null
-        ? `${formatLocalizedNumber(runtimeDetails.minSocPercent, lang, 1, true)}–${formatLocalizedNumber(runtimeDetails.maxSocPercent, lang, 1, true)}%`
-        : null,
-    },
     {
       key: "load",
       label: s.runtime_load,
       value: runtimeDetails.loadPowerW !== null
         ? formatRuntimeLoad(runtimeDetails.loadPowerW, runtimeDetails.loadPowerKw, lang)
+        : null,
+    },
+    { key: "available_energy", label: s.runtime_available_energy, value: metricOrNull(runtimeDetails.availableEnergyKwh, (value) => formatKwh(value, lang)) },
+    {
+      key: "range",
+      label: s.runtime_range,
+      value: runtimeDetails.minSocPercent !== null && runtimeDetails.maxSocPercent !== null
+        ? `${formatLocalizedNumber(runtimeDetails.minSocPercent, lang, 1, true)}–${formatLocalizedNumber(runtimeDetails.maxSocPercent, lang, 1, true)}%`
         : null,
     },
   ].filter((metric) => metric.value !== null);
@@ -3227,8 +3258,8 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
     const data = model.periods[key] || {};
     const label = periodLabel(key, lang, calendar);
     if (!data.available) {
-      const countPart = data.count !== null && data.count !== undefined
-        ? `${t(lang, "period_count", { count: data.count })} · `
+      const countLabel = data.count !== null && data.count !== undefined
+        ? formatOutageCountLabel(data.count, lang)
         : "";
       return {
         key,
@@ -3238,7 +3269,7 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
         pctNumber: "—",
         pctUnit: "",
         tone: "neutral",
-        summary: `${countPart}${s.availability_unavailable}`,
+        summary: countLabel || s.availability_unavailable,
       };
     }
     const pct = Number(data.pct);
@@ -3246,9 +3277,11 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
     const pctParts = splitPercentText(pctText);
     const tone = pct >= 99 ? "ok" : pct >= 95 ? "warn" : "bad";
     const count = data.count !== null && data.count !== undefined ? data.count : 0;
-    const durationText = data.outageSeconds !== null && data.outageSeconds !== undefined
-      ? formatDuration(data.outageSeconds, lang)
-      : "—";
+    const countLabel = formatOutageCountLabel(count, lang);
+    const durationSeconds = numberOrNull(data.outageSeconds);
+    const summary = count > 0 && durationSeconds !== null && durationSeconds >= 0
+      ? `${countLabel} (${formatHms(durationSeconds)})`
+      : countLabel;
     return {
       key,
       label,
@@ -3257,7 +3290,9 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
       pctNumber: pctParts.number,
       pctUnit: pctParts.unit,
       tone,
-      summary: t(lang, "period_summary", { count, duration: durationText }),
+      outageSeconds: durationSeconds,
+      count,
+      summary,
     };
   });
 
@@ -3270,20 +3305,28 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
 
   const lastDate = model.lastStart ? formatDate(model.lastStart, lang, timeZone) : "";
   const lastTime = model.lastStart ? formatClock(model.lastStart, lang, timeZone) : "";
-  let lastSub = model.totalCount === 0 && model.lastStart === null ? s.no_outages : s.data_unavailable;
+  let lastSub = s.data_unavailable;
   if (model.lastStart) {
-    const duration = model.lastSeconds !== null ? formatHms(model.lastSeconds) : null;
-    if (model.lastStatus === "ongoing") {
-      lastSub = duration ? t(lang, "status_ongoing_sub", { duration }) : s.status_ongoing_confirming;
-    } else if (duration) {
-      lastSub = duration;
-    } else if (model.lastStatus === "finished") {
-      lastSub = s.status_finished;
-    } else {
-      lastSub = s.data_unavailable;
-    }
+    const lastSeconds = model.lastSeconds !== null
+      ? model.lastSeconds
+      : (model.lastStatus === "ongoing" ? model.currentSeconds : null);
+    const lastCountLabel = formatOutageCountLabel(1, lang);
+    lastSub = lastSeconds !== null && lastSeconds >= 0
+      ? `${lastCountLabel} (${formatHms(lastSeconds)})`
+      : lastCountLabel;
+  } else if (model.totalCount === 0) {
+    lastSub = formatOutageCountLabel(0, lang);
   }
+  const zeroCountLabel = formatOutageCountLabel(0, lang);
   const totalCount = formatOutageCount(model.totalCount, lang);
+  let totalSub = "";
+  if (model.totalCount === null) {
+    totalSub = s.data_unavailable;
+  } else if (model.totalCount === 0) {
+    totalSub = "";
+  } else if (model.totalSeconds !== null) {
+    totalSub = `(${formatHms(model.totalSeconds)})`;
+  }
   const stats = [
     {
       key: "last",
@@ -3299,7 +3342,9 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
       parts: model.avgSeconds !== null ? clockParts(model.avgSeconds, lang) : null,
       text: model.avgSeconds !== null ? formatHms(model.avgSeconds) : "—",
       empty: model.avgSeconds === null,
-      sub: model.avgSeconds === null ? s.data_unavailable : "",
+      sub: model.avgSeconds === null
+        ? (model.totalCount === 0 ? zeroCountLabel : s.data_unavailable)
+        : "",
     },
     {
       key: "total",
@@ -3307,7 +3352,7 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
       count: totalCount,
       totalText: model.totalSeconds !== null ? formatHms(model.totalSeconds) : "—",
       empty: model.totalCount === null,
-      sub: model.totalCount === null ? s.data_unavailable : "",
+      sub: totalSub,
     },
   ];
 
@@ -3387,7 +3432,7 @@ function renderClock(parts, className, label) {
     + "</span>";
 }
 
-function renderMarkup(vm, config, historyExpanded = true) {
+function renderMarkup(vm, config, historyExpanded = true, runtimeDetailsExpanded = true) {
   void config;
   const s = STRINGS[vm.language] || STRINGS.en;
   const cardClass = `po-card${vm.compact ? " po-card--compact" : ""}`;
@@ -3425,17 +3470,25 @@ function renderMarkup(vm, config, historyExpanded = true) {
   const runtimeMain = runtimeAvailable
     ? renderClock(vm.runtime.parts, "po-runtime-clock", vm.runtime.text)
     : `<span class="po-runtime-empty">—</span><span class="po-runtime-message">${escapeHtml(vm.runtime.message)}</span>`;
-  const runtimeMetrics = Array.isArray(vm.runtime.metrics) && vm.runtime.metrics.length
-    ? `<dl class="po-runtime-details" aria-label="${escapeHtml(s.runtime_details_aria)}">`
+  const hasRuntimeMetrics = Array.isArray(vm.runtime.metrics) && vm.runtime.metrics.length > 0;
+  const runtimeExpanded = runtimeDetailsExpanded !== false;
+  const runtimeDetails = hasRuntimeMetrics
+    ? `<dl class="po-runtime-details" id="po-runtime-details" aria-label="${escapeHtml(s.runtime_details_aria)}"${runtimeExpanded ? "" : " hidden"}>`
       + vm.runtime.metrics.map((metric) => `<div class="po-runtime-detail" data-runtime-metric="${escapeHtml(metric.key)}">`
         + `<dt>${escapeHtml(metric.label)}</dt><dd>${escapeHtml(metric.value)}</dd></div>`).join("")
       + "</dl>"
     : "";
-  const runtimeBody = runtimeMetrics
-    ? `<div class="po-runtime-body"><div class="po-runtime-main">${runtimeMain}</div>`
-      + '<div class="po-runtime-divider" aria-hidden="true"></div>'
-      + runtimeMetrics + "</div>"
-    : `<div class="po-runtime-body po-runtime-body--single"><div class="po-runtime-main">${runtimeMain}</div></div>`;
+  const runtimeToggleLabel = runtimeExpanded ? s.runtime_details_hide : s.runtime_details_show;
+  const runtimeSeparator = hasRuntimeMetrics
+    ? '<div class="po-runtime-separator">'
+      + '<span class="po-runtime-separator-line" aria-hidden="true"></span>'
+      + `<button type="button" class="po-runtime-toggle" data-action="toggle-runtime-details" aria-expanded="${runtimeExpanded ? "true" : "false"}" aria-controls="po-runtime-details" aria-label="${escapeHtml(runtimeToggleLabel)}">`
+      + `<span class="po-runtime-toggle-disc"><span class="po-runtime-toggle-icon">${mdiIcon("mdi:chevron-down")}</span></span>`
+      + "</button>"
+      + '<span class="po-runtime-separator-line" aria-hidden="true"></span>'
+      + "</div>"
+    : "";
+  const runtimeBody = `<div class="po-runtime-main">${runtimeMain}</div>` + runtimeSeparator + runtimeDetails;
   const runtimeNumAttrs = [
     ["data-capacity-kwh", vm.runtime.capacityKwh],
     ["data-available-energy-kwh", vm.runtime.availableEnergyKwh],
@@ -3525,7 +3578,7 @@ function renderMarkup(vm, config, historyExpanded = true) {
       : `<span class="po-stat-empty">—</span>`;
     const time = stat.empty
       ? `<span class="po-stat-sub">${escapeHtml(stat.sub)}</span>`
-      : `<span class="po-stat-total-time">${escapeHtml(stat.totalText)}</span>`;
+      : (stat.sub ? `<span class="po-stat-total-time">${escapeHtml(stat.sub)}</span>` : "");
     return `<article class="po-stat po-stat--total" data-stat="total" data-state="${stat.empty ? "empty" : "ok"}">`
       + `<span class="po-tile-head"><span class="po-tile-name">${escapeHtml(stat.label)}</span></span>`
       + `<span class="po-stat-reading po-stat-reading--total">${reading}</span>`
@@ -3573,6 +3626,7 @@ class PowerOutagesCard extends HTMLElement {
     this._rendered = false;
     this._viewModel = null;
     this._historyExpanded = true;
+    this._runtimeDetailsExpanded = true;
     this._isConnected = false;
     this._runtimeResult = null;
     this._runtimeResultKey = "";
@@ -3795,9 +3849,11 @@ class PowerOutagesCard extends HTMLElement {
       new Date(),
       this._runtimeDataForRender(),
     );
-    this.shadowRoot.innerHTML = `<style>${STYLE}</style>${renderMarkup(this._viewModel, this._config, this._historyExpanded)}`;
+    this.shadowRoot.innerHTML = `<style>${STYLE}</style>${renderMarkup(this._viewModel, this._config, this._historyExpanded, this._runtimeDetailsExpanded)}`;
     const toggle = this.shadowRoot.querySelector("[data-action='toggle-history']");
     if (toggle) toggle.addEventListener("click", () => this._toggleHistory());
+    const runtimeToggle = this.shadowRoot.querySelector("[data-action='toggle-runtime-details']");
+    if (runtimeToggle) runtimeToggle.addEventListener("click", () => this._toggleRuntimeDetails());
     this._rendered = true;
   }
 
@@ -3810,6 +3866,20 @@ class PowerOutagesCard extends HTMLElement {
     if (panel) panel.setAttribute("data-expanded", next ? "true" : "false");
     if (toggle) toggle.setAttribute("aria-expanded", next ? "true" : "false");
     if (body) body.hidden = !next;
+  }
+
+  _toggleRuntimeDetails() {
+    const next = !this._runtimeDetailsExpanded;
+    this._runtimeDetailsExpanded = next;
+    const toggle = this.shadowRoot.querySelector("[data-action='toggle-runtime-details']");
+    const details = this.shadowRoot.querySelector("#po-runtime-details");
+    if (toggle) {
+      toggle.setAttribute("aria-expanded", next ? "true" : "false");
+      const lang = resolveLanguage(this._config, this._hass);
+      const s = STRINGS[lang] || STRINGS.en;
+      toggle.setAttribute("aria-label", next ? s.runtime_details_hide : s.runtime_details_show);
+    }
+    if (details) details.hidden = !next;
   }
 }
 

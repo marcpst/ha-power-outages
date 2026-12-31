@@ -51,8 +51,11 @@ for (const marker of [
   'class="po-clock',
   'po-content po-layout',
   'class="po-icon-well"',
-  'class="po-runtime-body"',
-  'class="po-runtime-divider"',
+  'class="po-runtime-main"',
+  'class="po-runtime-separator"',
+  'class="po-runtime-toggle"',
+  'data-action="toggle-runtime-details"',
+  'class="po-runtime-details"',
   'data-role="statistics"',
 ]) {
   check(source.includes(marker), `card renders ${marker}`);
@@ -180,8 +183,7 @@ check(/container-name:\s*po-tile/.test(css), "data tiles are local query contain
 check(/zoom:\s*var\(--halcyon-zoom,\s*1\)/.test(css), "Halcyon zoom token has a neutral fallback");
 check(/@container\s+po-card\b/.test(css) && /@container\s+po-tile\b/.test(css) && /@container\s+po-editor\b/.test(css), "layout responds to local container queries");
 check(/\.po-layout\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/.test(css), "configurable layout pairs the source/outage tiles");
-check(/\.po-availability\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/.test(css), "three availability tiles form one row");
-check(/\.po-stats\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/.test(css), "three statistics tiles form one row");
+check(/\.po-availability,\s*\.po-stats\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/.test(css), "availability and statistics panels use three equal columns");
 check(/\.po-tile--active\s*\{[^}]*background-color:\s*var\(--po-on\)[^}]*background-image:\s*var\(--po-active-gradient\)[^}]*box-shadow:\s*var\(--po-active-shadow\)[^}]*color:\s*var\(--po-on-ink\)/.test(css), "Halcyon active role drives highlighted tiles");
 check(/--po-on-ink:\s*var\(--halcyon-on-ink,\s*var\(--halcyon-ink,\s*var\(--text-primary-color,\s*var\(--po-ink\)\)\)\)/.test(css), "active ink falls back from Halcyon to HA text colour");
 check(/--po-live-dot:\s*var\(--halcyon-green,\s*var\(--success-color/.test(css), "green grid pill dot has a theme-aware fallback chain");
@@ -196,12 +198,20 @@ check(/--po-form-bg:\s*var\(--ha-color-form-background,\s*var\(--halcyon-surface
 check(/--po-form-radius:\s*var\(--ha-border-radius-md,\s*var\(--po-radius-control\)\)/.test(css), "form radius follows Halcyon geometry token");
 check(/--po-error-color:\s*var\(--halcyon-red,\s*var\(--error-color,\s*var\(--po-tone-outage\)\)\)/.test(css), "form error color follows Halcyon/HA error tokens");
 check(/\.po-runtime-group\s*\{[^}]*display:\s*block/.test(css) && !/\.po-runtime-group\s*\{[^}]*display:\s*flex/.test(css), "fieldset uses block layout with separated body");
-check(/\.po-runtime-details\s*\{[^}]*display:\s*flex[^}]*flex-direction:\s*column/.test(css), "runtime metrics form a vertical right-hand column");
-check(/\.po-runtime-body\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1\.15fr\)\s+var\(--po-border-width\)\s+minmax\(0,\s*0\.85fr\)/.test(css) && /\.po-runtime-divider\s*\{[^}]*background:\s*var\(--po-runtime-divider\)/.test(css), "runtime two-column layout with subtle token divider");
+check(/\.po-tile--source,\s*\.po-tile--status\s*\{[^}]*justify-content:\s*space-between[^}]*gap:\s*calc\(8px \* var\(--halcyon-gap,\s*1\)\)[^}]*min-height:\s*84px[^}]*padding:\s*calc\(10px \* var\(--halcyon-pad,\s*1\)\) calc\(12px \* var\(--halcyon-pad,\s*1\)\)/.test(css), "source/outage tiles use PowerWalker metric-tile gap, min-height and padding");
+check(/\.po-runtime-tile\s*\{[^}]*gap:\s*calc\(5px \* var\(--halcyon-gap,\s*1\)\)[^}]*min-height:\s*96px/.test(css), "runtime tile keeps PowerWalker 5px gap and 96px minimum height");
+check(/\.po-runtime-main\s*\{[^}]*min-height:\s*96px/.test(css) && /\.po-runtime-clock\s*\{[^}]*margin:\s*auto 0/.test(css), "runtime clock keeps auto vertical margins inside a 96px time area");
+check(/\.po-runtime-separator\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto\s+minmax\(0,\s*1fr\)/.test(css) && /\.po-runtime-separator-line\s*\{[^}]*background:\s*var\(--po-runtime-divider\)/.test(css), "horizontal runtime separator uses a centered control and Halcyon divider token");
+check(/\.po-runtime-toggle\s*\{[^}]*width:\s*44px[^}]*height:\s*44px[^}]*border-radius:\s*var\(--po-radius-circle\)/.test(css) && /\.po-runtime-toggle-disc\s*\{[^}]*width:\s*28px[^}]*height:\s*28px[^}]*box-shadow:\s*var\(--po-well-shadow\)/.test(css), "runtime disclosure button has adequate target and shared Halcyon disc style");
+check(/\.po-runtime-toggle\[aria-expanded="false"\]\s+\.po-runtime-toggle-icon\s*\{[^}]*rotate\(180deg\)/.test(css), "runtime chevron rotates to point up when collapsed");
+check(/\.po-runtime-details\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/.test(css), "runtime parameters use two columns");
+check(/\.po-runtime-toggle:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--po-focus\)/.test(css) && /prefers-reduced-motion:\s*reduce[\s\S]*?\.po-runtime-toggle-icon\s*\{[^}]*transition:\s*none !important/.test(css), "runtime disclosure has visible focus and reduced-motion support");
+check(!css.includes(".po-runtime-body") && !css.includes(".po-runtime-divider"), "obsolete vertical runtime divider removed");
 check(/\.po-runtime-tile\s*\{[^}]*--po-runtime-divider:\s*var\(--po-line-soft\)/.test(css) && /\.po-runtime-tile\.po-tile--active\s*\{[^}]*--po-runtime-ink:\s*var\(--po-on-ink\)/.test(css), "runtime standard and outage token roles separated");
 check(/\.po-icon-well\s*\{[^}]*width:\s*40px[^}]*height:\s*40px[^}]*border-radius:\s*var\(--po-radius-circle\)[^}]*background:\s*var\(--po-surface-well\)[^}]*color:\s*var\(--po-ink-secondary\)[^}]*box-shadow:\s*var\(--po-well-shadow\)/.test(css), "source/outage icon wells use PowerWalker geometry and Halcyon/HA tokens");
-check(/\.po-availability\s*\{[^}]*background:\s*var\(--po-surface-tile\)/.test(css) && /\.po-stats\s*\{[^}]*background:\s*var\(--po-surface-tile\)/.test(css), "availability and statistics share unified panel surface tokens");
-check(/\.po-period\s*\{[^}]*background:\s*transparent[^}]*box-shadow:\s*none/.test(css) && /\.po-stat\s*\{[^}]*background:\s*transparent[^}]*box-shadow:\s*none/.test(css), "panel cells do not paint separate tile surfaces");
+check(/\.po-availability,\s*\.po-stats\s*\{[^}]*background:\s*var\(--po-surface-tile\)/.test(css), "availability and statistics share unified panel surface tokens");
+check(/\.po-period,\s*\.po-stat\s*\{[^}]*background:\s*transparent[^}]*box-shadow:\s*none/.test(css), "panel cells do not paint separate tile surfaces");
+check(/--po-panel-row-head:\s*calc\(var\(--po-fs-m\) \* 1\.25\)/.test(css) && /--po-panel-row-caption:\s*calc\(var\(--po-fs-s\) \* 2\.6\)/.test(css), "panel rows share fixed head/caption tracks so values and captions align");
 check(/\.po-period \+ \.po-period\s*\{\s*border-left:\s*var\(--po-border-width\) solid var\(--po-line-soft\)/.test(css) && /\.po-stat \+ \.po-stat\s*\{\s*border-left:\s*var\(--po-border-width\) solid var\(--po-line-soft\)/.test(css), "unified panels use subtle Halcyon border separators");
 check(/\.po-period-unit\s*\{[^}]*font-size:\s*var\(--po-fs-m\)/.test(css) && /\.po-stat-unit\s*\{[^}]*font-size:\s*var\(--po-fs-m\)/.test(css), "smaller unit typography present in availability and statistics");
 check(/\.po-layout-editor-row\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto\s+72px/.test(css), "visibility/order editor uses one simple row per element");
@@ -239,11 +249,17 @@ const readmePl = read("README.pl.md");
 const changelog = read("CHANGELOG.md");
 const credits = read("CREDITS.md");
 const halcyonRepo = "https://github.com/M1ck0/halcyon";
-const mainShot = "docs/images/power-outages-3.1-halcyon-dark-normal.png";
-const fallbackShot = "docs/images/power-outages-3.1-ha-default-light.png";
+const mainShot = "docs/images/power-outages-3.1.1-halcyon-dark.png";
+const fallbackShot = "docs/images/power-outages-3.1.1-ha-default-dark.png";
 const screenshotFiles = [
   mainShot,
   fallbackShot,
+  "docs/images/power-outages-3.1.1-source-outage-tiles.png",
+  "docs/images/power-outages-3.1.1-runtime-expanded.png",
+  "docs/images/power-outages-3.1.1-runtime-collapsed.png",
+  "docs/images/power-outages-3.1.1-availability-panel.png",
+  "docs/images/power-outages-3.1.1-statistics-panel.png",
+  "docs/images/power-outages-3.1.1-mobile.png",
   "docs/images/power-outages-3.1-halcyon-dark-outage.png",
   "docs/images/power-outages-3.1-halcyon-light.png",
   "docs/images/power-outages-3.1-ha-default-dark.png",

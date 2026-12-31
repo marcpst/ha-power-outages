@@ -1,7 +1,7 @@
 # Migrating from the legacy outage archive
 
 This short guide is for installations that used the earlier YAML/script outage solution. It
-maps that solution to the `power_outages` integration (current version **3.1.0**) and shows how
+maps that solution to the `power_outages` integration (current version **3.1.1**) and shows how
 to migrate without losing history or sending duplicate notifications. Examples use synthetic
 entity names; use your own entities in Home Assistant.
 
@@ -324,3 +324,28 @@ Home Assistant Companion `mobile_app_*` services; all other messages remain non-
   targeted Firefox 3.1 matrix (4 themes × 2 widths × 2 states, desktop/mobile layout editor,
   disclosure/reduced motion) and twelve new synthetic screenshots; the full 23-profile extended
   browser suite remains available for periodic verification.
+
+## Changes in 3.1.1
+
+- **Frontend-only visual refinement.** No Python backend module, entity, service, event, archive
+  format, detection state machine, uptime/downtime definition, statistics calculation,
+  notification mechanism, migration or config entry version changed; existing history, entity
+  IDs and `unique_id` values remain untouched and nothing is deployed to production Home
+  Assistant.
+- **Metric tiles and runtime disclosure.** Source/outage tiles use the exact PowerWalker
+  metric-tile gap (8 px scaled by `--halcyon-gap`), 84 px minimum height and 10/12 px scaled
+  padding. The runtime tile keeps its unchanged clock size with PowerWalker auto vertical margins
+  inside a 96 px time area and adds a subtle horizontal separator with a centered disclosure
+  button for collapsible two-column parameters (capacity/SOC/load left, available energy/range
+  right). Collapse state is local to the card instance, uses native button semantics with
+  `aria-expanded`/`aria-label`, keyboard focus and reduced-motion handling, and never refetches
+  data.
+- **Availability and statistics.** Both panels share unified padding and fixed row tracks so
+  labels, values and captions align across cells; captions are compact (`0 awarii`,
+  `2 awarie (00:07:00)`) and omit duration for zero outages. All existing percentages, counts,
+  dates, clocks and total values are unchanged.
+- **Tests and screenshots.** Node tests expanded to 771 functional + 303 runtime assertions; the
+  targeted Firefox 3.1.1 matrix covers 48 card renders (4 themes × 2 states × six widths
+  390/430/768/1024/1440/360) plus runtime disclosure interactions, contrast and overflow checks,
+  and eight new synthetic screenshots. The 23-profile extended matrix (1,740 card renders) and
+  backend pytest suite remain in CI.

@@ -2,7 +2,7 @@
 
 Power Outages watches the electricity supply to your home in Home Assistant. It records outages, calculates supply availability and statistics, estimates how long a home battery can carry the house from the current load and can send notifications about outages, restores and falling battery SOC.
 
-![Power Outages card in the Halcyon theme](docs/images/power-outages-3.1-halcyon-dark-normal.png)
+![Power Outages card in the Halcyon theme](docs/images/power-outages-3.1.1-halcyon-dark.png)
 
 *The Power Outages card with the [Halcyon](https://github.com/M1ck0/halcyon) theme (Halcyon Modern Dark) and synthetic demo data. Halcyon is optional.*
 
@@ -13,7 +13,7 @@ Power Outages watches the electricity supply to your home in Home Assistant. It 
 - Works with sensors you already have in Home Assistant — no new hardware, vendor integration, device profiles or cloud service.
 - Detects confirmed mains-power loss and return from one binary sensor while ignoring `unknown` and `unavailable` as outage evidence.
 - Keeps an archive of outages with start, stop, duration and status, and calculates uptime, downtime, counts, total time and average outage duration for today, this month, this year and all time.
-- Shows the current power source, outage status and a **Battery backup time** (`Czas podtrzymania`) tile with `HH:MM:SS` and a right-hand column of capacity, available energy, SOC, SOC range and house load information.
+- Shows the current power source, outage status and a **Battery backup time** (`Czas podtrzymania`) tile with `HH:MM:SS` and collapsible, two-column parameters: capacity, SOC and house load on the left, available energy and SOC range on the right.
 - Supports an existing runtime sensor for compatibility as well as the simple manual/entity model: battery capacity (entity in `Wh`/`kWh` or manual value), live battery SOC entity, live house load entity (W/kW), minimum SOC and maximum SOC (each from an entity or a manual value).
 - Sends configurable outage and power-restored notifications and persistent SOC-threshold notifications while the house is actually running from storage.
 - Extends the existing 23 integration entities, services, archive format and notification target without replacing them.
@@ -32,7 +32,7 @@ Power Outages watches the electricity supply to your home in Home Assistant. It 
 ### HACS or Home Assistant Marketplace
 
 1. Open **HACS → Integrations**, search for **Power Outages** (or add `https://github.com/marcpst/ha-power-outages` as a custom repository of type *Integration*).
-2. Install version **3.1.0**.
+2. Install version **3.1.1**.
 3. Restart Home Assistant when prompted.
 
 ### Manual installation
@@ -71,9 +71,9 @@ Formula used by the backend:
 
 `effective_soc = min(current_soc, max_soc)`; `available_soc = max(0, effective_soc - min_soc)`; `available_energy_kwh = capacity_kwh * available_soc / 100`; `runtime_hours = available_energy_kwh / load_kw`.
 
-The result is presented as `HH:MM:SS`. Example: 16 kWh capacity, 80 % SOC, 10 % minimum SOC, 100 % maximum SOC and 2 kW load give 11.2 kWh available energy and **05:36:00**. On grid the tile stays on the standard card surface and shows a hypothetical hold-up time at the current load without an extra tag; during a confirmed outage it switches to the existing Halcyon highlight and shows the estimated remaining time. The tile is split into two clearly separated columns: the clock on the left and capacity, available energy, current SOC, min–max SOC range and current load on the right. A subtle theme-token divider separates the columns; on narrow cards the columns stack without changing the main clock size.
+The result is presented as `HH:MM:SS`. Example: 16 kWh capacity, 80 % SOC, 10 % minimum SOC, 100 % maximum SOC and 2 kW load give 11.2 kWh available energy and **05:36:00**. On grid the tile stays on the standard card surface and shows a hypothetical hold-up time at the current load without an extra tag; during a confirmed outage it switches to the existing Halcyon highlight and shows the estimated remaining time. The PowerWalker-style time area keeps the clock unchanged in size, with auto top and bottom margins. Below it, a subtle horizontal theme-token separator carries a centered chevron button that expands or collapses the additional parameters: capacity, SOC and current load in the left column, available energy and min–max SOC range in the right column. The parameters stay in two columns at 390 px and wider (stacking only below 340 px card width); collapse state is local to the card instance and is not stored in configuration.
 
-Validation and states: negative, non-numeric, unknown or unavailable values, wrong units, energy counters as load, SOC outside 0–100 %, capacity ≤ 0, minimum SOC ≥ maximum SOC, SOC below minimum and inputs older than 5 minutes never produce a time. The tile shows **— / Brak danych** (`No data`) for missing, unavailable, stale, invalid or incomplete data, **— / Brak obciążenia** (`No load`) for zero load (never an infinite time), and `HH:MM:SS` only for a valid estimate. The right-hand column shows capacity, available energy, current SOC, min–max SOC range and load with explicit units; when a legacy runtime sensor exposes compatible attributes they are mapped into the same column. The standalone **Estimate** tag was removed in 3.1.0.
+Validation and states: negative, non-numeric, unknown or unavailable values, wrong units, energy counters as load, SOC outside 0–100 %, capacity ≤ 0, minimum SOC ≥ maximum SOC, SOC below minimum and inputs older than 5 minutes never produce a time. The tile shows **— / Brak danych** (`No data`) for missing, unavailable, stale, invalid or incomplete data, **— / Brak obciążenia** (`No load`) for zero load (never an infinite time), and `HH:MM:SS` only for a valid estimate. The expandable parameter grid shows capacity, SOC, load, available energy and min–max SOC range with explicit units; when a legacy runtime sensor exposes compatible attributes they are mapped into the same grid. The standalone **Estimate** tag was removed in 3.1.0.
 
 The tile is rendered when runtime data is available or waiting; cards configured with the legacy disabled form `runtime: {mode: disabled}` (or `{disabled: true}`) do not render it, show no placeholder and perform no runtime WebSocket calculation. Cards with no `runtime` section continue to use the legacy integration runtime sensor `sensor.power_outages_battery_runtime`. Legacy YAML `runtime: {mode: sensor, runtime_entity: ...}` remains accepted for old dashboards; old profile/calculation/efficiency fields have no equivalent and are not copied into the new simple model.
 
@@ -118,7 +118,7 @@ runtime:
 
 Halcyon is the primary design system: the card and visual editor use one token layer with real Halcyon tokens first, standard Home Assistant tokens second and safe local fallbacks last. There is no Halcyon-only copy of the UI and no JavaScript theme detection. Halcyon is optional; under standard Home Assistant light or dark themes every component remains readable and functional.
 
-The card preserves the PowerWalker-style header: an editable left-aligned title, a grid-operation pill with a green dot directly below it and Halcyon spacing between the header and the next section. The **Power source** and **Outage status** tiles follow the PowerWalker metric-tile pattern with a 40 px circular icon well, label to the right and a large value aligned to the icon well; helper descriptions were removed. The full-width **Battery backup time** tile uses the standard surface on grid and highlights only during a confirmed outage; its clock remains `HH:MM:SS` and keeps its previous font size, with capacity/energy/SOC/range/load in a right column separated by a token-based vertical divider (stacked on narrow cards). **Recent outages** is one unified-surface panel with a Home Assistant `mdi:history` icon; its whole header toggles the section with an animated up/down chevron, `aria-expanded`, keyboard operation, visible focus and reduced-motion support, without refetching history or losing rows. **Supply availability** and **Outage statistics** each live in one shared-surface panel with three equal vertically centred areas and subtle vertical token separators, without standalone headings; percentages and counts use large numbers with smaller muted units. All existing values, periods, rows and labels are preserved.
+The card preserves the PowerWalker-style header: an editable left-aligned title, a grid-operation pill with a green dot directly below it and Halcyon spacing between the header and the next section. The **Power source** and **Outage status** tiles follow the exact PowerWalker metric-tile geometry: a 40 px circular icon well with the label to its right, an 8 px scaled gap, 10/12 px scaled padding and 84 px minimum height, with the value aligned to the icon well; helper descriptions were removed. The full-width **Battery backup time** tile uses the standard surface on grid and highlights only during a confirmed outage. Its clock remains `HH:MM:SS` at the previous font size, with PowerWalker time-tile auto margins inside a 96 px area; a subtle horizontal theme-token separator with a centered 28 px icon disc (44 px button target) toggles the expandable two-column parameter grid. The toggle exposes `aria-expanded`, localized `aria-label`, keyboard operation, visible focus and reduced-motion support, while collapse state stays local to the card instance and does not rebuild or refetch data. **Recent outages** is one unified-surface panel with a Home Assistant `mdi:history` icon; its whole header toggles the section with an animated up/down chevron, `aria-expanded`, keyboard operation, visible focus and reduced-motion support, without refetching history or losing rows. **Supply availability** and **Outage statistics** share one construction: unified 10/12 px scaled padding, three equal areas on synchronized row tracks for aligned labels, readings and captions, subtle vertical token separators and no standalone headings; compact captions show the outage count and only for non-zero counts the duration in `HH:MM:SS`, e.g. `0 awarii` or `2 awarie (00:07:00)`. All existing values, periods, rows and labels are preserved.
 
 The visual editor is one consistent Halcyon/HA form system: grouped fieldsets with block legends that cannot overlap, single labels over native pickers, adjacent units, inline validation errors, primary/danger buttons and responsive single-column layout on phones. Screenshots use synthetic data in Halcyon dark/light, Home Assistant default dark/light, desktop/mobile editor and notification configurations.
 
@@ -126,9 +126,9 @@ The visual editor is one consistent Halcyon/HA form system: grouped fieldsets wi
 
 **Integration icon.** The original app-style brand icon is shipped locally for Home Assistant 2026.3+ (`brand/icon.png` 256×256 and `brand/icon@2x.png` 512×512). The vector source is [docs/branding/power-outages-icon.svg](docs/branding/power-outages-icon.svg), the master is [docs/branding/power-outages-icon-1024.png](docs/branding/power-outages-icon-1024.png), and a light/dark preview is [docs/images/power-outages-icon-preview.png](docs/images/power-outages-icon-preview.png). The Marketplace path `brands.home-assistant.io/marketplace/power_outages/icon.png` is populated from GitHub releases by Home Assistant; no separate brands PR is required for supported versions.
 
-![Power Outages card in the standard Home Assistant light theme](docs/images/power-outages-3.1-ha-default-light.png)
+![Power Outages card in the standard Home Assistant dark theme](docs/images/power-outages-3.1.1-ha-default-dark.png)
 
-*The same card with the standard Home Assistant light theme and synthetic demo data.*
+*The same card with the standard Home Assistant dark theme and synthetic demo data.*
 
 ## Notifications
 
@@ -162,11 +162,11 @@ Available template variables are `{soc}`, `{threshold}`, `{duration}`, `{load}`,
 
 **Does Power Outages control my inverter, battery or BMS?** No. It only reads existing Home Assistant entities, stores history and sends notifications.
 
-**Where is history kept?** In Home Assistant storage; it survives restarts, reloads, options changes and updates. The archive format, entity IDs and unique IDs remain unchanged in 3.0.0 and 3.1.0.
+**Where is history kept?** In Home Assistant storage; it survives restarts, reloads, options changes and updates. The archive format, entity IDs and unique IDs remain unchanged in 3.0.0, 3.1.0 and 3.1.1.
 
 ## Updating
 
-Update through HACS or manually, then restart Home Assistant if prompted. Version **3.1.0** is a frontend-only visual release: the runtime tile is rebuilt with a two-column layout and highlights only during an actual outage, source/outage tiles follow the PowerWalker icon-well metric pattern, availability and statistics become unified panels, and the editor gains per-card **Visibility and order** configuration. History, archive format, uptime/downtime definitions, statistics, the 23 entities, services, events, notifications, migrations and configuration compatibility are unchanged; no backend or production data is modified. Version **3.0.0** was the previous major simplification of the runtime model and editor; old cards without `runtime` keep using the legacy integration runtime sensor and old `sensor`/`disabled` compatibility YAML remains accepted. See [docs/MIGRATION.md](docs/MIGRATION.md) and [docs/TECHNICAL.md](docs/TECHNICAL.md).
+Update through HACS or manually, then restart Home Assistant if prompted. Version **3.1.1** is a frontend-only visual refinement of 3.1.0: source/outage tiles use the exact PowerWalker metric-tile spacing, the runtime tile gains PowerWalker clock margins plus a horizontal separator with a centered disclosure button for collapsible two-column parameters, and availability/statistics share aligned row tracks with compact captions. History, archive format, uptime/downtime definitions, statistics, the 23 entities, services, events, notifications, migrations and configuration compatibility are unchanged; no backend or production data is modified. Version **3.1.0** was the previous visual release that rebuilt the runtime tile, unified panels and added per-card **Visibility and order** configuration; old cards without `runtime` keep using the legacy integration runtime sensor and old `sensor`/`disabled` compatibility YAML remains accepted. See [docs/MIGRATION.md](docs/MIGRATION.md) and [docs/TECHNICAL.md](docs/TECHNICAL.md).
 
 ## Credits
 

@@ -797,6 +797,144 @@ METRICS_JS = r"""
     const columns = tops.filter((top) => Math.abs(top - firstTop) <= 1.5).length;
     return { count: children.length, columns, tops, lefts };
   }
+  function boxOf(el) {
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height, centerX: r.left + r.width / 2, centerY: r.top + r.height / 2 };
+  }
+  function runtimeSnapshot(root) {
+    const tile = root.querySelector('[data-role="battery-runtime"]');
+    const main = tile ? tile.querySelector(".po-runtime-main") : null;
+    const clock = tile ? tile.querySelector(".po-runtime-clock") : null;
+    const empty = tile ? tile.querySelector(".po-runtime-empty") : null;
+    const separator = tile ? tile.querySelector(".po-runtime-separator") : null;
+    const lines = tile ? [...tile.querySelectorAll(".po-runtime-separator-line")] : [];
+    const toggle = tile ? tile.querySelector(".po-runtime-toggle") : null;
+    const disc = toggle ? toggle.querySelector(".po-runtime-toggle-disc") : null;
+    const icon = toggle ? toggle.querySelector(".po-runtime-toggle-icon") : null;
+    const detailsEl = tile ? tile.querySelector(".po-runtime-details") : null;
+    const detailEls = tile ? [...tile.querySelectorAll(".po-runtime-detail")] : [];
+    const detailVisible = Boolean(detailsEl && !detailsEl.hidden && getComputedStyle(detailsEl).display !== "none");
+    const detailMetrics = detailEls.map((item) => ({
+      key: item.getAttribute("data-runtime-metric"),
+      label: textOf(item.querySelector("dt")),
+      value: textOf(item.querySelector("dd")),
+      rect: boxOf(item),
+      dtRect: boxOf(item.querySelector("dt")),
+      ddRect: boxOf(item.querySelector("dd")),
+      style: styleOf(item, ["padding", "gap"]),
+    }));
+    const visibleDetailRects = detailVisible ? detailMetrics.map((item) => item.rect).filter((r) => r && r.width > 0 && r.height > 0) : [];
+    const columnKeys = [...new Set(visibleDetailRects.map((r) => Math.round(r.left * 10)))];
+    const rowKeys = [...new Set(visibleDetailRects.map((r) => Math.round(r.top * 10)))];
+    const toggleStyle = toggle ? getComputedStyle(toggle) : null;
+    const discStyle = disc ? getComputedStyle(disc) : null;
+    const iconStyle = icon ? getComputedStyle(icon) : null;
+    const lineStyle = lines[0] ? getComputedStyle(lines[0]) : null;
+    const clockStyle = clock ? getComputedStyle(clock) : null;
+    const mainStyle = main ? getComputedStyle(main) : null;
+    const separatorRect = boxOf(separator);
+    const toggleRect = boxOf(toggle);
+    const mainRect = boxOf(main);
+    return {
+      count: root.querySelectorAll('[data-role="battery-runtime"]').length,
+      present: Boolean(tile),
+      active: tile ? tile.getAttribute("data-active") : null,
+      state: tile ? tile.getAttribute("data-state") : "",
+      source: tile ? tile.getAttribute("data-source") : "",
+      mode: tile ? tile.getAttribute("data-mode") : "",
+      estimate: tile ? tile.getAttribute("data-estimate") : "",
+      capacitySource: tile ? tile.getAttribute("data-capacity-source") : "",
+      socSource: tile ? tile.getAttribute("data-soc-source") : "",
+      gridSource: tile ? tile.getAttribute("data-grid-source") : "",
+      text: textOf(tile),
+      clock: clock ? textOf(clock) : "",
+      clockFontSize: clock ? parseFloat(getComputedStyle(clock.querySelector(".po-clock-digits") || clock).fontSize) : null,
+      clockRect: boxOf(clock),
+      clockMarginTop: clockStyle ? parseFloat(clockStyle.marginTop) : null,
+      clockMarginBottom: clockStyle ? parseFloat(clockStyle.marginBottom) : null,
+      tag: "",
+      title: tile ? tile.getAttribute("title") || "" : "",
+      label: tile ? textOf(tile.querySelector(".po-tile-name")) : "",
+      tileRect: boxOf(tile),
+      tileStyle: styleOf(tile, ["paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "gap", "minHeight"]),
+      mainPresent: Boolean(main),
+      mainRect,
+      mainStyle: styleOf(main, ["minHeight", "alignItems", "justifyContent"]),
+      emptyPresent: Boolean(empty),
+      separatorPresent: Boolean(separator),
+      separatorVisible: Boolean(separator && getComputedStyle(separator).display !== "none" && separator.getBoundingClientRect().height > 0),
+      separatorRect,
+      separatorLines: lines.map((line) => ({ rect: boxOf(line), tag: line.tagName.toLowerCase(), ariaHidden: line.getAttribute("aria-hidden"), background: getComputedStyle(line).backgroundColor })),
+      separatorButtonCount: separator ? separator.querySelectorAll("button").length : 0,
+      separatorLineColor: lineStyle ? lineStyle.backgroundColor : "",
+      separatorGap: separator ? parseFloat(getComputedStyle(separator).columnGap || getComputedStyle(separator).gap) : null,
+      togglePresent: Boolean(toggle),
+      toggle: {
+        tagName: toggle ? toggle.tagName.toLowerCase() : "",
+        type: toggle ? toggle.getAttribute("type") || "" : "",
+        expanded: toggle ? toggle.getAttribute("aria-expanded") : null,
+        controls: toggle ? toggle.getAttribute("aria-controls") || "" : "",
+        label: toggle ? toggle.getAttribute("aria-label") || "" : "",
+        rect: toggleRect,
+        focused: root.activeElement === toggle,
+        focusVisible: toggle ? toggle.matches(":focus-visible") : false,
+        outlineStyle: toggleStyle ? toggleStyle.outlineStyle : "",
+        outlineWidth: toggleStyle ? toggleStyle.outlineWidth : "",
+        outlineColor: toggleStyle ? toggleStyle.outlineColor : "",
+        outlineOffset: toggleStyle ? toggleStyle.outlineOffset : "",
+        background: toggleStyle ? toggleStyle.backgroundColor : "",
+        cursor: toggleStyle ? toggleStyle.cursor : "",
+        discRect: boxOf(disc),
+        discBackground: discStyle ? discStyle.backgroundColor : "",
+        discColor: discStyle ? discStyle.color : "",
+        iconRect: boxOf(icon),
+        iconName: icon && icon.querySelector("svg") ? icon.querySelector("svg").getAttribute("data-icon") || "" : "",
+        iconTransform: iconStyle ? iconStyle.transform : "",
+        iconTransitionProperty: iconStyle ? iconStyle.transitionProperty : "",
+        iconTransitionDuration: iconStyle ? iconStyle.transitionDuration : "",
+        iconTransitionTimingFunction: iconStyle ? iconStyle.transitionTimingFunction : "",
+      },
+      detailsPresent: Boolean(detailsEl),
+      detailsId: detailsEl ? detailsEl.id : "",
+      detailsHidden: detailsEl ? Boolean(detailsEl.hidden) : null,
+      detailsDisplay: detailsEl ? getComputedStyle(detailsEl).display : "",
+      detailsVisible: detailVisible,
+      detailsRect: boxOf(detailsEl),
+      detailsRectRaw: rectOf(detailsEl),
+      columns: detailVisible ? columnKeys.length : 0,
+      rows: detailVisible ? rowKeys.length : 0,
+      details: detailMetrics,
+      detailsLayout: detailMetrics.map((item) => ({ key: item.key, left: Math.round(item.rect.left * 10) / 10, top: Math.round(item.rect.top * 10) / 10, right: Math.round(item.rect.right * 10) / 10, bottom: Math.round(item.rect.bottom * 10) / 10, width: item.rect.width, height: item.rect.height })),
+      style: styleOf(tile, ["backgroundColor", "backgroundImage", "boxShadow", "color"]),
+      mainStyleRaw: mainStyle ? { minHeight: mainStyle.minHeight } : null,
+    };
+  }
+  function panelCellSnapshot(el, captionSelector, readingSelector) {
+    const cs = getComputedStyle(el);
+    const readingEl = el.querySelector(readingSelector);
+    const captionEl = el.querySelector(captionSelector);
+    return {
+      rect: boxOf(el),
+      headRect: boxOf(el.querySelector(".po-tile-head")),
+      readingRect: boxOf(readingEl),
+      captionRect: boxOf(captionEl),
+      captionText: textOf(captionEl),
+      paddingTop: parseFloat(cs.paddingTop),
+      paddingRight: parseFloat(cs.paddingRight),
+      paddingBottom: parseFloat(cs.paddingBottom),
+      paddingLeft: parseFloat(cs.paddingLeft),
+      rowGap: parseFloat(cs.rowGap || cssGap(cs)),
+      backgroundColor: cs.backgroundColor,
+      backgroundImage: cs.backgroundImage,
+      boxShadow: cs.boxShadow,
+      borderLeftWidth: cs.borderLeftWidth,
+      borderLeftColor: cs.borderLeftColor,
+      gridTemplateRows: cs.gridTemplateRows,
+      captionStyle: captionEl ? { fontSize: parseFloat(getComputedStyle(captionEl).fontSize), fontWeight: getComputedStyle(captionEl).fontWeight, lineHeight: getComputedStyle(captionEl).lineHeight, color: getComputedStyle(captionEl).color, whiteSpace: getComputedStyle(captionEl).whiteSpace, overflowWrap: getComputedStyle(captionEl).overflowWrap } : null,
+    };
+  }
+  function cssGap(cs) { return cs.rowGap || cs.gap || "0px"; }
   function parseColor(text) {
     if (!text) return null;
     const s = String(text).trim();
@@ -873,6 +1011,7 @@ METRICS_JS = r"""
     const scenario = scenarios[scenarioName];
     const config = Object.assign({}, baseConfig, scenario.config || {});
     card._clearRuntimeTimers();
+    card._runtimeDetailsExpanded = true;
     card.setConfig(config);
     card.hass = cardHass(scenario);
     const runtime = config.runtime;
@@ -1108,42 +1247,7 @@ METRICS_JS = r"""
     const pill = root.querySelector('[data-role="grid-pill"]');
     const sourceTile = root.querySelector('[data-role="power-source"]');
     const statusTile = root.querySelector('[data-role="outage-status"]');
-    const runtimeTile = root.querySelector('[data-role="battery-runtime"]');
-    const runtimeBody = runtimeTile ? runtimeTile.querySelector(".po-runtime-body") : null;
-    const runtimeDivider = runtimeTile ? runtimeTile.querySelector(".po-runtime-divider") : null;
-    const runtimeMain = runtimeTile ? runtimeTile.querySelector(".po-runtime-main") : null;
-    const runtimeDetailsEl = runtimeTile ? runtimeTile.querySelector(".po-runtime-details") : null;
-    const runtimeClock = runtimeTile ? runtimeTile.querySelector(".po-runtime-clock") : null;
-    const runtimeColumns = runtimeBody && runtimeDivider && getComputedStyle(runtimeDivider).display !== "none"
-      ? gridColumns(runtimeBody, ".po-runtime-main, .po-runtime-details").count >= 2 ? 2 : 1
-      : 1;
-    const runtime = {
-      count: root.querySelectorAll('[data-role="battery-runtime"]').length,
-      present: Boolean(runtimeTile),
-      active: runtimeTile ? runtimeTile.getAttribute("data-active") : null,
-      state: runtimeTile ? runtimeTile.getAttribute("data-state") : "",
-      source: runtimeTile ? runtimeTile.getAttribute("data-source") : "",
-      mode: runtimeTile ? runtimeTile.getAttribute("data-mode") : "",
-      estimate: runtimeTile ? runtimeTile.getAttribute("data-estimate") : "",
-      capacitySource: runtimeTile ? runtimeTile.getAttribute("data-capacity-source") : "",
-      socSource: runtimeTile ? runtimeTile.getAttribute("data-soc-source") : "",
-      gridSource: runtimeTile ? runtimeTile.getAttribute("data-grid-source") : "",
-      text: textOf(runtimeTile),
-      clock: runtimeClock ? textOf(runtimeClock) : "",
-      clockFontSize: runtimeClock ? parseFloat(getComputedStyle(runtimeClock.querySelector(".po-clock-digits") || runtimeClock).fontSize) : null,
-      tag: "",
-      title: runtimeTile ? runtimeTile.getAttribute("title") || "" : "",
-      label: runtimeTile ? textOf(runtimeTile.querySelector(".po-tile-name")) : "",
-      bodyClass: runtimeBody ? runtimeBody.className : "",
-      dividerVisible: Boolean(runtimeDivider && getComputedStyle(runtimeDivider).display !== "none" && runtimeDivider.getBoundingClientRect().height > 2),
-      columns: runtimeColumns,
-      bodyRect: rectOf(runtimeBody),
-      mainRect: rectOf(runtimeMain),
-      detailsRect: rectOf(runtimeDetailsEl),
-      dividerRect: rectOf(runtimeDivider),
-      details: runtimeTile ? [...runtimeTile.querySelectorAll(".po-runtime-detail")].map((item) => ({ key: item.getAttribute("data-runtime-metric"), label: textOf(item.querySelector("dt")), value: textOf(item.querySelector("dd")) })) : [],
-      style: styleOf(runtimeTile, ["backgroundColor", "backgroundImage", "boxShadow", "color"]),
-    };
+    const runtime = runtimeSnapshot(root);
     const availabilityEl = root.querySelector(".po-availability");
     const statsEl = root.querySelector(".po-stats");
     const periodEls = [...root.querySelectorAll(".po-period")];
@@ -1153,16 +1257,39 @@ METRICS_JS = r"""
     const sourceWell = sourceTile ? sourceTile.querySelector(".po-icon-well") : null;
     const sourceName = sourceTile ? sourceTile.querySelector(".po-tile-name") : null;
     const sourceValue = sourceTile ? sourceTile.querySelector(".po-tile-value") : null;
+    const sourceHeadEl = sourceTile ? sourceTile.querySelector(".po-tile-head") : null;
+    const sourceHeadBox = boxOf(sourceHeadEl);
+    const sourceValueBox = boxOf(sourceValue);
     const sourceLayout = {
       tile: sourceTileRect,
       iconWell: rectOf(sourceWell),
       name: rectOf(sourceName),
       value: rectOf(sourceValue),
+      headRect: sourceHeadBox,
+      valueRect: sourceValueBox,
+      labelToValueGap: sourceHeadBox && sourceValueBox ? sourceValueBox.top - sourceHeadBox.bottom : null,
+      tileStyle: styleOf(sourceTile, ["gap", "minHeight", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "justifyContent"]),
+      headGap: sourceHeadEl ? parseFloat(getComputedStyle(sourceHeadEl).columnGap || getComputedStyle(sourceHeadEl).gap) : null,
       iconWellStyle: styleOf(sourceWell, ["width", "height", "borderRadius", "backgroundColor", "color", "boxShadow"]),
       valueFontSize: sourceValue ? parseFloat(getComputedStyle(sourceValue).fontSize) : null,
       tileText: sourceTile ? textOf(sourceTile) : "",
       subCount: root.querySelectorAll(".po-tile-sub").length,
       iconWellCount: iconWells.length,
+    };
+    const statusWell = statusTile ? statusTile.querySelector(".po-icon-well") : null;
+    const statusHeadEl = statusTile ? statusTile.querySelector(".po-tile-head") : null;
+    const statusValue = statusTile ? statusTile.querySelector(".po-tile-value") : null;
+    const statusHeadBox = boxOf(statusHeadEl);
+    const statusValueBox = boxOf(statusValue);
+    const statusLayout = {
+      tile: rectOf(statusTile),
+      headRect: statusHeadBox,
+      valueRect: statusValueBox,
+      labelToValueGap: statusHeadBox && statusValueBox ? statusValueBox.top - statusHeadBox.bottom : null,
+      tileStyle: styleOf(statusTile, ["gap", "minHeight", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "justifyContent"]),
+      iconWell: rectOf(statusWell),
+      valueFontSize: statusValue ? parseFloat(getComputedStyle(statusValue).fontSize) : null,
+      text: statusTile ? textOf(statusTile) : "",
     };
     const periodUnit = root.querySelector(".po-period-unit");
     const periodValue = root.querySelector(".po-period-value");
@@ -1180,6 +1307,14 @@ METRICS_JS = r"""
       statReading: styleOf(root.querySelector(".po-stat-reading"), ["alignSelf"]),
       statNumberFontSize: statNumber ? parseFloat(getComputedStyle(statNumber).fontSize) : null,
       statUnitFontSize: statUnit ? parseFloat(getComputedStyle(statUnit).fontSize) : null,
+      availabilityGridRows: availabilityEl ? getComputedStyle(availabilityEl).gridTemplateRows : "",
+      statsGridRows: statsEl ? getComputedStyle(statsEl).gridTemplateRows : "",
+    };
+    const panelLayout = {
+      availabilityPanel: boxOf(availabilityEl),
+      statsPanel: boxOf(statsEl),
+      availabilityCells: periodEls.map((el) => panelCellSnapshot(el, ".po-period-summary-text", ".po-period-reading")),
+      statsCells: statEls.map((el) => panelCellSnapshot(el, ".po-stat-sub, .po-stat-total-time", ".po-stat-reading, .po-stat-empty")),
     };
     const styleRecord = {
       card: header.cardStyle,
@@ -1232,10 +1367,13 @@ METRICS_JS = r"""
         visibleRoles: [...root.querySelectorAll(".po-layout > .po-element")].map((el) => el.getAttribute("data-role") || ""),
         iconWellCount: iconWells.length,
         sourceLayout,
+        statusLayout,
         panelStyles,
+        panelLayout,
         noDataText: textOf(root).includes("Brak danych"),
         periodLabels: [...root.querySelectorAll(".po-period .po-tile-name")].map(textOf),
         periodValues: [...root.querySelectorAll(".po-period .po-period-reading")].map(textOf),
+        periodSummaries: [...root.querySelectorAll(".po-period .po-period-summary-text")].map(textOf),
         periodTones: [...root.querySelectorAll(".po-period")].map((el) => el.getAttribute("data-tone")),
         statLabels: [...root.querySelectorAll(".po-stat .po-tile-name")].map(textOf),
         totalNumber: textOf(root.querySelector('.po-stat--total .po-stat-number')),
@@ -1243,6 +1381,8 @@ METRICS_JS = r"""
         totalTime: textOf(root.querySelector('.po-stat--total .po-stat-total-time')),
         lastDate: textOf(root.querySelector('.po-stat--last .po-stat-date')),
         lastTime: textOf(root.querySelector('.po-stat--last .po-stat-time')),
+        lastSub: textOf(root.querySelector('.po-stat--last .po-stat-sub')),
+        averageSub: textOf(root.querySelector('.po-stat--average .po-stat-sub')),
         averageClock: root.querySelector('.po-stat--average .po-stat-clock') ? root.querySelector('.po-stat--average .po-stat-clock').getAttribute('aria-label') : null,
       },
       contrast: contrastAudit(root),
@@ -1766,6 +1906,8 @@ METRICS_JS = r"""
       matches: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
       hasReduceRule: /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.po-history-chevron\s*\{[^}]*transition:\s*none\s*!important/.test(text),
       hasEditorReduceRule: /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.po-btn\s*\{[^}]*transition:\s*none\s*!important/.test(text),
+      hasRuntimeReduceRule: /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.po-runtime-toggle-icon\s*\{[^}]*transition:\s*none\s*!important/.test(text),
+      hasRuntimeMotionRule: /@media\s*\(prefers-reduced-motion:\s*no-preference\)[\s\S]*?\.po-runtime-toggle-icon\s*\{[^}]*transition:\s*transform/.test(text),
     };
   }
 
@@ -1784,8 +1926,18 @@ METRICS_JS = r"""
       await renderCardScenario(spec.profile, spec.scenario || "runtime_ok", spec.width);
       if (spec.isolateSelector) {
         const isolate = document.createElement("style");
-        isolate.textContent = `ha-card.po-card{background:transparent !important;border:0 !important;box-shadow:none !important;border-radius:0 !important}.po-shell{padding:0 !important}.po-head,.po-top-row{display:none !important}.po-layout{margin-top:0 !important;grid-template-columns:minmax(0,1fr) !important}.po-layout > .po-element{display:none !important}.po-layout > ${spec.isolateSelector}{display:block !important}`;
+        const columns = spec.isolateSelector === ".po-element--half" ? "repeat(2,minmax(0,1fr))" : "minmax(0,1fr)";
+        const display = spec.isolateSelector === ".po-element--half" || spec.isolateSelector === '[data-role="battery-runtime"]' ? "flex" : "block";
+        isolate.textContent = `ha-card.po-card{background:transparent !important;border:0 !important;box-shadow:none !important;border-radius:0 !important}.po-shell{padding:0 !important}.po-head,.po-top-row{display:none !important}.po-layout{margin-top:0 !important;grid-template-columns:${columns} !important}.po-layout > .po-element{display:none !important}.po-layout > ${spec.isolateSelector}{display:${display} !important}`;
         card.shadowRoot.appendChild(isolate);
+        await frames();
+      }
+      if (spec.runtimeCollapsed) {
+        const toggle = card.shadowRoot.querySelector(".po-runtime-toggle");
+        if (!toggle) throw new Error("runtime toggle missing for collapsed screenshot");
+        toggle.click();
+        await frames();
+        await new Promise((resolve) => setTimeout(resolve, 320));
         await frames();
       }
     } else {
@@ -1903,6 +2055,63 @@ METRICS_JS = r"""
     };
   }
 
+  async function runRuntimeDetailChecks() {
+    const results = [];
+    for (const profile of keyProfiles) {
+      for (const width of [390, 1440]) {
+        await renderCardScenario(profile, "runtime_ok", width);
+        card._clearRuntimeTimers();
+        const root = card.shadowRoot;
+        const toggle = root.querySelector(".po-runtime-toggle");
+        if (!toggle) {
+          results.push({ profile, width, error: "missing runtime toggle" });
+          continue;
+        }
+        toggle.focus();
+        await frames();
+        const before = runtimeSnapshot(root);
+        const seqBefore = card._runtimeRequestSeq;
+        const detailsNode = root.querySelector("#po-runtime-details");
+        const tileNode = root.querySelector('[data-role="battery-runtime"]');
+        toggle.click();
+        await frames();
+        await new Promise((resolve) => setTimeout(resolve, 320));
+        await frames();
+        const collapsed = runtimeSnapshot(root);
+        const sameNodes = root.querySelector("#po-runtime-details") === detailsNode
+          && root.querySelector('[data-role="battery-runtime"]') === tileNode
+          && root.querySelector(".po-runtime-toggle") === toggle;
+        const seqAfterCollapse = card._runtimeRequestSeq;
+        card._render();
+        await frames();
+        const stateAfterRerender = card._runtimeDetailsExpanded;
+        const afterRerenderCollapsed = runtimeSnapshot(root);
+        const rerenderToggle = root.querySelector(".po-runtime-toggle");
+        rerenderToggle.focus();
+        rerenderToggle.click();
+        await frames();
+        await new Promise((resolve) => setTimeout(resolve, 320));
+        await frames();
+        const expandedAgain = runtimeSnapshot(root);
+        results.push({
+          profile,
+          width,
+          before,
+          collapsed,
+          afterRerenderCollapsed,
+          expandedAgain,
+          sameNodes,
+          seqBefore,
+          seqAfterCollapse,
+          seqAfterExpand: card._runtimeRequestSeq,
+          detailsStateAfterRerender: stateAfterRerender,
+          detailsStateAfterExpand: card._runtimeDetailsExpanded,
+        });
+      }
+    }
+    return results;
+  }
+
   async function run() {
     const options = window.__PO_RUN_OPTIONS__ || {};
     if (options.mode === "targeted") {
@@ -1919,7 +2128,8 @@ METRICS_JS = r"""
         }
       }
       const targetedEditor = await runTargetedChecks();
-      return { records, targetedEditor, reducedMotionRule: readReducedMotionRule(), errors };
+      const runtimeDetails = await runRuntimeDetailChecks();
+      return { records, targetedEditor, runtimeDetails, reducedMotionRule: readReducedMotionRule(), errors };
     }
     const records = [];
     const scenarioNames = Object.keys(scenarios);
@@ -2389,6 +2599,81 @@ def _screenshot_specs_310() -> dict[str, dict]:
             "scenario": "layout_custom",
             "width": 560,
             "viewport": (760, 1100),
+            "full": True,
+        },
+    }
+
+
+def _screenshot_specs_311() -> dict[str, dict]:
+    return {
+        "power-outages-3.1.1-source-outage-tiles.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 640,
+            "isolateSelector": ".po-element--half",
+            "viewport": (780, 270),
+            "full": False,
+        },
+        "power-outages-3.1.1-runtime-expanded.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 560,
+            "isolateSelector": '[data-role="battery-runtime"]',
+            "viewport": (720, 430),
+            "full": False,
+        },
+        "power-outages-3.1.1-runtime-collapsed.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 560,
+            "isolateSelector": '[data-role="battery-runtime"]',
+            "viewport": (720, 300),
+            "full": False,
+            "runtimeCollapsed": True,
+        },
+        "power-outages-3.1.1-availability-panel.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 640,
+            "isolateSelector": ".po-availability-section",
+            "viewport": (780, 270),
+            "full": False,
+        },
+        "power-outages-3.1.1-statistics-panel.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 640,
+            "isolateSelector": ".po-stats-section",
+            "viewport": (780, 270),
+            "full": False,
+        },
+        "power-outages-3.1.1-halcyon-dark.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 560,
+            "viewport": (760, 1250),
+            "full": True,
+        },
+        "power-outages-3.1.1-ha-default-dark.png": {
+            "kind": "card",
+            "profile": "ha-default-dark",
+            "scenario": "runtime_ok",
+            "width": 560,
+            "viewport": (760, 1250),
+            "full": True,
+        },
+        "power-outages-3.1.1-mobile.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 390,
+            "viewport": (430, 1200),
             "full": True,
         },
     }
@@ -3030,7 +3315,7 @@ def test_all_profiles_widths_and_states_render_without_overflow_or_clipping(
             check(
                 layout["totalNumber"] == "7"
                 and layout["totalUnit"] == "awarii"
-                and layout["totalTime"] == "02:41:59",
+                and layout["totalTime"] == "(02:41:59)",
                 f"active total stats {layout['totalNumber']}/{layout['totalUnit']}/{layout['totalTime']}",
             )
             continue
@@ -3092,7 +3377,7 @@ def test_all_profiles_widths_and_states_render_without_overflow_or_clipping(
             check(
                 layout["totalNumber"] == "6"
                 and layout["totalUnit"] == "awarii"
-                and layout["totalTime"] == "01:41:59",
+                and layout["totalTime"] == "(01:41:59)",
                 "total stats changed",
             )
         if scenario == "degraded":
@@ -3887,7 +4172,7 @@ def test_hover_feedback_follows_theme_tokens(browser_metrics: dict) -> None:
 def test_required_documentation_screenshots_exist_and_are_real_png(browser_metrics: dict) -> None:
     images = ROOT / "docs" / "images"
     failures = []
-    for filename in {**_screenshot_specs(), **_screenshot_specs_310()}:
+    for filename in {**_screenshot_specs(), **_screenshot_specs_310(), **_screenshot_specs_311()}:
         path = images / filename
         if not path.exists():
             failures.append(f"missing screenshot {filename}")
@@ -3905,6 +4190,11 @@ def test_required_documentation_screenshots_exist_and_are_real_png(browser_metri
             "power-outages-3.1-availability-panel.png",
             "power-outages-3.1-statistics-panel.png",
             "power-outages-3.1-editor-visibility-order.png",
+            "power-outages-3.1.1-source-outage-tiles.png",
+            "power-outages-3.1.1-runtime-expanded.png",
+            "power-outages-3.1.1-runtime-collapsed.png",
+            "power-outages-3.1.1-availability-panel.png",
+            "power-outages-3.1.1-statistics-panel.png",
         }
         min_width, min_height = (500, 180) if compact_panel else (300, 300)
         if width < min_width or height < min_height:
@@ -3932,9 +4222,9 @@ def targeted_browser_metrics() -> dict:
                 "mode": "targeted",
                 "profiles": list(KEY_PROFILES),
                 "scenarios": ["runtime_ok", "active_outage"],
-                "widths": [390, 1440],
+                "widths": [390, 430, 768, 1024, 1440, 360],
             },
-            screenshot_specs=_screenshot_specs_310(),
+            screenshot_specs=_screenshot_specs_311(),
         )
     finally:
         pytest_socket.disable_socket(allow_unix_socket=True)
@@ -3946,18 +4236,18 @@ def targeted_browser_metrics() -> dict:
     return metrics
 
 
-def test_310_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: dict) -> None:
+def test_311_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: dict) -> None:
     metrics = targeted_browser_metrics
     assert "fatal" not in metrics, metrics.get("fatal")
     assert metrics.get("errors") == [], metrics.get("errors")
     records = metrics["records"]
-    assert len(records) == len(KEY_PROFILES) * 2 * 2
+    assert len(records) == len(KEY_PROFILES) * 2 * 6
     seen = {(item["profile"], item["scenario"], item["width"]) for item in records}
     assert seen == {
         (profile, scenario, width)
         for profile in KEY_PROFILES
         for scenario in ("runtime_ok", "active_outage")
-        for width in (390, 1440)
+        for width in (390, 430, 768, 1024, 1440, 360)
     }
     profiles = json.loads(PROFILES_FILE.read_text(encoding="utf-8"))["profiles"]
     period_labels = _expected_period_labels()
@@ -4070,8 +4360,52 @@ def test_310_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
             source_layout["tile"]["left"] <= well["left"] + 0.5 if well else False,
             "icon well outside tile",
         )
+        for tile_kind, tile_layout in (
+            ("source", source_layout),
+            ("status", layout["statusLayout"]),
+        ):
+            tile_style = tile_layout["tileStyle"]
+            check(
+                tile_style["gap"] == "8px"
+                and tile_style["minHeight"] == "84px"
+                and tile_style["paddingTop"] == "10px"
+                and tile_style["paddingBottom"] == "10px"
+                and tile_style["paddingLeft"] == "12px"
+                and tile_style["paddingRight"] == "12px",
+                f"{tile_kind} tile PowerWalker geometry {tile_style}",
+            )
+            gap = tile_layout["labelToValueGap"]
+            stretched_narrow_status = (
+                rec["width"] == 360 and rec["scenario"] == "active_outage" and tile_kind == "status"
+            )
+            check(
+                gap is not None
+                and (gap >= 7.5 if stretched_narrow_status else abs(gap - 8) <= 0.8),
+                f"{tile_kind} label/value gap {gap} != 8",
+            )
+            check(
+                tile_layout["headRect"] is not None
+                and tile_layout["valueRect"] is not None
+                and tile_layout["valueRect"]["top"] >= tile_layout["headRect"]["bottom"] + 7,
+                f"{tile_kind} reading overlaps label/icon",
+            )
+            status_well = tile_layout.get("iconWell")
+            check(
+                status_well is not None
+                and abs(status_well["width"] - 40) <= 0.6
+                and abs(status_well["height"] - 40) <= 0.6,
+                f"{tile_kind} icon well size {status_well}",
+            )
+        check(
+            source_layout["headGap"] is not None and abs(source_layout["headGap"] - 10) <= 0.6,
+            f"source label/icon head gap {source_layout['headGap']} != 10",
+        )
+        check(
+            layout["statusLayout"]["tileStyle"] == source_layout["tileStyle"],
+            "source/status metric geometry diverged",
+        )
 
-        # Runtime tile: renamed, no estimate tag, clock unchanged, two columns only where width allows.
+        # Runtime tile: PowerWalker clock margins, horizontal separator with center disclosure, two-column parameters.
         check(
             layout["runtimeLabelPresent"] and not layout["estimateTagPresent"],
             "runtime label/tag wrong",
@@ -4092,27 +4426,125 @@ def test_310_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
             runtime["clockFontSize"] is not None and runtime["clockFontSize"] >= 30,
             f"clock font too small {runtime['clockFontSize']}",
         )
-        expected_columns = 2 if rec["width"] == 1440 else 1
         check(
-            runtime["columns"] == expected_columns,
-            f"runtime columns {runtime['columns']} != {expected_columns}",
+            runtime["mainPresent"]
+            and runtime["separatorPresent"]
+            and runtime["separatorVisible"]
+            and runtime["togglePresent"]
+            and runtime["detailsPresent"],
+            "runtime clock/separator/toggle/details structure incomplete",
         )
         check(
-            runtime["dividerVisible"] == (expected_columns == 2),
-            "runtime vertical divider visibility wrong",
+            runtime["columns"] == 2,
+            f"runtime parameters must use two columns at {rec['width']}px, got {runtime['columns']}",
         )
-        if expected_columns == 2:
-            check(
-                runtime["mainRect"]["right"] <= runtime["dividerRect"]["left"] + 1.5
-                and runtime["dividerRect"]["right"] <= runtime["detailsRect"]["left"] + 1.5,
-                "runtime columns overlap divider or each other",
+        check(
+            runtime["detailsVisible"] is True and runtime["detailsHidden"] is False,
+            "runtime parameters should start expanded",
+        )
+        toggle = runtime["toggle"]
+        check(
+            toggle["tagName"] == "button" and toggle["type"] == "button",
+            f"runtime toggle is not a native button: {toggle['tagName']}/{toggle['type']}",
+        )
+        check(
+            toggle["expanded"] == "true"
+            and toggle["controls"] == "po-runtime-details" == runtime["detailsId"]
+            and runtime["detailsId"] == "po-runtime-details",
+            "runtime disclosure ARIA wiring invalid",
+        )
+        check(
+            toggle["label"] == "Ukryj dodatkowe parametry"
+            and toggle["iconName"] == "mdi:chevron-down",
+            f"runtime toggle label/icon {toggle['label']}/{toggle['iconName']}",
+        )
+        toggle_rect = toggle["rect"]
+        disc_rect = toggle["discRect"]
+        icon_rect = toggle["iconRect"]
+        check(
+            toggle_rect is not None
+            and toggle_rect["width"] >= 44 - 0.5
+            and toggle_rect["height"] >= 44 - 0.5,
+            f"runtime toggle target too small {toggle_rect}",
+        )
+        check(
+            disc_rect is not None
+            and abs(disc_rect["width"] - 28) <= 0.6
+            and abs(disc_rect["height"] - 28) <= 0.6
+            and icon_rect is not None
+            and abs(icon_rect["width"] - 18) <= 0.6
+            and abs(icon_rect["height"] - 18) <= 0.6,
+            f"runtime toggle disc/icon geometry {disc_rect}/{icon_rect}",
+        )
+        separator_rect = runtime["separatorRect"]
+        main_rect = runtime["mainRect"]
+        details_rect = runtime["detailsRect"]
+        clock_rect = runtime["clockRect"]
+        check(
+            separator_rect is not None
+            and abs(toggle_rect["centerX"] - separator_rect["centerX"]) <= 1.2,
+            f"runtime toggle not centered on separator: {toggle_rect} / {separator_rect}",
+        )
+        check(
+            toggle_rect["left"] >= separator_rect["left"] - 0.5
+            and toggle_rect["right"] <= separator_rect["right"] + 0.5
+            and toggle_rect["top"] >= separator_rect["top"] - 0.5
+            and toggle_rect["bottom"] <= separator_rect["bottom"] + 0.5,
+            "runtime toggle outside separator",
+        )
+        lines = runtime["separatorLines"]
+        check(
+            len(lines) == 2
+            and all(
+                line["tag"] == "span"
+                and line["rect"]["width"] > 40
+                and line["rect"]["height"] <= 2
+                and abs(line["rect"]["centerY"] - separator_rect["centerY"]) <= 1.2
+                for line in lines
+            ),
+            f"runtime horizontal separator lines invalid {lines}",
+        )
+        line_color = _parse_color(runtime["separatorLineColor"])
+        check(
+            line_color is not None and line_color[3] > 0.02,
+            f"runtime separator line invisible {runtime['separatorLineColor']!r}",
+        )
+        check(
+            main_rect is not None
+            and details_rect is not None
+            and main_rect["height"] >= 95.5
+            and main_rect["bottom"] <= separator_rect["top"] + 1.5
+            and separator_rect["bottom"] <= details_rect["top"] + 1.5,
+            f"runtime vertical flow overlaps: main={main_rect} sep={separator_rect} details={details_rect}",
+        )
+        check(
+            clock_rect is not None
+            and main_rect is not None
+            and clock_rect["top"] - main_rect["top"] > 1
+            and main_rect["bottom"] - clock_rect["bottom"] > 1
+            and abs(
+                (clock_rect["top"] - main_rect["top"])
+                - (main_rect["bottom"] - clock_rect["bottom"])
             )
-        else:
-            check(
-                runtime["mainRect"]["bottom"] <= runtime["detailsRect"]["top"] + 1.5,
-                "stacked runtime columns overlap",
-            )
+            <= 1.5,
+            f"runtime clock auto margins not balanced: clock={clock_rect} main={main_rect}",
+        )
+        check(
+            runtime["tileRect"]["left"] <= main_rect["left"] + 0.5
+            and main_rect["right"] <= runtime["tileRect"]["right"] + 0.5
+            and main_rect["left"] <= separator_rect["left"] + 0.5
+            and separator_rect["right"] <= main_rect["right"] + 0.5
+            and details_rect["left"] >= runtime["tileRect"]["left"] - 0.5
+            and details_rect["right"] <= runtime["tileRect"]["right"] + 0.5
+            and details_rect["bottom"] <= runtime["tileRect"]["bottom"] + 0.5,
+            "runtime blocks overflow tile bounds",
+        )
         check(len(runtime["details"]) == 5, f"runtime details count {len(runtime['details'])}")
+        check(
+            [item["key"] for item in runtime["details"]]
+            == ["capacity", "soc", "load", "available_energy", "range"],
+            f"runtime detail order {[item['key'] for item in runtime['details']]}",
+        )
         expected_details = (
             {
                 "capacity": "16 kWh",
@@ -4134,6 +4566,38 @@ def test_310_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
             {item["key"]: item["value"] for item in runtime["details"]} == expected_details,
             f"runtime details {runtime['details']}",
         )
+        detail_layout = {item["key"]: item for item in runtime["detailsLayout"]}
+        check(
+            set(detail_layout) == {"capacity", "soc", "load", "available_energy", "range"},
+            f"runtime detail layout keys {list(detail_layout)}",
+        )
+        if set(detail_layout) == {"capacity", "soc", "load", "available_energy", "range"}:
+            cap = detail_layout["capacity"]
+            soc_item = detail_layout["soc"]
+            load_item = detail_layout["load"]
+            avail = detail_layout["available_energy"]
+            rng = detail_layout["range"]
+            check(
+                abs(cap["top"] - avail["top"]) <= 1.2
+                and abs(soc_item["top"] - rng["top"]) <= 1.2
+                and soc_item["top"] > cap["top"] + 5
+                and load_item["top"] > soc_item["top"] + 5,
+                f"runtime two-column rows misaligned: {detail_layout}",
+            )
+            check(
+                abs(cap["left"] - soc_item["left"]) <= 1.2
+                and abs(cap["left"] - load_item["left"]) <= 1.2
+                and abs(avail["left"] - rng["left"]) <= 1.2
+                and avail["left"] > cap["right"] + 4,
+                f"runtime two-column placements invalid: {detail_layout}",
+            )
+            for key, item in detail_layout.items():
+                check(
+                    item["left"] >= details_rect["left"] - 1
+                    and item["right"] <= details_rect["right"] + 1
+                    and item["bottom"] <= details_rect["bottom"] + 1,
+                    f"runtime detail {key} escapes grid {item} / {details_rect}",
+                )
 
         # Highlight only during actual outage; standard tiles otherwise.
         if rec["scenario"] == "active_outage":
@@ -4290,6 +4754,124 @@ def test_310_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
             and panel["statUnitFontSize"] < panel["statNumberFontSize"],
             "statistics unit not smaller than number",
         )
+        avail_cells = layout["panelLayout"]["availabilityCells"]
+        stat_cells = layout["panelLayout"]["statsCells"]
+        check(len(avail_cells) == 3 and len(stat_cells) == 3, "panel cells missing")
+        expected_inline = 5 if rec["width"] <= 390 else 12
+        for panel_name, cells in (("availability", avail_cells), ("statistics", stat_cells)):
+            check(
+                all(cell["rect"] is not None for cell in cells), f"{panel_name} cell rects missing"
+            )
+            if any(cell["rect"] is None for cell in cells):
+                continue
+            pads = [
+                (
+                    round(cell["paddingTop"], 2),
+                    round(cell["paddingRight"], 2),
+                    round(cell["paddingBottom"], 2),
+                    round(cell["paddingLeft"], 2),
+                )
+                for cell in cells
+            ]
+            check(len(set(pads)) == 1, f"{panel_name} cell paddings differ {pads}")
+            sample = cells[0]
+            check(
+                abs(sample["paddingTop"] - 10) <= 0.15
+                and abs(sample["paddingBottom"] - 10) <= 0.15
+                and abs(sample["paddingLeft"] - expected_inline) <= 0.15
+                and abs(sample["paddingRight"] - expected_inline) <= 0.15,
+                f"{panel_name} padding {pads[0]} expected 10/{expected_inline}",
+            )
+            check(
+                all(cell["readingRect"] is not None for cell in cells)
+                and all(cell["headRect"] is not None for cell in cells),
+                f"{panel_name} reading/head missing",
+            )
+            if all(cell["readingRect"] is not None for cell in cells):
+                value_ys = [cell["readingRect"]["centerY"] for cell in cells]
+                check(
+                    max(value_ys) - min(value_ys) <= 0.9,
+                    f"{panel_name} values not on one common line {value_ys}",
+                )
+                head_tops = [cell["headRect"]["top"] for cell in cells]
+                check(
+                    max(head_tops) - min(head_tops) <= 0.9,
+                    f"{panel_name} labels not aligned {head_tops}",
+                )
+                for cell in cells:
+                    reading = cell["readingRect"]
+                    caption = cell["captionRect"]
+                    cell_rect = cell["rect"]
+                    check(
+                        cell["headRect"]["bottom"] <= reading["top"] + 1.0,
+                        f"{panel_name} label overlaps value",
+                    )
+                    if caption is not None:
+                        check(
+                            reading["bottom"] <= caption["top"] + 1.0,
+                            f"{panel_name} value overlaps caption",
+                        )
+                        check(
+                            caption["bottom"] <= cell_rect["bottom"] - cell["paddingBottom"] + 1.2
+                            and caption["left"] >= cell_rect["left"] + cell["paddingLeft"] - 0.8
+                            and caption["right"] <= cell_rect["right"] - cell["paddingRight"] + 0.8,
+                            f"{panel_name} caption escapes cell padding {caption} / {cell_rect}",
+                        )
+            captioned = [
+                cell for cell in cells if cell["captionRect"] is not None and cell["captionText"]
+            ]
+            if len(captioned) >= 2:
+                cap_tops = [cell["captionRect"]["top"] for cell in captioned]
+                check(
+                    max(cap_tops) - min(cap_tops) <= 1.2,
+                    f"{panel_name} captions not aligned {cap_tops}",
+                )
+        caption_sizes = [
+            cell["captionStyle"]["fontSize"]
+            for cell in (*avail_cells, *stat_cells)
+            if cell["captionStyle"] is not None
+        ]
+        check(
+            caption_sizes
+            and max(caption_sizes) - min(caption_sizes) <= 0.1
+            and all(
+                cell["captionStyle"]["whiteSpace"] != "nowrap"
+                for cell in (*avail_cells, *stat_cells)
+                if cell["captionStyle"] is not None
+            ),
+            f"shared caption typography mismatch {caption_sizes}",
+        )
+        check(
+            all(
+                abs(avail_cells[idx]["paddingTop"] - stat_cells[idx]["paddingTop"]) <= 0.1
+                and abs(avail_cells[idx]["paddingLeft"] - stat_cells[idx]["paddingLeft"]) <= 0.1
+                for idx in range(min(len(avail_cells), len(stat_cells)))
+            ),
+            "availability and statistics paddings differ",
+        )
+        expected_summaries = (
+            ["1 awaria (01:00:00)", "2 awarie (00:07:00)", "6 awarii (01:41:59)"]
+            if rec["scenario"] == "active_outage"
+            else ["0 awarii", "2 awarie (00:07:00)", "6 awarii (01:41:59)"]
+        )
+        check(
+            layout["periodSummaries"] == expected_summaries,
+            f"availability captions {layout['periodSummaries']} != {expected_summaries}",
+        )
+        if rec["scenario"] == "runtime_ok":
+            check(
+                layout["periodSummaries"][0] == "0 awarii"
+                and "(" not in layout["periodSummaries"][0]
+                and "00:00:00" not in " ".join(layout["periodSummaries"]),
+                f"zero outages rendered a duration: {layout['periodSummaries']}",
+            )
+        expected_last_sub = (
+            "1 awaria (01:00:00)" if rec["scenario"] == "active_outage" else "1 awaria (00:03:30)"
+        )
+        check(
+            layout["lastSub"] == expected_last_sub and layout["averageSub"] == "",
+            f"statistics captions last={layout['lastSub']!r} avg={layout['averageSub']!r}",
+        )
         expected_last = (
             ("31.12.2026", "09:42:00")
             if rec["scenario"] == "active_outage"
@@ -4301,7 +4883,7 @@ def test_310_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
         )
         check(layout["averageClock"] == "00:17:00", f"average clock {layout['averageClock']}")
         expected_total = (
-            ("7", "02:41:59") if rec["scenario"] == "active_outage" else ("6", "01:41:59")
+            ("7", "(02:41:59)") if rec["scenario"] == "active_outage" else ("6", "(01:41:59)")
         )
         check(
             layout["totalNumber"] == expected_total[0]
@@ -4332,9 +4914,109 @@ def test_310_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
         )
         check(not rec["contrast"]["low"], f"contrast failures {rec['contrast']['low'][:2]}")
 
-    # Same state keeps the same clock typography on both widths.
+    runtime_details = metrics.get("runtimeDetails") or []
+    assert len(runtime_details) == len(KEY_PROFILES) * 2
+    for item in runtime_details:
+        toggle_label = f"runtime disclosure {item.get('profile')} {item.get('width')}px"
+        assert "error" not in item, f"{toggle_label}: {item.get('error')}"
+        before = item["before"]
+        collapsed = item["collapsed"]
+        rerendered = item["afterRerenderCollapsed"]
+        expanded = item["expandedAgain"]
+        assert item["sameNodes"] is True, f"{toggle_label}: toggle rebuilt DOM"
+        assert item["seqBefore"] == item["seqAfterCollapse"] == item["seqAfterExpand"], (
+            f"{toggle_label}: disclosure triggered runtime fetch"
+        )
+        assert before["toggle"]["expanded"] == "true", f"{toggle_label}: not expanded initially"
+        assert before["toggle"]["focused"] is True, f"{toggle_label}: toggle cannot take focus"
+        assert before["toggle"]["focusVisible"] is True, f"{toggle_label}: no visible focus"
+        assert before["toggle"]["outlineStyle"] != "none", f"{toggle_label}: focus outline missing"
+        assert before["toggle"]["outlineWidth"] not in ("", "0px"), (
+            f"{toggle_label}: focus outline width {before['toggle']['outlineWidth']}"
+        )
+        assert before["toggle"]["outlineColor"] not in ("", "transparent", "rgba(0, 0, 0, 0)"), (
+            f"{toggle_label}: focus outline color {before['toggle']['outlineColor']}"
+        )
+        assert before["toggle"]["outlineOffset"] not in ("", "0px"), (
+            f"{toggle_label}: focus outline offset"
+        )
+        assert before["toggle"]["label"] == "Ukryj dodatkowe parametry"
+        assert abs(_transform_rotation_degrees(before["toggle"]["iconTransform"])) <= 1.0, (
+            f"{toggle_label}: initial icon rotation {before['toggle']['iconTransform']}"
+        )
+        assert "transform" in before["toggle"]["iconTransitionProperty"], (
+            f"{toggle_label}: arrow not animated {before['toggle']['iconTransitionProperty']}"
+        )
+        duration_text = before["toggle"]["iconTransitionDuration"].split(",")[0].strip()
+        if duration_text.endswith("ms"):
+            duration = float(duration_text[:-2]) / 1000.0
+        elif duration_text.endswith("s"):
+            duration = float(duration_text[:-1])
+        else:
+            duration = 0.0
+        assert 0.08 <= duration <= 0.4, f"{toggle_label}: motion duration {duration_text!r}"
+        assert before["separatorButtonCount"] == 1, (
+            f"{toggle_label}: only toggle should be clickable"
+        )
+        assert all(
+            line["tag"] == "span" and line["ariaHidden"] == "true"
+            for line in before["separatorLines"]
+        ), f"{toggle_label}: separator lines must be decorative spans"
+        assert collapsed["toggle"]["expanded"] == "false", f"{toggle_label}: click did not collapse"
+        assert collapsed["toggle"]["label"] == "Pokaż dodatkowe parametry", (
+            f"{toggle_label}: collapse label {collapsed['toggle']['label']!r}"
+        )
+        assert collapsed["detailsHidden"] is True and collapsed["detailsDisplay"] == "none", (
+            f"{toggle_label}: details still displayed when collapsed"
+        )
+        assert collapsed["detailsVisible"] is False and collapsed["columns"] == 0, (
+            f"{toggle_label}: collapsed details still occupy grid"
+        )
+        collapsed_raw = collapsed["detailsRectRaw"]
+        assert collapsed_raw is None or (
+            collapsed_raw["width"] == 0 and collapsed_raw["height"] == 0
+        ), f"{toggle_label}: hidden details still have box {collapsed_raw}"
+        assert collapsed["separatorVisible"] is True and collapsed["togglePresent"] is True, (
+            f"{toggle_label}: disclosure control disappeared after collapse"
+        )
+        assert collapsed["tileRect"]["height"] < before["tileRect"]["height"] - 30, (
+            f"{toggle_label}: collapsed tile not compact "
+            f"{collapsed['tileRect']['height']} vs {before['tileRect']['height']}"
+        )
+        assert collapsed["mainRect"]["height"] >= 95.5, f"{toggle_label}: clock area collapsed"
+        assert collapsed["clock"] == before["clock"], f"{toggle_label}: clock changed on collapse"
+        rotation = _transform_rotation_degrees(collapsed["toggle"]["iconTransform"])
+        assert abs(abs(rotation) - 180.0) <= 1.0, (
+            f"{toggle_label}: collapsed arrow rotation {rotation} from {collapsed['toggle']['iconTransform']}"
+        )
+        assert rerendered["toggle"]["expanded"] == "false", (
+            f"{toggle_label}: collapse state lost on HA re-render"
+        )
+        assert rerendered["detailsHidden"] is True and rerendered["columns"] == 0, (
+            f"{toggle_label}: re-render reopened details"
+        )
+        assert item["detailsStateAfterRerender"] is False, (
+            f"{toggle_label}: disclosure state not local to card instance"
+        )
+        assert expanded["toggle"]["expanded"] == "true", (
+            f"{toggle_label}: second click did not expand"
+        )
+        assert expanded["toggle"]["label"] == "Ukryj dodatkowe parametry"
+        assert expanded["detailsVisible"] is True and expanded["columns"] == 2, (
+            f"{toggle_label}: details did not return in two columns"
+        )
+        assert expanded["clock"] == before["clock"], f"{toggle_label}: clock changed on expand"
+        assert {d["key"]: d["value"] for d in expanded["details"]} == {
+            d["key"]: d["value"] for d in before["details"]
+        }, f"{toggle_label}: parameter values changed after collapse/expand"
+        assert item["detailsStateAfterExpand"] is True, f"{toggle_label}: state not restored"
+        assert abs(_transform_rotation_degrees(expanded["toggle"]["iconTransform"])) <= 1.0, (
+            f"{toggle_label}: arrow did not rotate back"
+        )
+
+    # Same state keeps the same clock typography on all checked widths.
     for profile in KEY_PROFILES:
-        for width in (390, 1440):
+        for width in (390, 430, 768, 1024, 1440):
             normal = next(
                 r
                 for r in records
@@ -4423,10 +5105,12 @@ def test_310_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
     assert reduced.get("matches") is False
     assert reduced.get("hasReduceRule") is True
     assert reduced.get("hasEditorReduceRule") is True
+    assert reduced.get("hasRuntimeReduceRule") is True
+    assert reduced.get("hasRuntimeMotionRule") is True
 
     screenshots = metrics.get("screenshots") or {}
     if screenshots:
-        assert set(screenshots) == set(_screenshot_specs_310())
+        assert set(screenshots) == set(_screenshot_specs_311())
         for filename, meta in screenshots.items():
             assert meta["bytes"] > 5000, f"screenshot too small {filename}"
     assert not failures, "\n".join(failures[:60])
