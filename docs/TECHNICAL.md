@@ -289,7 +289,7 @@ image scaling or editing). Version 3.1.0 adds twelve captures: `power-outages-3.
 
 Test tiers:
 
-- **Quick local:** `npm run check` (build, syntax, card validator, functional Node tests with 731 assertions, runtime Node tests with 302 assertions), targeted Firefox 3.1 visual test (four key
+- **Quick local:** `npm run check` (build, syntax, card validator, functional Node tests with 733 assertions, runtime Node tests with 302 assertions), targeted Firefox 3.1 visual test (four key
   themes × 390/1440 widths × normal/outage states = 16 card renders, plus desktop 760 px/mobile
   390 px editor visibility/order checks and disclosure/reduced-motion checks), and
   `python3 scripts/validate_distribution.py`; Python backend tests are required only when backend

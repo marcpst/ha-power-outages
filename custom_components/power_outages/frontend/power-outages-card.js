@@ -1012,6 +1012,17 @@ ha-card.po-card {
 }
 
 /* Local responsive layout driven only by the card's own width. */
+@container po-card (max-width: 390px) {
+  .po-period,
+  .po-stat {
+    padding-left: calc(5px * var(--halcyon-pad, 1));
+    padding-right: calc(5px * var(--halcyon-pad, 1));
+  }
+  .po-stat-clock {
+    --po-clock-size: clamp(calc(var(--po-fs-xl) * 0.9), 11.5cqw, calc(var(--po-fs-xl) * 1.5));
+    column-gap: 1px;
+  }
+}
 @container po-card (max-width: 430px) {
   .po-event { grid-template-columns: minmax(0, 1fr); row-gap: calc(8px * var(--halcyon-gap, 1)); }
   .po-event-side {

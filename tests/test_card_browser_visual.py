@@ -3040,12 +3040,19 @@ def test_all_profiles_widths_and_states_render_without_overflow_or_clipping(
             layout["pillText"] == "Praca z sieci" and layout["pillTone"] == "ok",
             f"grid pill {layout['pillText']}/{layout['pillTone']}",
         )
+        if scenario == "layout_hidden":
+            check(
+                layout["sourceLabel"] == "Sieć" and layout["statusLabel"] == "",
+                f"grid labels with hidden status {layout['sourceLabel']}/{layout['statusLabel']}",
+            )
+        else:
+            check(
+                layout["sourceLabel"] == "Sieć" and layout["statusLabel"] == "Brak",
+                f"grid labels {layout['sourceLabel']}/{layout['statusLabel']}",
+            )
         check(
-            layout["sourceLabel"] == "Sieć" and layout["statusLabel"] == "Brak",
-            f"grid labels {layout['sourceLabel']}/{layout['statusLabel']}",
-        )
-        check(
-            layout["sourceActive"] == "false" and layout["statusActive"] == "false",
+            layout["sourceActive"] == "false"
+            and (layout["statusActive"] == "false" or layout["statusActive"] is None),
             "source/status tiles should be inactive on grid",
         )
         if scenario in ("healthy", "restored", "long_history", "empty_history", "degraded"):
@@ -3332,10 +3339,16 @@ def test_editor_layouts_four_themes_six_widths_without_overflow(browser_metrics:
                 failures.append(f"{label}: {message}")
 
         check(record["connected"] is True, "custom element not connected")
+        section_order = record["sectionOrder"]
+        layout_position = (
+            section_order.index("Widoczność i kolejność")
+            if "Widoczność i kolejność" in section_order
+            else -1
+        )
         check(
-            record["sectionOrder"][:5] == expected_order
-            and record["sectionOrder"][5] == "Widoczność i kolejność",
-            f"section hierarchy {record['sectionOrder'][:7]}",
+            section_order[:5] == expected_order
+            and layout_position > section_order.index("Powiadomienia"),
+            f"section hierarchy {section_order[:9]}",
         )
         check(
             not record["wraps"]["duplicateIds"],

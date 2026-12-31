@@ -320,7 +320,7 @@ Home Assistant Companion `mobile_app_*` services; all other messages remain non-
   {order: [...], hidden: [...]}` per card with backward-compatible defaults and legacy
   `show_history: false` mapping. Hidden elements remember their position; reordering is
   deterministic without duplicates. No drag-and-drop or global settings are introduced.
-- **Tests and screenshots.** Node tests expanded (731 functional + 302 runtime assertions) plus a
+- **Tests and screenshots.** Node tests expanded (733 functional + 302 runtime assertions) plus a
   targeted Firefox 3.1 matrix (4 themes × 2 widths × 2 states, desktop/mobile layout editor,
   disclosure/reduced motion) and twelve new synthetic screenshots; the full 23-profile extended
   browser suite remains available for periodic verification.

@@ -380,7 +380,7 @@ def validate_brand_assets() -> None:
 def validate_readmes(version: str) -> None:
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     readme_pl = (ROOT / "README.pl.md").read_text(encoding="utf-8")
-    markdown_headings = lambda text: [  # noqa: E731
+    markdown_headings = lambda text: [  # noqa: E733
         f"{'#' * level} {name}" for level, name in headings(text)
     ]
     assert markdown_headings(readme) == list(README_EN_SECTIONS), (
@@ -477,7 +477,7 @@ def validate_docs(version: str) -> None:
         "1,740 card renders",
         "24 editor layouts",
         "16 card renders",
-        "731 assertions",
+        "733 assertions",
         "302 assertions",
         "Visibility and order configuration",
         "layout: {order: [...], hidden: [...]}",
@@ -554,7 +554,7 @@ def validate_docs(version: str) -> None:
             "layout:",
             "power_outages/runtime_calculate",
             "SOC",
-            "731",
+            "733",
             "302",
             "16",
             "12",

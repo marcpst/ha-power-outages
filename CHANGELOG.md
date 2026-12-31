@@ -51,7 +51,7 @@ production configuration changed.
 
 ### Tests
 
-- Node: 731 functional assertions + 302 runtime/editor assertions; build, syntax and
+- Node: 733 functional assertions + 302 runtime/editor assertions; build, syntax and
   `validate-card.cjs` passed.
 - Targeted real Firefox 3.1 visual verification: 4 environments (Halcyon dark/light, HA default
   dark/light) × normal/outage × 390 px/1440 px (16 card renders), desktop/mobile visibility-order
