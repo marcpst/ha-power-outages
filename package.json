@@ -1,8 +1,8 @@
 {
   "name": "ha-power-outages-card",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "private": true,
-  "description": "Power Outages Lovelace card for Home Assistant with per-card runtime configuration, backend calculation and native Halcyon theming",
+  "description": "Power Outages Lovelace card for Home Assistant with per-card battery source configuration, Deye storage profiles, backend calculation and native Halcyon theming",
   "license": "MIT",
   "engines": {
     "node": ">=22"

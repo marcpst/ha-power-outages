@@ -4,6 +4,87 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## 2.2.0 — 2026-12-31
+
+Smart energy-storage recognition and source-driven battery backup-time configuration. The
+runtime tile can now derive capacity from a built-in Deye storage profile, a capacity entity,
+BMS-style calculation or manual fallback while keeping every parameter source explicit.
+
+### Added
+
+- Battery profile database (`battery_profiles.py`) with the first native profile **Deye
+  SE-F16-C LV**: LiFePO4, 51.2 V, 314 Ah, nominal energy 16.0768 kWh (≈16.08 kWh), catalog
+  capacity 16 kWh, manufacturer usable energy 14.4 kWh at 90 % DoD. The calculation uses 16 kWh
+  nominal with the default 10 % minimum SOC and never applies the 90 % DoD twice.
+- Conservative storage recognition from Home Assistant Device Registry, Entity Registry and BMS
+  attributes/entities. Inverter models never imply a battery model; conflicting models are
+  reported as ambiguous; BMS/pack module counts are detected without double counting; real
+  audited Deye data (inverter `SG0*LP3`, battery device without model) correctly requires a
+  profile selection or fallback.
+- Source-based per-card runtime configuration (`runtime_sources.py`): `soc_source`
+  (`entity`/`manual` with static warning), `capacity_source` (`auto` profile, `entity`,
+  `calculated` with `voltage_ah` or `modules_x_energy`, or `manual`), optional `modules`,
+  `min_soc_source` (`default` 10 %/`manual`/`entity`) and `efficiency_source` (`default`
+  95 %/`manual`/`entity`). Defaults are labelled as assumptions, not measurements.
+- Capacity calculations validate units and semantics: direct kWh/Wh capacity entity, bank vs
+  per-module Ah scope with series/parallel topology, per-module energy × module count, nominal
+  voltage × Ah (instantaneous BMS voltage rejected), conflict detection and module count 1–64.
+- WebSocket response transparency: `schema_version`, `capacity_source`, `capacity_details`
+  (nominal/catalog/usable/calculation capacity, modules, topology, basis), `profile`,
+  `recognition`, `available_profiles`, `sources` for all five parameters and `soc_manual`.
+  New statuses: `stale_data`, `unknown_device`, `unknown_battery_model`, `missing_capacity`,
+  `invalid_modules`, `invalid_topology`; raw exceptions are never returned.
+- Editor preview calls the integration in calculated mode to display the recognised profile
+  (manufacturer, model, nominal/catalog/usable/calculation capacity, modules, source) and a
+  parameter-sources list; backend-unavailable messages are generic.
+- New card non-visual `data-*` attributes and accessible tooltip with resolved profile/sources;
+  no visual regression to existing tiles, header, history disclosure or outage detection.
+- 2.2 visual editor layout: **Czas zasilania z magazynu / Battery backup time** with separate
+  **Dane pomiarowe / Measurements**, **Magazyn energii / Energy storage** and collapsed
+  **Parametry zaawansowane / Advanced parameters** sections, per-parameter sources, profile
+  preview/selection, modules field, manual SOC warning and per-field explanations in Polish and
+  English.
+- Synthetic editor screenshots in Halcyon, Home Assistant default light and dark themes and
+  real-browser responsive checks for 1280/820/520/380 px.
+
+### Changed
+
+- Runtime editor wording no longer says "dla tej karty" / "Backup runtime" for the configuration
+  section; it describes how to estimate how long the house runs from storage during a grid
+  outage. The existing runtime tile label remains **Czas podtrzymania / Backup runtime**.
+- Card version and integration metadata updated to **2.2.0**. `package.json`, `manifest.json`,
+  `const.py`, card source/bundle, README/PL, technical reference, migration guide and release
+  notes are synchronized.
+- New automatic-calculation editor defaults are minimum SOC 10 % and efficiency 95 %. Legacy
+  2.1 payloads still use their original defaults when fields are omitted; no existing card YAML
+  or dashboard is rewritten automatically.
+- Documentation explains the real Deye audit results and limitations: inverter device
+  `Deye / SG0*LP3`, battery/BMS device `Deye` with no model, no module count or reliable system
+  efficiency entity, usable load/SOC entities and why grid/import/energy counters are rejected.
+
+### Compatibility
+
+- Config entry version/minor version unchanged (`1`/`4`); legacy runtime sensor
+  `sensor.power_outages_battery_runtime`, entity IDs, unique IDs, services, notifications,
+  outage detection and archive are preserved.
+- 2.1.0 per-card YAML/cards remain supported; old manual settings map to explicit manual sources
+  when edited in 2.2. Options Flow still contains only grid, backup and notification fields.
+- Backend entity read permissions apply to both calculation and recognition candidates;
+  denied entities behave like missing ones.
+
+### Validation
+
+- Backend: existing 2.1 matrix plus comprehensive 2.2 profile/recognition/capacity/SOC/
+  efficiency/load/permission tests.
+- Frontend: rebuilt bundle, card functional assertions, async runtime/editor assertions with
+  source switching, persistence, YAML round-trip, permissions, preview races and cleanup.
+- Headless Firefox: 23 token profiles × 15 synthetic states × 4 widths = **1,380** rendered
+  combinations plus 3 themes × 4 widths real editor rendering, disclosure and multi-card tests.
+- `ruff check`, `ruff format --check`, distribution validator, `npm run check`, security review
+  and GitHub Actions CI must pass before release.
+
+[2.2.0]: https://github.com/marcpst/ha-power-outages/releases/tag/v2.2.0
+
 ## 2.1.0 — 2026-12-31
 
 Battery runtime configuration moves from the integration Options Flow to each Lovelace card,

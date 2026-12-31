@@ -73,6 +73,9 @@ REQUIRED_SCENARIOS = {
     "runtime_not_configured",
     "runtime_communication_error",
     "runtime_sensor_mode",
+    "runtime_profile_manual_soc",
+    "runtime_unknown_battery_model",
+    "runtime_missing_capacity",
 }
 
 
@@ -521,6 +524,187 @@ def _runtime_sensor_mode_scenario() -> dict:
     }
 
 
+def _runtime_profile_result() -> dict:
+    return {
+        "mode": "calculated",
+        "enabled": True,
+        "status": "ok",
+        "value": 19152,
+        "source": "estimate",
+        "estimate": True,
+        "schema_version": 2,
+        "valid_until": None,
+        "capacity_source": "profile",
+        "capacity_details": {
+            "source": "profile",
+            "label_key": "device_profile",
+            "profile_id": "deye_se_f16_c_lv",
+            "manufacturer": "Deye",
+            "model": "SE-F16-C LV",
+            "chemistry": "LiFePO4",
+            "nominal_voltage_v": 51.2,
+            "nominal_capacity_ah": 314,
+            "nominal_energy_kwh": 16.0768,
+            "catalog_capacity_kwh": 16,
+            "usable_energy_kwh": 14.4,
+            "calculation_capacity_kwh": 16,
+            "capacity_kwh": 16,
+            "modules": 1,
+            "modules_source": "profile",
+            "topology": "parallel",
+            "capacity_basis": "Deye manual: nominal energy 16 kWh, recommended DoD 90 %; reserve subtracted once.",
+            "selected_by_user": False,
+        },
+        "profile": {
+            "id": "deye_se_f16_c_lv",
+            "manufacturer": "Deye",
+            "model": "SE-F16-C LV",
+            "default_modules": 1,
+        },
+        "recognition": {
+            "recognized": True,
+            "status": "recognized",
+            "profile_id": "deye_se_f16_c_lv",
+            "source": "device_registry_model",
+            "inverter": {"manufacturer": "Deye", "model": "SG0*LP3"},
+        },
+        "sources": {
+            "load": {
+                "source": "entity",
+                "label_key": "entity",
+                "entity_id": "sensor.synthetic_house_load",
+                "value_w": 2000,
+            },
+            "soc": {
+                "source": "manual",
+                "label_key": "manual",
+                "value": 80,
+                "manual": True,
+                "static_warning": True,
+            },
+            "capacity": {
+                "source": "profile",
+                "label_key": "device_profile",
+                "capacity_kwh": 16,
+                "modules": 1,
+            },
+            "min_soc": {"source": "default", "label_key": "default", "value": 10},
+            "efficiency": {
+                "source": "default",
+                "label_key": "default",
+                "value": 95,
+                "manufacturer_measurement": False,
+            },
+        },
+        "soc_manual": True,
+        "load_power_w": 2000,
+        "soc_percent": 80,
+        "available_energy_wh": 10640,
+        "capacity_kwh": 16,
+        "min_soc_percent": 10,
+        "efficiency_percent": 95,
+    }
+
+
+def _runtime_profile_manual_soc_scenario() -> dict:
+    return {
+        "states": _runtime_input_states(),
+        "config": {
+            "runtime": {
+                "mode": "calculated",
+                "load_entity": "sensor.synthetic_house_load",
+                "soc_source": "manual",
+                "soc_value": 80,
+                "capacity_source": "auto",
+                "min_soc_source": "default",
+                "efficiency_source": "default",
+            }
+        },
+        "runtime": {"result": _runtime_profile_result()},
+    }
+
+
+def _runtime_unknown_battery_model_scenario() -> dict:
+    return {
+        "states": _runtime_input_states(),
+        "config": {
+            "runtime": {
+                "mode": "calculated",
+                "load_entity": "sensor.synthetic_house_load",
+                "soc_source": "entity",
+                "soc_entity": "sensor.synthetic_battery_soc",
+                "capacity_source": "auto",
+                "min_soc_source": "default",
+                "efficiency_source": "default",
+            }
+        },
+        "runtime": {
+            "result": {
+                "mode": "calculated",
+                "enabled": True,
+                "status": "unknown_battery_model",
+                "value": None,
+                "source": "estimate",
+                "estimate": True,
+                "error_field": "profile",
+                "schema_version": 2,
+                "valid_until": None,
+                "recognition": {
+                    "recognized": False,
+                    "status": "unknown_battery_model",
+                    "profile_id": None,
+                    "inverter": {"manufacturer": "Deye", "model": "SG0*LP3"},
+                },
+                "sources": {
+                    "capacity": {
+                        "source": "auto",
+                        "label_key": "auto",
+                        "status": "unknown_battery_model",
+                    }
+                },
+            }
+        },
+    }
+
+
+def _runtime_missing_capacity_scenario() -> dict:
+    return {
+        "states": _runtime_input_states(),
+        "config": {
+            "runtime": {
+                "mode": "calculated",
+                "load_entity": "sensor.synthetic_house_load",
+                "soc_source": "entity",
+                "soc_entity": "sensor.synthetic_battery_soc",
+                "capacity_source": "manual",
+                "min_soc_source": "default",
+                "efficiency_source": "default",
+            }
+        },
+        "runtime": {
+            "result": {
+                "mode": "calculated",
+                "enabled": True,
+                "status": "missing_capacity",
+                "value": None,
+                "source": "estimate",
+                "estimate": True,
+                "error_field": "capacity_kwh",
+                "schema_version": 2,
+                "valid_until": None,
+                "capacity_source": "manual",
+                "sources": {
+                    "capacity": {
+                        "source": "manual",
+                        "label_key": "manual",
+                        "status": "missing_capacity",
+                    }
+                },
+            }
+        },
+    }
+
+
 def _degraded_scenario() -> dict:
     states = _base_states()
     states["sensor.power_outages_uptime_today"] = _state(
@@ -549,6 +733,9 @@ def _scenarios() -> dict:
         "runtime_not_configured": _runtime_not_configured_scenario(),
         "runtime_communication_error": _runtime_communication_error_scenario(),
         "runtime_sensor_mode": _runtime_sensor_mode_scenario(),
+        "runtime_profile_manual_soc": _runtime_profile_manual_soc_scenario(),
+        "runtime_unknown_battery_model": _runtime_unknown_battery_model_scenario(),
+        "runtime_missing_capacity": _runtime_missing_capacity_scenario(),
     }
 
 
@@ -613,7 +800,7 @@ METRICS_JS = r"""
         if (!this.shadowRoot) return;
         const states = (this._hass && this._hass.states) || {};
         const ids = Object.keys(states)
-          .filter((id) => id.startsWith("sensor.") && (!this._domains.length || this._domains.includes(id.split(".")[0])))
+          .filter((id) => !this._domains.length || this._domains.includes(id.split(".")[0]))
           .sort();
         if (!this.shadowRoot.querySelector("input")) {
           this.shadowRoot.innerHTML = '<label style="display:flex;flex-direction:column;gap:4px"><span class="mock-picker-label"></span><input type="search" list="mock-picker-list" autocomplete="off" style="width:100%;box-sizing:border-box"><datalist id="mock-picker-list"></datalist></label>';
@@ -980,6 +1167,11 @@ METRICS_JS = r"""
       runtimeSource: root.querySelector('[data-role="battery-runtime"]')?.getAttribute("data-source") || "",
       runtimeMode: root.querySelector('[data-role="battery-runtime"]')?.getAttribute("data-mode") || "",
       runtimeEstimate: root.querySelector('[data-role="battery-runtime"]')?.getAttribute("data-estimate") || "",
+      runtimeCapacitySource: root.querySelector('[data-role="battery-runtime"]')?.getAttribute("data-capacity-source") || "",
+      runtimeSocSource: root.querySelector('[data-role="battery-runtime"]')?.getAttribute("data-soc-source") || "",
+      runtimeSocManual: root.querySelector('[data-role="battery-runtime"]')?.getAttribute("data-soc-manual") || "",
+      runtimeProfileId: root.querySelector('[data-role="battery-runtime"]')?.getAttribute("data-profile-id") || "",
+      runtimeTitle: root.querySelector('[data-role="battery-runtime"]')?.getAttribute("title") || "",
       runtimeText: textOf(root.querySelector('[data-role="battery-runtime"]')),
       runtimeClock: root.querySelector(".po-runtime-clock")?.getAttribute("aria-label") || "",
       runtimeClockMetrics: clockMetrics(root.querySelector(".po-runtime-clock")),
@@ -1158,19 +1350,31 @@ METRICS_JS = r"""
       step: input.getAttribute("step"),
       placeholder: input.getAttribute("placeholder"),
     }));
+    const selects = [...root.querySelectorAll("select[data-runtime-kind='select']")].map((select) => ({
+      field: select.dataset.runtimeField,
+      value: select.value,
+      options: [...select.options].map((option) => option.value),
+      labels: [...select.options].map((option) => textOf(option)),
+    }));
     const fields = [...root.querySelectorAll("[data-runtime-field]")].map((el) => el.dataset.runtimeField);
     const section = q(".po-runtime-section");
     const editorRoot = q(".po-editor");
     return {
       hasSection: Boolean(section),
       heading: textOf(q(".po-editor-section-title")),
+      description: textOf(q(".po-runtime-section-description")),
       modeValue: q("#po-runtime-mode") ? q("#po-runtime-mode").value : "",
       modeOptions: q("#po-runtime-mode") ? [...q("#po-runtime-mode").options].map((o) => o.value) : [],
       modeOptionLabels: q("#po-runtime-mode") ? [...q("#po-runtime-mode").options].map((o) => textOf(o)) : [],
       pickers,
       numbers,
+      selects,
       fields,
       fieldCount: fields.length,
+      groups: [...root.querySelectorAll("[data-runtime-group]")].map((group) => group.dataset.runtimeGroup),
+      advancedOpen: Boolean(q("[data-runtime-advanced]") && q("[data-runtime-advanced]").open),
+      profileText: textOf(q("[data-runtime-profile-slot]")),
+      sourcesText: textOf(q("[data-runtime-sources-slot]")),
       sectionText: textOf(section),
       hasSubmitOrNext: Boolean(q("button[type='submit'], .po-runtime-next, [data-action='next']")),
       config: JSON.parse(JSON.stringify(editor.getConfig())),
@@ -1186,9 +1390,73 @@ METRICS_JS = r"""
     const events = [];
     editor.addEventListener("config-changed", (event) => events.push(JSON.parse(JSON.stringify(event.detail.config))));
     const states = JSON.parse(JSON.stringify(scenarios.runtime_calculated.states));
-    states["sensor.deye_falownik_load_power"] = { state: "1504", attributes: { friendly_name: "Deye Load Power", unit_of_measurement: "W", device_class: "power", state_class: "measurement" }, last_changed: "2026-12-31T10:00:00.000Z", last_updated: "2026-12-31T10:00:00.000Z", last_reported: "2026-12-31T10:00:00.000Z" };
-    states["sensor.deye_falownik_battery"] = { state: "80", attributes: { friendly_name: "Deye Battery", unit_of_measurement: "%", device_class: "battery", state_class: "measurement" }, last_changed: "2026-12-31T10:00:00.000Z", last_updated: "2026-12-31T10:00:00.000Z", last_reported: "2026-12-31T10:00:00.000Z" };
-    const hass = { states, language: "pl", locale: { language: "pl" }, config: { time_zone: "Europe/Warsaw" } };
+    const stamp = "2026-12-31T10:00:00.000Z";
+    const addState = (id, value, attrs) => {
+      states[id] = { state: value, attributes: attrs, last_changed: stamp, last_updated: stamp, last_reported: stamp };
+    };
+    addState("sensor.deye_falownik_load_power", "1504", { friendly_name: "Deye Load Power", unit_of_measurement: "W", device_class: "power", state_class: "measurement" });
+    addState("sensor.deye_falownik_battery", "80", { friendly_name: "Deye Battery", unit_of_measurement: "%", device_class: "battery", state_class: "measurement" });
+    addState("sensor.custom_house_load", "1800", { friendly_name: "Custom House Load", unit_of_measurement: "W", device_class: "power", state_class: "measurement" });
+    addState("sensor.custom_battery_soc", "72", { friendly_name: "Custom Battery SOC", unit_of_measurement: "%", device_class: "battery", state_class: "measurement" });
+    addState("sensor.battery_bank_capacity", "20", { friendly_name: "Battery Bank Capacity", unit_of_measurement: "kWh", device_class: "energy_storage", state_class: "measurement" });
+    addState("sensor.battery_nominal_voltage", "51.2", { friendly_name: "Battery nominal voltage", unit_of_measurement: "V", device_class: "voltage", state_class: "measurement" });
+    addState("sensor.battery_pack_capacity_ah", "314", { friendly_name: "Battery Pack Capacity", unit_of_measurement: "Ah", state_class: "measurement" });
+    addState("sensor.battery_module_energy", "16", { friendly_name: "Battery Module Energy", unit_of_measurement: "kWh", device_class: "energy_storage", state_class: "measurement" });
+    addState("number.deye_falownik_battery_shutdown_soc", "10", { friendly_name: "Battery Shutdown SOC", unit_of_measurement: "%" });
+    addState("sensor.reliable_efficiency", "92", { friendly_name: "Reliable Efficiency", unit_of_measurement: "%", state_class: "measurement" });
+    const previewCalls = [];
+    const previewFor = (payload) => {
+      const profileDetails = {
+        source: "profile", label_key: "device_profile", profile_id: "deye_se_f16_c_lv",
+        manufacturer: "Deye", model: "SE-F16-C LV", chemistry: "LiFePO4", nominal_voltage_v: 51.2,
+        nominal_capacity_ah: 314, nominal_energy_kwh: 16.0768, catalog_capacity_kwh: 16,
+        usable_energy_kwh: 14.4, calculation_capacity_kwh: 16, capacity_kwh: 16,
+        modules: Number.isFinite(payload.modules) ? payload.modules : 1,
+        modules_source: Number.isFinite(payload.modules) ? "manual" : "profile",
+        topology: "parallel", selected_by_user: Boolean(payload.profile),
+        capacity_basis: "Deye manual: nominal energy 16 kWh, recommended DoD 90 %; reserve subtracted once.",
+      };
+      let details = profileDetails;
+      if (payload.capacity_source === "manual") {
+        details = { source: "manual", label_key: "manual", capacity_kwh: Number.isFinite(payload.capacity_kwh) ? payload.capacity_kwh : null, capacity_basis: "Manual capacity." };
+      } else if (payload.capacity_source === "entity") {
+        details = { source: "entity", label_key: "entity", entity_id: payload.capacity_entity || null, capacity_kwh: 20, capacity_basis: "Entity capacity." };
+      } else if (payload.capacity_source === "calculated") {
+        details = { source: "calculated", label_key: "calculated_bms", calculation: payload.capacity_calculation || "voltage_ah", capacity_kwh: 16.0768, capacity_basis: "Calculated from BMS data." };
+      }
+      const socManual = payload.soc_source === "manual";
+      const capacityLabel = details.label_key;
+      return {
+        mode: "calculated", enabled: true, status: "ok", value: 19152, source: "estimate", estimate: true, schema_version: 2,
+        valid_until: null, capacity_source: details.source, capacity_details: details, profile: details.source === "profile" ? {
+          id: "deye_se_f16_c_lv", manufacturer: "Deye", model: "SE-F16-C LV", default_modules: 1,
+        } : null,
+        recognition: details.source === "profile" ? {
+          recognized: true, status: "recognized", profile_id: "deye_se_f16_c_lv", source: "device_registry_model",
+          inverter: { manufacturer: "Deye", model: "SG0*LP3" },
+        } : {
+          recognized: false, status: "unknown_battery_model", inverter: { manufacturer: "Deye", model: "SG0*LP3" },
+        },
+        available_profiles: [{ id: "deye_se_f16_c_lv", manufacturer: "Deye", model: "SE-F16-C LV", default_modules: 1 }],
+        sources: {
+          load: { source: "entity", label_key: "entity", entity_id: payload.load_entity || null, value_w: 2000 },
+          soc: socManual ? { source: "manual", label_key: "manual", value: payload.soc_value, manual: true, static_warning: true } : { source: "entity", label_key: "entity", entity_id: payload.soc_entity || null, value: 80 },
+          capacity: { source: details.source, label_key: capacityLabel, capacity_kwh: details.capacity_kwh, modules: details.modules || null },
+          min_soc: { source: payload.min_soc_source === "entity" ? "entity" : (payload.min_soc_source === "manual" ? "manual" : "default"), label_key: payload.min_soc_source === "entity" ? "entity" : (payload.min_soc_source === "manual" ? "manual" : "default"), value: Number.isFinite(payload.min_soc) && payload.min_soc_source !== "default" ? payload.min_soc : 10 },
+          efficiency: { source: payload.efficiency_source === "entity" ? "entity" : (payload.efficiency_source === "manual" ? "manual" : "default"), label_key: payload.efficiency_source === "entity" ? "entity" : (payload.efficiency_source === "manual" ? "manual" : "default"), value: Number.isFinite(payload.efficiency) && payload.efficiency_source !== "default" ? payload.efficiency : 95, manufacturer_measurement: false },
+        },
+      };
+    };
+    const hass = {
+      states,
+      language: "pl",
+      locale: { language: "pl" },
+      config: { time_zone: "Europe/Warsaw" },
+      callWS: (payload) => {
+        previewCalls.push(JSON.parse(JSON.stringify(payload)));
+        return Promise.resolve(previewFor(payload));
+      },
+    };
     editor.setConfig({ title: "Synthetic editor", language: "pl", show_history: true, history_limit: 5, compact: false });
     editor.hass = hass;
     await frames();
@@ -1199,10 +1467,12 @@ METRICS_JS = r"""
     modeSelect.value = "calculated";
     modeSelect.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
     await frames();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await frames();
     const calculated = editorSnapshot(editor);
     const calcEventCount = events.length;
 
-    // Change both entity pickers through real DOM value-changed events.
+    // Change load and SOC entity pickers through real DOM value-changed events.
     for (const [field, value] of [["load_entity", "sensor.custom_house_load"], ["soc_entity", "sensor.custom_battery_soc"]]) {
       const picker = editor.shadowRoot.querySelector(`ha-entity-picker[data-runtime-field='${field}']`);
       const input = picker.shadowRoot.querySelector("input");
@@ -1210,7 +1480,15 @@ METRICS_JS = r"""
       input.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
       await frames();
     }
-    // Change numeric inputs through real change events; invalid value is rejected first.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await frames();
+
+    // Switch capacity source to manual through the real select, validate numeric input.
+    let capacitySource = editor.shadowRoot.querySelector("#po-runtime-capacity_source");
+    capacitySource.value = "manual";
+    capacitySource.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+    await frames();
+    const manualCapacitySnapshot = editorSnapshot(editor);
     const setNumber = async (field, value) => {
       const input = editor.shadowRoot.querySelector(`[data-runtime-kind='number'][data-runtime-field='${field}']`);
       input.focus();
@@ -1234,8 +1512,25 @@ METRICS_JS = r"""
       outlineColor: getComputedStyle(capacityInput).outlineColor,
     };
     await setNumber("capacity_kwh", "10");
+
+    // Advanced parameters are collapsed by default; open and edit them.
+    const advancedBefore = Boolean(editor.shadowRoot.querySelector("[data-runtime-advanced]").open);
+    const details = editor.shadowRoot.querySelector("[data-runtime-advanced]");
+    details.open = true;
+    details.dispatchEvent(new Event("toggle", { bubbles: true }));
+    await frames();
     await setNumber("min_soc", "20");
     await setNumber("efficiency", "90");
+
+    // Manual SOC source with static value warning.
+    const socSource = editor.shadowRoot.querySelector("#po-runtime-soc_source");
+    socSource.value = "manual";
+    socSource.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+    await frames();
+    const manualSocSnapshot = editorSnapshot(editor);
+    await setNumber("soc_value", "75");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await frames();
     const edited = editorSnapshot(editor);
 
     // Re-open the saved config in a fresh editor: values must be restored.
@@ -1246,9 +1541,11 @@ METRICS_JS = r"""
     reopened.setConfig(JSON.parse(JSON.stringify(editor.getConfig())));
     reopened.hass = hass;
     await frames();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await frames();
     const reopenedSnapshot = editorSnapshot(reopened);
 
-    // Sensor and disabled modes hide irrelevant fields but keep stored values.
+    // Sensor, disabled and back to calculated keep stored values.
     modeSelect = reopened.shadowRoot.querySelector("#po-runtime-mode");
     modeSelect.value = "sensor";
     modeSelect.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
@@ -1263,31 +1560,173 @@ METRICS_JS = r"""
     modeSelect.value = "calculated";
     modeSelect.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
     await frames();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await frames();
     const backToCalculated = editorSnapshot(reopened);
+
+    // Recognised profile editor with automatic capacity on another editor stage.
+    const profileHost = document.createElement("div");
+    editorStage.appendChild(profileHost);
+    const profileEditor = document.createElement("power-outages-card-editor");
+    profileHost.appendChild(profileEditor);
+    profileEditor.setConfig({
+      title: "Profile editor", language: "pl", show_history: true, history_limit: 5, compact: false,
+      runtime: {
+        mode: "calculated", load_entity: "sensor.deye_falownik_load_power", soc_source: "entity",
+        soc_entity: "sensor.deye_falownik_battery", capacity_source: "auto",
+        min_soc_source: "default", efficiency_source: "default",
+      },
+    });
+    profileEditor.hass = hass;
+    await frames();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await frames();
+    const profileAuto = editorSnapshot(profileEditor);
+    const profileSelect = profileEditor.shadowRoot.querySelector("#po-runtime-profile");
+    profileSelect.value = "deye_se_f16_c_lv";
+    profileSelect.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+    await frames();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await frames();
+    const profileSelected = editorSnapshot(profileEditor);
 
     // Narrow viewport: runtime section must not overflow the editor.
     editorStage.style.width = "380px";
     await frames();
     const narrow = editorSnapshot(editor);
+    const narrowProfile = editorSnapshot(profileEditor);
     editorStage.style.width = "";
 
     return {
       initial,
       calculated,
       calcEventCount,
+      manualCapacitySnapshot,
+      manualSocSnapshot,
+      profileAuto,
+      profileSelected,
+      previewCalls,
       edited,
       eventsCount: events.length,
       invalidCapacity,
       invalidEventCount,
       invalidConfig,
       numberFocus,
+      advancedBefore,
       reopened: reopenedSnapshot,
       sensorMode,
       disabledMode,
       backToCalculated,
       narrow,
+      narrowProfile,
       lastEventConfig: events.length ? events[events.length - 1] : null,
     };
+  }
+
+  async function measureEditorResponsive() {
+    if (!editorStage) return [];
+    const host = document.createElement("div");
+    host.style.width = "100%";
+    editorStage.appendChild(host);
+    const editor = document.createElement("power-outages-card-editor");
+    host.appendChild(editor);
+    const baseStates = JSON.parse(JSON.stringify(scenarios.runtime_calculated.states));
+    const preview = JSON.parse(JSON.stringify(scenarios.runtime_profile_manual_soc.runtime.result));
+    preview.soc_manual = false;
+    preview.sources.soc = { source: "entity", label_key: "entity", entity_id: "sensor.synthetic_battery_soc", value: 80 };
+    const previewCalls = [];
+    const hass = {
+      states: baseStates,
+      language: "pl",
+      locale: { language: "pl" },
+      config: { time_zone: "Europe/Warsaw" },
+      callWS: (payload) => {
+        previewCalls.push(JSON.parse(JSON.stringify(payload)));
+        return Promise.resolve(JSON.parse(JSON.stringify(preview)));
+      },
+    };
+    editor.setConfig({
+      title: "Synthetic editor",
+      language: "pl",
+      runtime: {
+        mode: "calculated",
+        load_entity: "sensor.synthetic_house_load",
+        soc_source: "entity",
+        soc_entity: "sensor.synthetic_battery_soc",
+        capacity_source: "auto",
+        min_soc_source: "default",
+        efficiency_source: "default",
+      },
+    });
+    editor.hass = hass;
+    const records = [];
+    for (const profile of ["halcyon-modern-dark", "ha-default-light", "ha-default-dark"]) {
+      applyProfile(profile);
+      for (const width of widths) {
+        editorStage.style.width = width + "px";
+        editorStage.style.maxWidth = "100%";
+        host.style.width = "100%";
+        await frames();
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        await frames();
+        const root = editor.shadowRoot;
+        for (let attempt = 0; attempt < 25; attempt += 1) {
+          if (textOf(root.querySelector("[data-runtime-profile-slot]")).includes("Rozpoznany profil")) break;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          await frames();
+        }
+        const editorEl = root.querySelector(".po-editor");
+        const containerRect = editorEl.getBoundingClientRect();
+        const overflow = [];
+        const clipped = [];
+        for (const el of root.querySelectorAll("*")) {
+          if (el.tagName.toLowerCase() === "style") continue;
+          const cs = getComputedStyle(el);
+          if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0) continue;
+          const rect = el.getBoundingClientRect();
+          if (!rect.width && !rect.height) continue;
+          if (rect.left < containerRect.left - 1 || rect.right > containerRect.right + 1) {
+            if (overflow.length < 10) overflow.push({ cls: String(el.className || el.tagName), left: rect.left, right: rect.right, container: [containerRect.left, containerRect.right] });
+          }
+          if (["SPAN", "P", "DT", "DD", "LABEL", "LEGEND", "SUMMARY"].includes(el.tagName) && el.children.length === 0 && (el.textContent || "").trim()) {
+            const range = document.createRange();
+            range.selectNodeContents(el);
+            const tr = range.getBoundingClientRect();
+            if (tr.width && (tr.left < rect.left - 1.5 || tr.right > rect.right + 1.5)) {
+              if (clipped.length < 10) clipped.push({ cls: String(el.className || el.tagName), text: textSnippet(el) });
+            }
+          }
+        }
+        const section = root.querySelector(".po-runtime-section");
+        records.push({
+          profile,
+          width,
+          heading: textOf(root.querySelector(".po-editor-section-title")),
+          description: textOf(root.querySelector(".po-runtime-section-description")),
+          editorWidth: containerRect.width,
+          editorLeft: containerRect.left,
+          editorRight: containerRect.right,
+          overflow,
+          clipped,
+          scrollOverflow: editorEl.scrollWidth > editorEl.clientWidth + 1 || (section && section.scrollWidth > section.clientWidth + 1),
+          profileText: textOf(root.querySelector("[data-runtime-profile-slot]")),
+          sourcesText: textOf(root.querySelector("[data-runtime-sources-slot]")),
+          sectionText: textOf(section),
+          color: getComputedStyle(editorEl).color,
+          backgroundColor: effectiveBg(editorEl).map((v) => Math.round(v)).join(","),
+          pickerCount: root.querySelectorAll("ha-entity-picker").length,
+          groupCount: root.querySelectorAll("[data-runtime-group]").length,
+          customElementConnected: Boolean(editorEl && editorEl.isConnected),
+          previewCalls: previewCalls.length,
+          hasPreview: Boolean(editor._profilePreview),
+        });
+      }
+    }
+    editorStage.style.width = "";
+    editorStage.style.maxWidth = "";
+    host.remove();
+    applyProfile("halcyon-modern-dark");
+    return records;
   }
 
   async function exerciseRuntimeCards() {
@@ -1394,8 +1833,9 @@ METRICS_JS = r"""
     await frames();
     const editor = await measureEditor();
     const editorRuntime = await exerciseEditor();
+    const editorLayouts = await measureEditorResponsive();
     const runtimeCards = await exerciseRuntimeCards();
-    return { records, editor, editorRuntime, runtimeCards, errors, profileCount: profileNames.length, scenarioNames };
+    return { records, editor, editorRuntime, editorLayouts, runtimeCards, errors, profileCount: profileNames.length, scenarioNames };
   }
   window.__PO_TEST_HOOK__ = {
     prepHover: async (profile, scenario, width, selector) => {
@@ -2045,6 +2485,52 @@ def test_all_profiles_widths_and_states_render_without_overflow_or_clipping(
                 failures.append(
                     f"{label}: sensor-mode runtime tile {layout['runtimeTag']!r}/{layout['runtimeClock']!r}"
                 )
+        elif scenario == "runtime_profile_manual_soc":
+            if layout["runtimeActive"] != "true" or layout["activeTiles"] != 1:
+                failures.append(f"{label}: profile runtime tile should be active")
+            if layout["runtimeState"] != "ok" or layout["runtimeMode"] != "calculated":
+                failures.append(
+                    f"{label}: profile runtime state/mode {layout['runtimeState']!r}/{layout['runtimeMode']!r}"
+                )
+            if layout["runtimeSource"] != "estimate" or layout["runtimeEstimate"] != "true":
+                failures.append(f"{label}: profile runtime must be marked as estimate")
+            if layout["runtimeTag"] != "Szacunek" or layout["runtimeClock"] != "05:19:12":
+                failures.append(
+                    f"{label}: profile runtime tile {layout['runtimeTag']!r}/{layout['runtimeClock']!r}"
+                )
+            if (
+                layout["runtimeCapacitySource"] != "profile"
+                or layout["runtimeSocSource"] != "manual"
+                or layout["runtimeSocManual"] != "true"
+                or layout["runtimeProfileId"] != "deye_se_f16_c_lv"
+            ):
+                failures.append(
+                    f"{label}: profile/source attributes wrong: {layout['runtimeCapacitySource']!r}/{layout['runtimeSocSource']!r}/{layout['runtimeSocManual']!r}/{layout['runtimeProfileId']!r}"
+                )
+            if (
+                "Deye SE-F16-C LV" not in layout["runtimeTitle"]
+                or "Wartość ręczna" not in layout["runtimeTitle"]
+            ):
+                failures.append(
+                    f"{label}: transparency tooltip missing profile/manual SOC: {layout['runtimeTitle']!r}"
+                )
+            if layout["periodValues"] != ["100,00%", "99,42%", "98,91%"]:
+                failures.append(f"{label}: profile runtime altered availability values")
+        elif scenario in ("runtime_unknown_battery_model", "runtime_missing_capacity"):
+            expected_state = scenario.removeprefix("runtime_")
+            if layout["runtimeActive"] != "false" or layout["activeTiles"] != 0:
+                failures.append(f"{label}: {scenario} must not highlight tiles")
+            if layout["runtimeState"] != expected_state:
+                failures.append(f"{label}: {scenario} state {layout['runtimeState']!r}")
+            if "Brak danych" not in layout["runtimeText"] or "—" not in layout["runtimeText"]:
+                failures.append(
+                    f"{label}: {scenario} placeholder missing: {layout['runtimeText']!r}"
+                )
+            if (
+                "unknown_device" in layout["runtimeText"]
+                or "missing_capacity" in layout["runtimeText"]
+            ):
+                failures.append(f"{label}: raw backend status leaked")
         elif scenario == "runtime_not_configured":
             if layout["runtimeActive"] != "false" or layout["activeTiles"] != 0:
                 failures.append(f"{label}: incomplete runtime config must not highlight tiles")
@@ -3502,11 +3988,12 @@ def test_active_outage_and_hover_focus_styles_follow_halcyon(browser_metrics: di
 
 
 def test_visual_editor_runtime_workflow_and_accessibility(browser_metrics: dict) -> None:
-    """Real Firefox DOM interaction with the complete visual editor runtime section.
+    """Real Firefox DOM interaction with the source-driven 2.2 visual editor.
 
     Home Assistant's native ha-entity-picker is represented by a test double
-    implementing its public property/event interface; native mode and numeric
-    controls are exercised through real DOM events.
+    implementing its public property/event interface; native mode, select and
+    numeric controls are exercised through real DOM events. Backend preview is a
+    synthetic callWS mock returning the documented result shape.
     """
     result = browser_metrics.get("editorRuntime") or {}
     assert result, "editor runtime workflow results missing"
@@ -3514,7 +4001,11 @@ def test_visual_editor_runtime_workflow_and_accessibility(browser_metrics: dict)
 
     initial = result["initial"]
     assert initial["hasSection"] is True
-    assert initial["heading"] == "Czas podtrzymania"
+    assert initial["heading"] == "Czas zasilania z magazynu"
+    assert (
+        initial["description"]
+        == "Określ, jak szacować czas zasilania domu z baterii podczas awarii sieci."
+    )
     assert initial["modeOptions"] == ["sensor", "calculated", "disabled"]
     assert initial["modeOptionLabels"] == [
         "Istniejący sensor",
@@ -3544,84 +4035,173 @@ def test_visual_editor_runtime_workflow_and_accessibility(browser_metrics: dict)
     assert calculated["fields"] == [
         "mode",
         "load_entity",
+        "soc_source",
         "soc_entity",
-        "capacity_kwh",
+        "capacity_source",
+        "profile",
+        "modules",
+        "min_soc_source",
         "min_soc",
+        "efficiency_source",
         "efficiency",
     ]
     assert calculated["hasSubmitOrNext"] is False
+    assert "calculated" in calculated["groups"]
+    assert "measurements" in calculated["groups"]
+    assert "storage" in calculated["groups"]
+    assert calculated["advancedOpen"] is False
     assert result["calcEventCount"] == 1
-    assert calculated["config"]["runtime"]["mode"] == "calculated"
-    assert calculated["config"]["runtime"]["load_entity"] == "sensor.deye_falownik_load_power"
-    assert calculated["config"]["runtime"]["soc_entity"] == "sensor.deye_falownik_battery"
-    assert calculated["config"]["runtime"]["capacity_kwh"] == 16
-    assert calculated["config"]["runtime"]["min_soc"] == 10
-    assert calculated["config"]["runtime"]["efficiency"] == 95
-    assert calculated["config"]["title"] == "Synthetic editor"
+    runtime_cfg = calculated["config"]["runtime"]
+    assert runtime_cfg["mode"] == "calculated"
+    assert runtime_cfg["load_entity"] == "sensor.deye_falownik_load_power"
+    assert runtime_cfg["soc_source"] == "entity"
+    assert runtime_cfg["soc_entity"] == "sensor.deye_falownik_battery"
+    assert runtime_cfg["capacity_source"] == "auto"
+    assert runtime_cfg["min_soc_source"] == "default"
+    assert runtime_cfg["min_soc"] == 10
+    assert runtime_cfg["efficiency_source"] == "default"
+    assert runtime_cfg["efficiency"] == 95
+    assert "capacity_kwh" not in runtime_cfg, (
+        "automatic calculation must not force manual 16 kWh capacity"
+    )
+    assert "profile" not in runtime_cfg, "automatic recognition stays selected initially"
     pickers = {picker["field"]: picker for picker in calculated["pickers"]}
     assert set(pickers) == {"load_entity", "soc_entity"}
     assert pickers["load_entity"]["hasHass"] is True
     assert pickers["load_entity"]["domains"] == ["sensor"]
-    assert pickers["load_entity"]["label"] == "Sensor obciążenia domu"
+    assert pickers["load_entity"]["label"] == "Obciążenie domu"
     assert pickers["load_entity"]["value"] == "sensor.deye_falownik_load_power"
     assert pickers["load_entity"]["inputValue"] == "sensor.deye_falownik_load_power"
-    assert pickers["load_entity"]["optionCount"] >= 10
-    assert pickers["soc_entity"]["label"] == "Sensor SOC baterii"
+    assert pickers["load_entity"]["optionCount"] >= 15
+    assert pickers["soc_entity"]["label"] == "Aktualny SOC magazynu"
     assert pickers["soc_entity"]["value"] == "sensor.deye_falownik_battery"
     numbers = {item["field"]: item for item in calculated["numbers"]}
-    assert set(numbers) == {"capacity_kwh", "min_soc", "efficiency"}
-    assert [numbers[field]["value"] for field in ("capacity_kwh", "min_soc", "efficiency")] == [
-        "16",
+    assert set(numbers) == {"modules", "min_soc", "efficiency"}
+    assert [numbers[field]["value"] for field in ("modules", "min_soc", "efficiency")] == [
+        "1",
         "10",
         "95",
     ]
-    assert numbers["capacity_kwh"]["min"] == "0.01"
-    assert numbers["capacity_kwh"]["max"] == "1000"
-    assert numbers["capacity_kwh"]["step"] == "0.1"
-    assert numbers["min_soc"]["min"] == "0"
-    assert numbers["min_soc"]["max"] == "100"
+    assert (
+        numbers["modules"]["min"] == "1"
+        and numbers["modules"]["max"] == "64"
+        and numbers["modules"]["step"] == "1"
+    )
+    assert numbers["min_soc"]["min"] == "0" and numbers["min_soc"]["max"] == "100"
     assert numbers["efficiency"]["max"] == "100"
+    selects = {item["field"]: item for item in calculated["selects"]}
+    assert selects["soc_source"]["value"] == "entity"
+    assert selects["soc_source"]["options"] == ["entity", "manual"]
+    assert selects["capacity_source"]["value"] == "auto"
+    assert selects["capacity_source"]["options"] == ["auto", "entity", "calculated", "manual"]
+    assert selects["profile"]["value"] == ""
+    assert "Deye SE-F16-C LV" in selects["profile"]["labels"]
+    assert selects["min_soc_source"]["value"] == "default"
+    assert selects["efficiency_source"]["value"] == "default"
     for label in (
-        "Pojemność użytkowa magazynu (kWh)",
-        "Minimalny SOC / rezerwa (%)",
-        "Sprawność przetwarzania (%)",
-        "Chwilowe obciążenie domu w W lub kW",
+        "Dane pomiarowe",
+        "Magazyn energii",
+        "Parametry zaawansowane",
+        "Encja chwilowej mocy pobieranej przez dom w W lub kW",
         "Poziom naładowania baterii w %",
-        "Rezerwa pozostawiana w baterii",
-        "Sprawność systemu większa od 0",
+        "Domyślnie 10 %",
+        "Domyślna rezerwa 10 %, sprawność 95 %",
+        "Domyślna (95 %)",
+        "Liczba modułów",
+        "nie są liczone podwójnie",
     ):
         assert label in calculated["sectionText"]
-
+    for profile_text in (
+        "Rozpoznany profil magazynu",
+        "Deye",
+        "SE-F16-C LV",
+        "Pojemność nominalna",
+        "16,08 kWh",
+        "Pojemność użytkowa (producent)",
+        "14,4 kWh",
+        "Pojemność katalogowa",
+        "16 kWh",
+        "Pojemność przyjęta do obliczeń",
+        "Liczba modułów",
+        "Profil urządzenia",
+    ):
+        assert profile_text in calculated["profileText"], (
+            f"profile preview missing {profile_text}: {calculated['profileText']}"
+        )
+    for source_text in (
+        "Źródła parametrów",
+        "Obciążenie domu",
+        "Encja Home Assistant",
+        "Wartość domyślna",
+        "Profil urządzenia",
+        "10 %",
+        "95 %",
+    ):
+        assert source_text in calculated["sourcesText"], (
+            f"sources preview missing {source_text}: {calculated['sourcesText']}"
+        )
+    assert result["manualCapacitySnapshot"]["config"]["runtime"]["capacity_source"] == "manual"
+    assert "capacity_kwh" in result["manualCapacitySnapshot"]["fields"]
+    assert (
+        result["manualCapacitySnapshot"]["config"]["runtime"]["load_entity"]
+        == "sensor.custom_house_load"
+    )
+    assert (
+        result["manualCapacitySnapshot"]["config"]["runtime"]["soc_entity"]
+        == "sensor.custom_battery_soc"
+    )
     assert result["invalidCapacity"]["validity"]
-    assert result["invalidConfig"]["runtime"]["capacity_kwh"] == 16
-    assert result["invalidEventCount"] == result["calcEventCount"] + 2
+    assert "capacity_kwh" not in result["invalidConfig"]["runtime"]
+    assert result["invalidEventCount"] == result["calcEventCount"] + 3
     focus = result["numberFocus"]
     assert focus["active"] is True
     assert focus["outlineStyle"] == "solid"
     assert focus["outlineWidth"] == "2px"
     assert focus["outlineOffset"] == "2px"
     assert focus["outlineColor"] not in ("", "rgba(0, 0, 0, 0)", "transparent")
-
+    assert result["advancedBefore"] is False
+    assert "soc_value" in result["manualSocSnapshot"]["fields"]
+    assert "nie jest odczytem BMS" in result["manualSocSnapshot"]["sectionText"]
+    manual_soc_selects = {item["field"]: item for item in result["manualSocSnapshot"]["selects"]}
+    assert manual_soc_selects["soc_source"]["value"] == "manual"
+    assert "Ręczna wartość statyczna" in manual_soc_selects["soc_source"]["labels"]
     edited = result["edited"]["config"]["runtime"]
     assert edited["mode"] == "calculated"
     assert edited["load_entity"] == "sensor.custom_house_load"
-    assert edited["soc_entity"] == "sensor.custom_battery_soc"
+    assert edited["soc_source"] == "manual"
+    assert edited["soc_value"] == 75
+    assert edited["soc_entity"] == "sensor.custom_battery_soc"  # hidden value preserved
+    assert edited["capacity_source"] == "manual"
     assert edited["capacity_kwh"] == 10
+    assert edited["min_soc_source"] == "manual"
     assert edited["min_soc"] == 20
+    assert edited["efficiency_source"] == "manual"
     assert edited["efficiency"] == 90
-    assert result["eventsCount"] == 6
+    assert result["eventsCount"] == 9
     assert result["lastEventConfig"]["type"] == "custom:power-outages-card"
     assert result["lastEventConfig"]["title"] == "Synthetic editor"
+    assert result["previewCalls"] and result["previewCalls"][0]["capacity_source"] == "auto"
+    assert all(call["type"] == "power_outages/runtime_calculate" for call in result["previewCalls"])
+    assert all(call["mode"] == "calculated" for call in result["previewCalls"])
 
     reopened = result["reopened"]
     assert reopened["modeValue"] == "calculated"
     assert reopened["config"]["runtime"] == edited
-    reopened_pickers = {picker["field"]: picker for picker in reopened["pickers"]}
-    assert reopened_pickers["load_entity"]["value"] == "sensor.custom_house_load"
-    assert reopened_pickers["load_entity"]["inputValue"] == "sensor.custom_house_load"
-    assert reopened_pickers["soc_entity"]["value"] == "sensor.custom_battery_soc"
+    assert reopened["advancedOpen"] is True
     reopened_numbers = {item["field"]: item["value"] for item in reopened["numbers"]}
-    assert reopened_numbers == {"capacity_kwh": "10", "min_soc": "20", "efficiency": "90"}
+    assert reopened_numbers == {
+        "soc_value": "75",
+        "capacity_kwh": "10",
+        "min_soc": "20",
+        "efficiency": "90",
+    }
+    reopened_pickers = {picker["field"]: picker for picker in reopened["pickers"]}
+    assert set(reopened_pickers) == {"load_entity"}
+    assert reopened_pickers["load_entity"]["value"] == "sensor.custom_house_load"
+    assert "Wartość ręczna" in reopened["profileText"] and "10 kWh" in reopened["profileText"]
+    assert (
+        "Wartość ręczna" in reopened["sourcesText"] and "nieodczyt BMS" in reopened["sourcesText"]
+    )
 
     sensor_mode = result["sensorMode"]
     assert sensor_mode["modeValue"] == "sensor"
@@ -3635,23 +4215,89 @@ def test_visual_editor_runtime_workflow_and_accessibility(browser_metrics: dict)
     assert disabled_mode["fields"] == ["mode"]
     assert disabled_mode["pickers"] == []
     assert disabled_mode["numbers"] == []
-    assert "Kafelek czasu podtrzymania jest ukryty" in disabled_mode["sectionText"]
+    assert "Kafelek czasu zasilania z magazynu jest ukryty" in disabled_mode["sectionText"]
     assert disabled_mode["config"]["runtime"]["mode"] == "disabled"
     assert disabled_mode["config"]["runtime"]["capacity_kwh"] == 10
 
     back = result["backToCalculated"]
     assert back["modeValue"] == "calculated"
-    assert back["fields"] == calculated["fields"]
-    assert {p["field"]: p["value"] for p in back["pickers"]} == {
-        "load_entity": "sensor.custom_house_load",
-        "soc_entity": "sensor.custom_battery_soc",
-    }
+    assert back["config"]["runtime"]["mode"] == "calculated"
+    assert back["config"]["runtime"]["load_entity"] == "sensor.custom_house_load"
+    assert back["config"]["runtime"]["soc_source"] == "manual"
+    assert back["config"]["runtime"]["soc_value"] == 75
+    assert back["config"]["runtime"]["capacity_source"] == "manual"
+    assert back["config"]["runtime"]["capacity_kwh"] == 10
     assert {item["field"]: item["value"] for item in back["numbers"]} == {
+        "soc_value": "75",
         "capacity_kwh": "10",
         "min_soc": "20",
         "efficiency": "90",
     }
+
+    profile_auto = result["profileAuto"]
+    assert profile_auto["config"]["runtime"]["capacity_source"] == "auto"
+    assert "Rozpoznany profil magazynu" in profile_auto["profileText"]
+    assert (
+        "SE-F16-C LV" in profile_auto["profileText"] and "14,4 kWh" in profile_auto["profileText"]
+    )
+    assert "Wybór" not in profile_auto["profileText"]
+    profile_selected = result["profileSelected"]
+    assert profile_selected["config"]["runtime"]["profile"] == "deye_se_f16_c_lv"
+    assert "Wybrany profil" in profile_selected["profileText"]
+    assert profile_selected["profileText"].count("SE-F16-C LV") >= 1
     assert result["narrow"]["editorOverflow"] is False
+    assert result["narrowProfile"]["editorOverflow"] is False
+
+
+def test_visual_editor_three_themes_and_four_widths_without_overflow(browser_metrics: dict) -> None:
+    """Real Firefox rendering of the 2.2 runtime editor in Halcyon/HA light/HA dark."""
+    layouts = browser_metrics.get("editorLayouts") or []
+    assert browser_metrics.get("errors") == []
+    assert len(layouts) == 3 * len(WIDTHS)
+    seen = {(record["profile"], record["width"]) for record in layouts}
+    assert seen == {
+        (profile, width)
+        for profile in ("halcyon-modern-dark", "ha-default-light", "ha-default-dark")
+        for width in WIDTHS
+    }
+    for record in layouts:
+        label = f"{record['profile']} {record['width']}px editor"
+        assert record["customElementConnected"] is True
+        assert record["heading"] == "Czas zasilania z magazynu"
+        assert (
+            record["description"]
+            == "Określ, jak szacować czas zasilania domu z baterii podczas awarii sieci."
+        )
+        assert abs(record["editorWidth"] - record["width"]) <= 2, (
+            f"{label}: editor width {record['editorWidth']}"
+        )
+        assert not record["overflow"], f"{label}: overflow {record['overflow']}"
+        assert not record["clipped"], f"{label}: clipped {record['clipped']}"
+        assert record["scrollOverflow"] is False, f"{label}: scroll overflow"
+        assert record["pickerCount"] == 2 and record["groupCount"] == 4
+        assert record["previewCalls"] > 0 and record["hasPreview"] is True, (
+            f"{label}: preview not requested"
+        )
+        assert "Rozpoznany profil magazynu" in record["profileText"], (
+            f"{label}: {record['profileText']!r}"
+        )
+        assert "Deye" in record["profileText"] and "SE-F16-C LV" in record["profileText"]
+        assert "16" in record["profileText"] and "14,4" in record["profileText"]
+        assert "Źródła parametrów" in record["sourcesText"]
+        assert (
+            "Profil urządzenia" in record["sourcesText"]
+            and "Encja Home Assistant" in record["sourcesText"]
+        )
+        for text in (
+            "Dane pomiarowe",
+            "Magazyn energii",
+            "Parametry zaawansowane",
+            "Domyślna rezerwa 10 %, sprawność 95 %",
+        ):
+            assert text in record["sectionText"], f"{label}: missing {text}"
+        assert record["color"] not in ("", "rgba(0, 0, 0, 0)") and record[
+            "backgroundColor"
+        ] not in ("", "rgba(0, 0, 0, 0)")
 
 
 def test_real_browser_multiple_runtime_cards_are_independent(browser_metrics: dict) -> None:

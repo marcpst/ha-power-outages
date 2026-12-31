@@ -25,7 +25,13 @@ RUNTIME_STATUS_INVALID_ENTITY = "invalid_entity"
 RUNTIME_STATUS_INVALID_MODE = "invalid_mode"
 RUNTIME_STATUS_NO_LOAD = "no_load"
 RUNTIME_STATUS_DISABLED = "disabled"
-RUNTIME_STATUS_STALE = "stale"
+RUNTIME_STATUS_STALE = "stale_data"
+RUNTIME_STATUS_STALE_LEGACY = "stale"
+RUNTIME_STATUS_UNKNOWN_DEVICE = "unknown_device"
+RUNTIME_STATUS_UNKNOWN_BATTERY_MODEL = "unknown_battery_model"
+RUNTIME_STATUS_MISSING_CAPACITY = "missing_capacity"
+RUNTIME_STATUS_INVALID_TOPOLOGY = "invalid_topology"
+RUNTIME_STATUS_INVALID_MODULES = "invalid_modules"
 
 # Live power/SOC inputs older than this are not trusted for an estimate.
 # Home Assistant refreshes last_reported on every coordinator write, even when
@@ -43,9 +49,15 @@ LOAD_UNIT_WATTS: dict[str, float] = {
     "kW": 1000.0,
 }
 SOC_UNIT = "%"
+# Legacy 2.1 calculation defaults (used when a 2.1 payload omits the fields).
 DEFAULT_MIN_SOC_PERCENT = 0.0
 DEFAULT_EFFICIENCY_PERCENT = 100.0
+# 2.2 source-based calculation defaults. They are labelled as defaults and are
+# not presented as measured inverter efficiency or BMS readings.
+DEFAULT_CALCULATED_MIN_SOC_PERCENT = 10.0
+DEFAULT_CALCULATED_EFFICIENCY_PERCENT = 95.0
 MAX_RUNTIME_CAPACITY_KWH = 1000.0
+MAX_RUNTIME_MODULES = 64
 
 _MISSING_STATES = frozenset({"", "unknown", "unavailable", "none"})
 

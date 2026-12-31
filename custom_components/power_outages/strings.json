@@ -22,7 +22,7 @@
     "step": {
       "user": {
         "title": "Power Outages",
-        "description": "Monitor an existing mains-availability binary sensor (on = grid present, off = outage), an optional backup-power binary sensor and an optional notification service. Battery runtime is configured per card in the Lovelace card editor. The integration only reads existing entities and never creates source sensors.",
+        "description": "Monitor an existing mains-availability binary sensor (on = grid present, off = outage), an optional backup-power binary sensor and an optional notification service. Battery backup time is configured per card in the Lovelace card editor. The integration only reads existing entities and never creates source sensors.",
         "data": {
           "grid_entity": "Mains grid entity",
           "backup_entity": "Backup power entity (optional)",
@@ -51,7 +51,7 @@
     "step": {
       "init": {
         "title": "Power Outages options",
-        "description": "Change the monitored mains and backup binary sensors and the notification target. Saving reloads the integration and keeps the outage archive. Battery runtime settings are configured per card in the Lovelace card editor, not here.",
+        "description": "Change the monitored mains and backup binary sensors and the notification target. Saving reloads the integration and keeps the outage archive. Battery backup time and storage sources are configured per card in the Lovelace card editor, not here.",
         "data": {
           "grid_entity": "Mains grid entity",
           "backup_entity": "Backup power entity (optional)",

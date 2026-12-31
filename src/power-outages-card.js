@@ -3,7 +3,7 @@
  * Home Assistant / local fallbacks. Battery runtime is configured per card and
  * calculated by the integration through the dedicated power_outages/runtime_calculate
  * WebSocket operation; this file never implements the runtime formula. */
-const CARD_VERSION = "2.1.0";
+const CARD_VERSION = "2.2.0";
 const CARD_TYPE = "power-outages-card";
 const EDITOR_TYPE = "power-outages-card-editor";
 const STYLE = "__PO_STYLES__";
@@ -18,12 +18,100 @@ const RUNTIME_PROPOSAL_ENTITIES = {
   load: "sensor.deye_falownik_load_power",
   soc: "sensor.deye_falownik_battery",
 };
-const RUNTIME_PROPOSAL_NUMBERS = { capacity_kwh: 16, min_soc: 10, efficiency: 95 };
+// Defaults are assumptions shown as such; they are not inverter measurements.
+const RUNTIME_DEFAULT_MIN_SOC = 10;
+const RUNTIME_DEFAULT_EFFICIENCY = 95;
+const RUNTIME_PROPOSAL_NUMBERS = {
+  min_soc: RUNTIME_DEFAULT_MIN_SOC,
+  efficiency: RUNTIME_DEFAULT_EFFICIENCY,
+};
 const RUNTIME_NUMBER_RANGES = {
   capacity_kwh: { min: 0.01, max: 1000, step: 0.1 },
   min_soc: { min: 0, max: 100, step: 0.1 },
   efficiency: { min: 0.01, max: 100, step: 0.1 },
+  soc_value: { min: 0, max: 100, step: 0.1 },
+  modules: { min: 1, max: 64, step: 1 },
+  nominal_voltage_v: { min: 0.1, max: 10000, step: 0.1 },
+  capacity_ah: { min: 0.1, max: 100000, step: 0.1 },
+  module_energy_kwh: { min: 0.01, max: 1000, step: 0.1 },
 };
+const RUNTIME_STRING_FIELDS = [
+  "runtime_entity",
+  "load_entity",
+  "soc_source",
+  "soc_entity",
+  "capacity_source",
+  "profile",
+  "capacity_entity",
+  "capacity_calculation",
+  "nominal_voltage_entity",
+  "capacity_ah_entity",
+  "capacity_ah_scope",
+  "module_energy_entity",
+  "capacity_topology",
+  "min_soc_source",
+  "min_soc_entity",
+  "efficiency_source",
+  "efficiency_entity",
+];
+const RUNTIME_NUMBER_FIELDS = [
+  "capacity_kwh",
+  "min_soc",
+  "efficiency",
+  "soc_value",
+  "modules",
+  "nominal_voltage_v",
+  "capacity_ah",
+  "module_energy_kwh",
+];
+const RUNTIME_ENTITY_FIELDS = [
+  "runtime_entity",
+  "load_entity",
+  "soc_entity",
+  "capacity_entity",
+  "nominal_voltage_entity",
+  "capacity_ah_entity",
+  "module_energy_entity",
+  "min_soc_entity",
+  "efficiency_entity",
+];
+const RUNTIME_ENTITY_DOMAINS = {
+  runtime_entity: ["sensor"],
+  load_entity: ["sensor"],
+  soc_entity: ["sensor"],
+  capacity_entity: ["sensor"],
+  nominal_voltage_entity: ["sensor"],
+  capacity_ah_entity: ["sensor"],
+  module_energy_entity: ["sensor"],
+  min_soc_entity: ["sensor", "number"],
+  efficiency_entity: ["sensor", "number"],
+};
+const SOC_SOURCES = ["entity", "manual"];
+const CAPACITY_SOURCES = ["auto", "entity", "calculated", "manual"];
+const CAPACITY_CALCULATIONS = ["voltage_ah", "modules_x_energy"];
+const CAPACITY_SCOPES = ["bank", "module"];
+const CAPACITY_TOPOLOGIES = ["parallel", "series"];
+const MIN_SOC_SOURCES = ["default", "manual", "entity"];
+const EFFICIENCY_SOURCES = ["default", "manual", "entity"];
+// Presentation-only fallback; the integration remains the authority for
+// recognition, profile data and calculations and returns available_profiles.
+const RUNTIME_PROFILE_FALLBACK = [
+  {
+    id: "deye_se_f16_c_lv",
+    manufacturer: "Deye",
+    model: "SE-F16-C LV",
+    chemistry: "LiFePO4",
+    nominal_voltage_v: 51.2,
+    nominal_capacity_ah: 314,
+    nominal_energy_kwh: 16.0768,
+    catalog_capacity_kwh: 16,
+    usable_energy_kwh: 14.4,
+    calculation_capacity_kwh: 16,
+    default_min_soc_percent: 10,
+    default_modules: 1,
+    topology: "parallel",
+  },
+];
 
 const ROLE_KEYS = {
   power_source: ["sensor", "power_source"],
@@ -117,27 +205,114 @@ const STRINGS = {
     editor_show_history: "Show outage history",
     editor_compact: "Compact spacing",
     editor_note: "Entity overrides are available in YAML under the 'entities' key.",
-    editor_runtime_section: "Backup runtime",
-    editor_runtime_mode: "Mode",
-    editor_runtime_mode_hint: "Choose how this card obtains the backup runtime. The integration performs the calculation.",
+    editor_runtime_section: "Battery backup time",
+    editor_runtime_description: "Choose how to estimate how long the house runs on battery during a grid outage.",
+    editor_runtime_mode: "Operating mode",
+    editor_runtime_mode_hint: "Choose how the card determines the battery backup time. The integration performs all calculations and model recognition.",
     editor_runtime_mode_sensor: "Existing runtime sensor",
     editor_runtime_mode_calculated: "Automatic calculation",
     editor_runtime_mode_disabled: "Disabled",
     editor_runtime_entity_label: "Runtime sensor",
     editor_runtime_entity_hint: "Existing sensor that reports the whole-home hold-up time (s, min, h or d). It is shown without recalculation.",
-    editor_runtime_calculated_hint: "All values are sent to the integration, which reads the selected entities and calculates the runtime. The result is an estimate at the current load, not a guarantee.",
+    editor_runtime_calculated_hint: "The integration reads the selected entities, recognises the battery profile when possible and estimates the time at the current load. The result is an estimate, not a guarantee.",
+    editor_runtime_measurements_title: "Measurements",
+    editor_runtime_storage_title: "Energy storage",
+    editor_runtime_advanced_title: "Advanced parameters",
+    editor_runtime_advanced_summary_hint: "Default reserve 10 %, efficiency 95 %. Expand to change them.",
     editor_runtime_load_label: "Home load sensor",
-    editor_runtime_load_hint: "Instantaneous house load in W or kW. Do not use cumulative energy in kWh or grid import.",
-    editor_runtime_soc_label: "Battery SOC sensor",
-    editor_runtime_soc_hint: "Battery state of charge in % (0–100).",
-    editor_runtime_capacity_label: "Usable battery capacity (kWh)",
-    editor_runtime_capacity_hint: "Usable energy capacity in kWh, greater than 0 and at most 1000.",
+    editor_runtime_load_hint: "Instantaneous house load in W or kW with device_class power. Do not use cumulative energy (kWh), grid import or battery power.",
+    editor_runtime_soc_source_label: "Current SOC source",
+    editor_runtime_soc_source_hint: "Prefer a live battery SOC entity. Manual SOC is a static fallback for diagnostics, not a BMS reading.",
+    editor_runtime_soc_source_entity: "Battery SOC entity",
+    editor_runtime_soc_source_manual: "Manual static value",
+    editor_runtime_soc_label: "Current battery SOC sensor",
+    editor_runtime_soc_hint: "Battery state of charge in % (0–100), read live from Home Assistant, for example sensor.deye_falownik_battery.",
+    editor_runtime_soc_value_label: "Manual SOC (%)",
+    editor_runtime_soc_value_hint: "Static value from 0 to 100 %. It is not updated while the battery discharges and is not a BMS reading; use only when no SOC entity is available.",
+    editor_runtime_capacity_source_label: "Capacity source",
+    editor_runtime_capacity_source_hint: "Use the automatic device profile first. Choose an entity, BMS-style calculation or manual capacity only when automatic recognition is not possible.",
+    editor_runtime_capacity_source_auto: "Automatic — device profile",
+    editor_runtime_capacity_source_entity: "Capacity entity (kWh / Wh)",
+    editor_runtime_capacity_source_calculated: "Calculation from BMS data",
+    editor_runtime_capacity_source_manual: "Manual capacity",
+    editor_runtime_profile_label: "Battery profile",
+    editor_runtime_profile_auto: "Detect automatically",
+    editor_runtime_profile_hint: "Select a supported storage profile if the integration cannot identify the battery model by itself. Profile values are rated parameters, not a live BMS measurement.",
+    editor_runtime_profile_detected: "Recognised battery profile",
+    editor_runtime_profile_manufacturer: "Manufacturer",
+    editor_runtime_profile_model: "Model",
+    editor_runtime_profile_nominal: "Nominal energy",
+    editor_runtime_profile_catalog: "Catalog capacity",
+    editor_runtime_profile_usable: "Usable energy (manufacturer)",
+    editor_runtime_profile_calculated: "Capacity used in calculation",
+    editor_runtime_profile_modules: "Modules",
+    editor_runtime_profile_source: "Source",
+    editor_runtime_profile_source_device: "Device profile",
+    editor_runtime_profile_source_selected: "Selected profile",
+    editor_runtime_profile_inverter: "Inverter: {model}",
+    editor_runtime_module_count_label: "Number of modules",
+    editor_runtime_module_count_hint: "Number of complete battery modules/units. It is taken from the BMS if available; otherwise confirm or enter it manually. Modules are not counted twice.",
+    editor_runtime_profile_unknown_title: "Battery model not recognised",
+    editor_runtime_profile_unknown_hint: "The inverter model alone does not identify the battery. Select a profile from the list or provide capacity from an entity or manually.",
+    editor_runtime_profile_no_device_hint: "No compatible battery or inverter data was found in Home Assistant. Select a profile manually or enter capacity manually.",
+    editor_runtime_profile_not_loaded_hint: "The integration will recognise the battery model during calculation. If it is not recognised, select a profile or enter capacity manually.",
+    editor_runtime_profile_preview_error: "Battery recognition is temporarily unavailable. You can still select a profile or enter capacity.",
+    editor_runtime_capacity_entity_label: "Battery capacity entity",
+    editor_runtime_capacity_entity_hint: "Entity with nominal/total energy capacity in kWh or Wh (energy or energy_storage, not a cumulative counter). Do not use SOC, voltage, current or remaining energy.",
+    editor_runtime_calculation_label: "Calculation method",
+    editor_runtime_calculation_hint: "Calculate capacity from several BMS values. Use the one-module scope only for one-module values; for a total BMS capacity choose the whole-bank scope so modules are not counted twice.",
+    editor_runtime_calculation_voltage_ah: "Nominal voltage × capacity (Ah)",
+    editor_runtime_calculation_modules_energy: "Modules × energy per module",
+    editor_runtime_nominal_voltage_entity_label: "Nominal voltage entity (V)",
+    editor_runtime_nominal_voltage_entity_hint: "Optional sensor with a nominal battery voltage. An instantaneous BMS voltage sensor is rejected; leave empty to enter nominal voltage manually.",
+    editor_runtime_nominal_voltage_label: "Nominal voltage (V)",
+    editor_runtime_nominal_voltage_hint: "Nominal voltage of one module or the whole bank, e.g. 51.2 V — not the instantaneous BMS voltage.",
+    editor_runtime_capacity_ah_entity_label: "Capacity entity (Ah)",
+    editor_runtime_capacity_ah_entity_hint: "BMS or configured capacity in Ah, e.g. 314 Ah. Do not use a power or energy counter.",
+    editor_runtime_capacity_ah_label: "Capacity (Ah)",
+    editor_runtime_capacity_ah_hint: "Capacity in Ah when no entity is available.",
+    editor_runtime_ah_scope_label: "Ah capacity scope",
+    editor_runtime_ah_scope_hint: "Choose whether the voltage and Ah values describe the whole battery bank or one module.",
+    editor_runtime_ah_scope_bank: "Whole battery bank (BMS total)",
+    editor_runtime_ah_scope_module: "One module (apply module count and topology)",
+    editor_runtime_modules_energy_entity_label: "Energy per module (kWh / Wh)",
+    editor_runtime_modules_energy_entity_hint: "Entity with the energy of one module. The integration multiplies it by the module count; do not select a total-bank capacity entity here.",
+    editor_runtime_module_energy_label: "Energy per module (kWh)",
+    editor_runtime_module_energy_hint: "Energy of one module in kWh when no entity is available.",
+    editor_runtime_topology_label: "Module topology",
+    editor_runtime_topology_hint: "Series or parallel connection of identical modules. Total energy equals modules × module energy; bank-level Ah is never multiplied again.",
+    editor_runtime_topology_parallel: "Parallel",
+    editor_runtime_topology_series: "Series",
+    editor_runtime_capacity_label: "Capacity used in calculation (kWh)",
+    editor_runtime_capacity_hint: "Manual capacity in kWh (0.01–1000), used only when automatic recognition, an entity or calculation is not possible. The minimum SOC reserve is subtracted once by the formula.",
+    editor_runtime_min_soc_source_label: "Minimum SOC source",
+    editor_runtime_min_soc_source_hint: "Default is 10 %; keep it, enter a value or use a compatible entity. This is a reserve, not the current SOC.",
+    editor_runtime_min_soc_source_default: "Default (10 %)",
+    editor_runtime_min_soc_source_manual: "Manual value",
+    editor_runtime_min_soc_source_entity: "Home Assistant entity",
     editor_runtime_min_soc_label: "Minimum SOC / reserve (%)",
-    editor_runtime_min_soc_hint: "Reserve kept in the battery, from 0 to 100 %. It cannot exceed the current SOC.",
+    editor_runtime_min_soc_hint: "Energy kept unused in the battery (0–100 %); it cannot exceed the current SOC. Do not mix it with a second DoD multiplier.",
+    editor_runtime_min_soc_entity_label: "Minimum SOC entity",
+    editor_runtime_min_soc_entity_hint: "Optional entity with a reliable minimum SOC / reserve in %, for example a shutdown SOC setting.",
+    editor_runtime_efficiency_source_label: "Efficiency source",
+    editor_runtime_efficiency_source_hint: "The default 95 % is an assumption for estimation, not a measurement. Use an entity only if the device really exposes reliable system efficiency.",
+    editor_runtime_efficiency_source_default: "Default (95 %)",
+    editor_runtime_efficiency_source_manual: "Manual value",
+    editor_runtime_efficiency_source_entity: "Home Assistant entity",
     editor_runtime_efficiency_label: "Conversion efficiency (%)",
-    editor_runtime_efficiency_hint: "System efficiency greater than 0 and at most 100 %.",
-    editor_runtime_disabled_hint: "The hold-up time tile is hidden and the card makes no backend runtime calls.",
+    editor_runtime_efficiency_hint: "System efficiency greater than 0 and at most 100 %. The 95 % default is not presented as an inverter measurement.",
+    editor_runtime_efficiency_entity_label: "Efficiency entity",
+    editor_runtime_efficiency_entity_hint: "Optional entity with reliable conversion efficiency in %. Do not use a charging-only setting as round-trip efficiency.",
+    editor_runtime_sources_title: "Parameter sources",
+    editor_runtime_source_profile: "Device profile",
+    editor_runtime_source_entity: "Home Assistant entity",
+    editor_runtime_source_calculated: "BMS data calculation",
+    editor_runtime_source_manual: "Manual value",
+    editor_runtime_source_default: "Default value",
+    editor_runtime_source_static_soc: "manual value, static — not a BMS reading",
+    editor_runtime_disabled_hint: "The battery backup time tile is hidden and the card makes no backend runtime calls.",
     editor_runtime_select_entity: "Select an entity",
+    editor_runtime_invalid_number: "Enter a valid number within the allowed range.",
     editor_runtime_invalid_number: "Enter a valid number within the allowed range.",
   },
   pl: {
@@ -205,27 +380,114 @@ const STRINGS = {
     editor_show_history: "Pokaż historię awarii",
     editor_compact: "Kompaktowe odstępy",
     editor_note: "Nadpisania encji są dostępne w YAML pod kluczem 'entities'.",
-    editor_runtime_section: "Czas podtrzymania",
-    editor_runtime_mode: "Tryb",
-    editor_runtime_mode_hint: "Wybierz sposób wyznaczania czasu podtrzymania dla tej karty. Obliczenie wykonuje integracja.",
+    editor_runtime_section: "Czas zasilania z magazynu",
+    editor_runtime_description: "Określ, jak szacować czas zasilania domu z baterii podczas awarii sieci.",
+    editor_runtime_mode: "Tryb pracy",
+    editor_runtime_mode_hint: "Wybierz sposób wyznaczania czasu zasilania z magazynu. Całą logikę obliczeń i rozpoznawania modelu wykonuje integracja.",
     editor_runtime_mode_sensor: "Istniejący sensor",
     editor_runtime_mode_calculated: "Automatyczne obliczanie",
     editor_runtime_mode_disabled: "Wyłączone",
     editor_runtime_entity_label: "Sensor czasu podtrzymania",
     editor_runtime_entity_hint: "Istniejący sensor podający czas podtrzymania całego domu (s, min, h lub d). Wartość jest wyświetlana bez przeliczania.",
-    editor_runtime_calculated_hint: "Wszystkie wartości są przekazywane do integracji, która odczytuje wybrane encje i oblicza czas podtrzymania. Wynik jest szacunkiem przy bieżącym obciążeniu, a nie gwarancją.",
-    editor_runtime_load_label: "Sensor obciążenia domu",
-    editor_runtime_load_hint: "Chwilowe obciążenie domu w W lub kW. Nie używaj energii skumulowanej w kWh ani importu z sieci.",
-    editor_runtime_soc_label: "Sensor SOC baterii",
-    editor_runtime_soc_hint: "Poziom naładowania baterii w % (0–100).",
-    editor_runtime_capacity_label: "Pojemność użytkowa magazynu (kWh)",
-    editor_runtime_capacity_hint: "Pojemność użytkowa w kWh, większa od 0 i maksymalnie 1000.",
+    editor_runtime_calculated_hint: "Integracja odczytuje wybrane encje, rozpoznaje profil magazynu, gdy to możliwe, i szacuje czas przy bieżącym obciążeniu. Wynik jest szacunkiem, a nie gwarancją.",
+    editor_runtime_measurements_title: "Dane pomiarowe",
+    editor_runtime_storage_title: "Magazyn energii",
+    editor_runtime_advanced_title: "Parametry zaawansowane",
+    editor_runtime_advanced_summary_hint: "Domyślna rezerwa 10 %, sprawność 95 %. Rozwiń, aby je zmienić.",
+    editor_runtime_load_label: "Obciążenie domu",
+    editor_runtime_load_hint: "Encja chwilowej mocy pobieranej przez dom w W lub kW z device_class power. Nie używaj energii skumulowanej (kWh), importu z sieci ani mocy baterii.",
+    editor_runtime_soc_source_label: "Źródło aktualnego SOC",
+    editor_runtime_soc_source_hint: "Preferuj encję bieżącego SOC baterii. Ręczny SOC to statyczna wartość awaryjna do diagnostyki, a nie odczyt BMS.",
+    editor_runtime_soc_source_entity: "Encja SOC baterii",
+    editor_runtime_soc_source_manual: "Ręczna wartość statyczna",
+    editor_runtime_soc_label: "Aktualny SOC magazynu",
+    editor_runtime_soc_hint: "Poziom naładowania baterii w % (0–100), odczytywany na bieżąco z Home Assistant, np. sensor.deye_falownik_battery.",
+    editor_runtime_soc_value_label: "Ręczny SOC (%)",
+    editor_runtime_soc_value_hint: "Wartość statyczna od 0 do 100 %. Nie zmienia się podczas rozładowywania i nie jest odczytem BMS; używaj tylko, gdy brak encji SOC.",
+    editor_runtime_capacity_source_label: "Sposób określania pojemności",
+    editor_runtime_capacity_source_hint: "Najpierw użyj automatycznego profilu urządzenia. Encję, obliczenie z danych BMS lub wartość ręczną wybierz, gdy automatyczne rozpoznanie nie jest możliwe.",
+    editor_runtime_capacity_source_auto: "Automatycznie — profil urządzenia",
+    editor_runtime_capacity_source_entity: "Encja pojemności (kWh / Wh)",
+    editor_runtime_capacity_source_calculated: "Obliczenie z danych BMS",
+    editor_runtime_capacity_source_manual: "Wartość ręczna",
+    editor_runtime_profile_label: "Profil magazynu",
+    editor_runtime_profile_auto: "Rozpoznaj automatycznie",
+    editor_runtime_profile_hint: "Wybierz obsługiwany profil, jeśli integracja nie potrafi sama rozpoznać modelu baterii. Wartości profilu są danymi katalogowymi, a nie pomiarem BMS.",
+    editor_runtime_profile_detected: "Rozpoznany profil magazynu",
+    editor_runtime_profile_manufacturer: "Producent",
+    editor_runtime_profile_model: "Model",
+    editor_runtime_profile_nominal: "Pojemność nominalna",
+    editor_runtime_profile_catalog: "Pojemność katalogowa",
+    editor_runtime_profile_usable: "Pojemność użytkowa (producent)",
+    editor_runtime_profile_calculated: "Pojemność przyjęta do obliczeń",
+    editor_runtime_profile_modules: "Liczba modułów",
+    editor_runtime_profile_source: "Źródło",
+    editor_runtime_profile_source_device: "Profil urządzenia",
+    editor_runtime_profile_source_selected: "Wybrany profil",
+    editor_runtime_profile_inverter: "Falownik: {model}",
+    editor_runtime_module_count_label: "Liczba modułów",
+    editor_runtime_module_count_hint: "Liczba kompletnych modułów/egzemplarzy magazynu. Jeśli BMS ją udostępnia, zostanie odczytana; w przeciwnym razie potwierdź lub wpisz ją ręcznie. Moduły nie są liczone podwójnie.",
+    editor_runtime_profile_unknown_title: "Nie rozpoznano modelu magazynu",
+    editor_runtime_profile_unknown_hint: "Sam model falownika nie określa modelu baterii. Wybierz profil z listy lub podaj pojemność z encji albo ręcznie.",
+    editor_runtime_profile_no_device_hint: "Nie znaleziono w Home Assistant zgodnych danych magazynu ani falownika. Wybierz profil ręcznie lub wpisz pojemność ręcznie.",
+    editor_runtime_profile_not_loaded_hint: "Integracja rozpozna model magazynu podczas obliczania. Jeśli model nie zostanie rozpoznany, wybierz profil lub podaj pojemność ręcznie.",
+    editor_runtime_profile_preview_error: "Rozpoznawanie magazynu jest chwilowo niedostępne. Nadal możesz wybrać profil lub wpisać pojemność.",
+    editor_runtime_capacity_entity_label: "Encja pojemności magazynu",
+    editor_runtime_capacity_entity_hint: "Encja nominalnej lub całkowitej pojemności w kWh lub Wh (energy lub energy_storage, nie licznik narastający). Nie używaj SOC, napięcia, prądu ani energii pozostałej.",
+    editor_runtime_calculation_label: "Metoda obliczenia",
+    editor_runtime_calculation_hint: "Oblicz pojemność z kilku danych BMS. Zakres pojedynczego modułu stosuj tylko do wartości jednego modułu; dla całkowitej pojemności z BMS wybierz zakres całego magazynu, aby nie policzyć modułów podwójnie.",
+    editor_runtime_calculation_voltage_ah: "Napięcie nominalne × pojemność (Ah)",
+    editor_runtime_calculation_modules_energy: "Moduły × energia modułu",
+    editor_runtime_nominal_voltage_entity_label: "Encja napięcia nominalnego (V)",
+    editor_runtime_nominal_voltage_entity_hint: "Opcjonalny sensor napięcia nominalnego magazynu. Chwilowe napięcie BMS jest odrzucane; pozostaw puste, aby wpisać napięcie nominalne ręcznie.",
+    editor_runtime_nominal_voltage_label: "Napięcie nominalne (V)",
+    editor_runtime_nominal_voltage_hint: "Napięcie nominalne jednego modułu lub całego magazynu, np. 51,2 V — nie chwilowe napięcie BMS.",
+    editor_runtime_capacity_ah_entity_label: "Encja pojemności (Ah)",
+    editor_runtime_capacity_ah_entity_hint: "Pojemność z BMS lub konfiguracji w Ah, np. 314 Ah. Nie używaj licznika energii ani mocy.",
+    editor_runtime_capacity_ah_label: "Pojemność (Ah)",
+    editor_runtime_capacity_ah_hint: "Pojemność w Ah, gdy nie ma odpowiedniej encji.",
+    editor_runtime_ah_scope_label: "Zakres pojemności Ah",
+    editor_runtime_ah_scope_hint: "Określ, czy napięcie i pojemność Ah dotyczą całego magazynu, czy jednego modułu.",
+    editor_runtime_ah_scope_bank: "Cały magazyn (suma z BMS)",
+    editor_runtime_ah_scope_module: "Pojedynczy moduł (uwzględnij liczbę modułów i topologię)",
+    editor_runtime_modules_energy_entity_label: "Energia jednego modułu (kWh / Wh)",
+    editor_runtime_modules_energy_entity_hint: "Encja energii jednego modułu. Integracja pomnoży ją przez liczbę modułów; nie wybieraj tutaj encji całkowitej pojemności magazynu.",
+    editor_runtime_module_energy_label: "Energia jednego modułu (kWh)",
+    editor_runtime_module_energy_hint: "Energia jednego modułu w kWh, gdy nie ma odpowiedniej encji.",
+    editor_runtime_topology_label: "Topologia modułów",
+    editor_runtime_topology_hint: "Połączenie szeregowe lub równoległe identycznych modułów. Energia całkowita to liczba modułów × energia modułu; pojemność Ah całego magazynu nie jest mnożona ponownie.",
+    editor_runtime_topology_parallel: "Równoległe",
+    editor_runtime_topology_series: "Szeregowe",
+    editor_runtime_capacity_label: "Pojemność przyjęta do obliczeń (kWh)",
+    editor_runtime_capacity_hint: "Ręczna pojemność w kWh (0,01–1000), używana tylko gdy automatyczne rozpoznanie, encja ani obliczenie nie są możliwe. Rezerwa minimalnego SOC jest odejmowana w formule tylko raz.",
+    editor_runtime_min_soc_source_label: "Źródło minimalnego SOC",
+    editor_runtime_min_soc_source_hint: "Domyślnie 10 %; zostaw domyślną, wpisz wartość lub wybierz zgodną encję. To rezerwa, nie aktualny SOC.",
+    editor_runtime_min_soc_source_default: "Domyślny (10 %)",
+    editor_runtime_min_soc_source_manual: "Wartość ręczna",
+    editor_runtime_min_soc_source_entity: "Encja Home Assistant",
     editor_runtime_min_soc_label: "Minimalny SOC / rezerwa (%)",
-    editor_runtime_min_soc_hint: "Rezerwa pozostawiana w baterii, od 0 do 100 %. Nie może przekraczać bieżącego SOC.",
+    editor_runtime_min_soc_hint: "Energia pozostawiana niewykorzystana w baterii (0–100 %); nie może przekraczać bieżącego SOC. Nie stosuj jej jako drugiego mnożnika DoD.",
+    editor_runtime_min_soc_entity_label: "Encja minimalnego SOC",
+    editor_runtime_min_soc_entity_hint: "Opcjonalna encja wiarygodnego minimalnego SOC / rezerwy w %, np. ustawienie progu wyłączenia.",
+    editor_runtime_efficiency_source_label: "Źródło sprawności",
+    editor_runtime_efficiency_source_hint: "Domyślne 95 % to założenie do estymacji, a nie pomiar. Wybierz encję tylko wtedy, gdy urządzenie naprawdę udostępnia wiarygodną sprawność systemu.",
+    editor_runtime_efficiency_source_default: "Domyślna (95 %)",
+    editor_runtime_efficiency_source_manual: "Wartość ręczna",
+    editor_runtime_efficiency_source_entity: "Encja Home Assistant",
     editor_runtime_efficiency_label: "Sprawność przetwarzania (%)",
-    editor_runtime_efficiency_hint: "Sprawność systemu większa od 0 i maksymalnie 100 %.",
-    editor_runtime_disabled_hint: "Kafelek czasu podtrzymania jest ukryty, a karta nie wykonuje żadnych wywołań backendu związanych z tym mechanizmem.",
+    editor_runtime_efficiency_hint: "Sprawność systemu większa od 0 i maksymalnie 100 %. Domyślnych 95 % nie przedstawiamy jako pomiaru falownika.",
+    editor_runtime_efficiency_entity_label: "Encja sprawności",
+    editor_runtime_efficiency_entity_hint: "Opcjonalna encja wiarygodnej sprawności przetwarzania w %. Nie używaj ustawienia sprawności ładowania jako sprawności obiegu.",
+    editor_runtime_sources_title: "Źródła parametrów",
+    editor_runtime_source_profile: "Profil urządzenia",
+    editor_runtime_source_entity: "Encja Home Assistant",
+    editor_runtime_source_calculated: "Obliczenie na podstawie danych BMS",
+    editor_runtime_source_manual: "Wartość ręczna",
+    editor_runtime_source_default: "Wartość domyślna",
+    editor_runtime_source_static_soc: "wartość ręczna, statyczna — nieodczyt BMS",
+    editor_runtime_disabled_hint: "Kafelek czasu zasilania z magazynu jest ukryty, a karta nie wykonuje żadnych wywołań backendu związanych z tym mechanizmem.",
     editor_runtime_select_entity: "Wybierz encję",
+    editor_runtime_invalid_number: "Podaj poprawną liczbę z dozwolonego zakresu.",
     editor_runtime_invalid_number: "Podaj poprawną liczbę z dozwolonego zakresu.",
   },
 };
@@ -335,11 +597,26 @@ function normalizeRuntimeConfig(raw) {
     throw new Error(`Unsupported Power Outages runtime mode: ${rawMode || "(missing)"}`);
   }
   const runtime = { mode: rawMode };
-  for (const key of ["runtime_entity", "load_entity", "soc_entity"]) {
+  const enumFields = {
+    soc_source: SOC_SOURCES,
+    capacity_source: CAPACITY_SOURCES,
+    capacity_calculation: CAPACITY_CALCULATIONS,
+    capacity_ah_scope: CAPACITY_SCOPES,
+    capacity_topology: CAPACITY_TOPOLOGIES,
+    min_soc_source: MIN_SOC_SOURCES,
+    efficiency_source: EFFICIENCY_SOURCES,
+  };
+  for (const key of RUNTIME_STRING_FIELDS) {
     const value = raw[key];
-    if (typeof value === "string" && value.trim()) runtime[key] = value.trim();
+    if (typeof value !== "string" || !value.trim()) continue;
+    let text = value.trim();
+    if (key === "capacity_source" && ["profile", "automatic", "device_profile"].includes(text.toLowerCase())) {
+      text = "auto";
+    }
+    if (Object.prototype.hasOwnProperty.call(enumFields, key) && !enumFields[key].includes(text)) continue;
+    runtime[key] = text;
   }
-  for (const key of ["capacity_kwh", "min_soc", "efficiency"]) {
+  for (const key of RUNTIME_NUMBER_FIELDS) {
     const value = raw[key];
     if (value === null || value === undefined || value === "") continue;
     const number = typeof value === "number" ? value : Number(value);
@@ -368,16 +645,44 @@ function hasEntityState(hass, entityId) {
 
 function runtimeWithProposals(hass, runtime) {
   const next = runtime ? Object.assign({}, runtime) : { mode: "calculated" };
+  if (!next.mode) next.mode = "calculated";
   if (next.mode === "calculated") {
     if (!next.load_entity && hasEntityState(hass, RUNTIME_PROPOSAL_ENTITIES.load)) {
       next.load_entity = RUNTIME_PROPOSAL_ENTITIES.load;
     }
-    if (!next.soc_entity && hasEntityState(hass, RUNTIME_PROPOSAL_ENTITIES.soc)) {
+    if (!next.soc_source) {
+      next.soc_source = next.soc_value !== undefined && !next.soc_entity ? "manual" : "entity";
+    }
+    if (next.soc_source === "entity" && !next.soc_entity && hasEntityState(hass, RUNTIME_PROPOSAL_ENTITIES.soc)) {
       next.soc_entity = RUNTIME_PROPOSAL_ENTITIES.soc;
     }
-    if (next.capacity_kwh === undefined) next.capacity_kwh = RUNTIME_PROPOSAL_NUMBERS.capacity_kwh;
-    if (next.min_soc === undefined) next.min_soc = RUNTIME_PROPOSAL_NUMBERS.min_soc;
-    if (next.efficiency === undefined) next.efficiency = RUNTIME_PROPOSAL_NUMBERS.efficiency;
+    if (!next.capacity_source) {
+      const hasCalculationInput = next.capacity_calculation || next.capacity_entity
+        || next.module_energy_kwh !== undefined || next.module_energy_entity
+        || next.nominal_voltage_v !== undefined || next.nominal_voltage_entity
+        || next.capacity_ah !== undefined || next.capacity_ah_entity;
+      if (hasCalculationInput) next.capacity_source = "calculated";
+      else if (next.capacity_kwh !== undefined) next.capacity_source = "manual";
+      else next.capacity_source = "auto";
+    }
+    if (next.capacity_source === "profile") next.capacity_source = "auto";
+    if (next.capacity_source === "calculated") {
+      if (!next.capacity_calculation) {
+        next.capacity_calculation = next.module_energy_kwh !== undefined || next.module_energy_entity
+          ? "modules_x_energy"
+          : "voltage_ah";
+      }
+      if (!next.capacity_ah_scope) next.capacity_ah_scope = "bank";
+      if (!next.capacity_topology) next.capacity_topology = "parallel";
+    }
+    if (!next.min_soc_source) {
+      next.min_soc_source = next.min_soc !== undefined ? "manual" : "default";
+    }
+    if (next.min_soc === undefined) next.min_soc = RUNTIME_DEFAULT_MIN_SOC;
+    if (!next.efficiency_source) {
+      next.efficiency_source = next.efficiency !== undefined ? "manual" : "default";
+    }
+    if (next.efficiency === undefined) next.efficiency = RUNTIME_DEFAULT_EFFICIENCY;
   } else if (next.mode === "sensor") {
     if (!next.runtime_entity && hasEntityState(hass, RUNTIME_PROPOSAL_ENTITIES.sensor)) {
       next.runtime_entity = RUNTIME_PROPOSAL_ENTITIES.sensor;
@@ -397,7 +702,26 @@ function runtimeStubConfig(hass) {
 function runtimeWatchEntities(runtime) {
   if (!runtime || !RUNTIME_MODES.includes(runtime.mode) || runtime.mode === "disabled") return [];
   if (runtime.mode === "sensor") return runtime.runtime_entity ? [runtime.runtime_entity] : [];
-  return [runtime.load_entity, runtime.soc_entity].filter((entityId) => typeof entityId === "string" && entityId);
+  const entities = [];
+  if (runtime.load_entity) entities.push(runtime.load_entity);
+  const socSource = runtime.soc_source || (runtime.soc_value !== undefined && !runtime.soc_entity ? "manual" : "entity");
+  if (socSource !== "manual" && runtime.soc_entity) entities.push(runtime.soc_entity);
+  const capacitySource = runtime.capacity_source
+    || (runtime.capacity_kwh !== undefined ? "manual" : "auto");
+  if (capacitySource === "entity" && runtime.capacity_entity) entities.push(runtime.capacity_entity);
+  if (capacitySource === "calculated") {
+    const calculation = runtime.capacity_calculation
+      || (runtime.module_energy_kwh !== undefined || runtime.module_energy_entity ? "modules_x_energy" : "voltage_ah");
+    if (calculation === "voltage_ah") {
+      if (runtime.nominal_voltage_entity) entities.push(runtime.nominal_voltage_entity);
+      if (runtime.capacity_ah_entity) entities.push(runtime.capacity_ah_entity);
+    } else if (runtime.module_energy_entity) {
+      entities.push(runtime.module_energy_entity);
+    }
+  }
+  if (runtime.min_soc_source === "entity" && runtime.min_soc_entity) entities.push(runtime.min_soc_entity);
+  if (runtime.efficiency_source === "entity" && runtime.efficiency_entity) entities.push(runtime.efficiency_entity);
+  return [...new Set(entities.filter((entityId) => typeof entityId === "string" && entityId))];
 }
 
 function runtimeWatchSignature(hass, runtime) {
@@ -423,11 +747,13 @@ function runtimeRequestPayload(runtime) {
     if (runtime.runtime_entity) payload.runtime_entity = runtime.runtime_entity;
     return payload;
   }
-  if (runtime.load_entity) payload.load_entity = runtime.load_entity;
-  if (runtime.soc_entity) payload.soc_entity = runtime.soc_entity;
-  if (Number.isFinite(runtime.capacity_kwh)) payload.capacity_kwh = runtime.capacity_kwh;
-  if (Number.isFinite(runtime.min_soc)) payload.min_soc = runtime.min_soc;
-  if (Number.isFinite(runtime.efficiency)) payload.efficiency = runtime.efficiency;
+  for (const key of RUNTIME_STRING_FIELDS) {
+    if (key === "runtime_entity") continue;
+    if (typeof runtime[key] === "string" && runtime[key]) payload[key] = runtime[key];
+  }
+  for (const key of RUNTIME_NUMBER_FIELDS) {
+    if (Number.isFinite(runtime[key])) payload[key] = runtime[key];
+  }
   return payload;
 }
 
@@ -442,6 +768,12 @@ function runtimeDisabledData() {
     seconds: null,
     estimate: false,
     validUntil: null,
+    capacitySource: null,
+    capacityDetails: null,
+    profile: null,
+    recognition: null,
+    sources: {},
+    socManual: false,
   };
 }
 
@@ -456,6 +788,12 @@ function runtimeLoadingData(mode) {
     seconds: null,
     estimate: mode === "calculated",
     validUntil: null,
+    capacitySource: null,
+    capacityDetails: null,
+    profile: null,
+    recognition: null,
+    sources: {},
+    socManual: false,
   };
 }
 
@@ -472,17 +810,54 @@ function runtimeDataFromBackend(result, requestedMode) {
   let seconds = numberOrNull(result.value);
   const available = status === "ok" && seconds !== null && seconds >= 0;
   seconds = available ? Math.round(seconds) : null;
+  const details = result.capacity_details && typeof result.capacity_details === "object"
+    ? result.capacity_details
+    : null;
   return {
     visible: true,
     disabled: false,
     available,
     status: available ? "ok" : status,
+    backendStatus: status,
     source,
     mode,
     seconds,
     estimate,
     validUntil: numberOrNull(result.valid_until),
+    capacitySource: typeof result.capacity_source === "string"
+      ? result.capacity_source
+      : (details && typeof details.source === "string" ? details.source : null),
+    capacityDetails: details,
+    profile: result.profile && typeof result.profile === "object" ? result.profile : null,
+    recognition: result.recognition && typeof result.recognition === "object" ? result.recognition : null,
+    sources: result.sources && typeof result.sources === "object" ? result.sources : {},
+    socManual: result.soc_manual === true || Boolean(result.sources && result.sources.soc && result.sources.soc.manual === true),
+    availableProfiles: Array.isArray(result.available_profiles) ? result.available_profiles : null,
+    capacityKwh: numberOrNull(result.capacity_kwh),
+    minSocPercent: numberOrNull(result.min_soc_percent),
+    efficiencyPercent: numberOrNull(result.efficiency_percent),
   };
+}
+
+function formatKwh(value, lang) {
+  const number = numberOrNull(value);
+  if (number === null) return "—";
+  try {
+    return `${new Intl.NumberFormat(lang === "pl" ? "pl-PL" : "en-US", { maximumFractionDigits: 2 }).format(number)} kWh`;
+  } catch (error) {
+    return `${number} kWh`;
+  }
+}
+
+function runtimeSourceLabel(lang, source, labelKey) {
+  const s = STRINGS[lang] || STRINGS.en;
+  const key = labelKey || source;
+  if (key === "device_profile" || key === "profile") return s.editor_runtime_source_profile;
+  if (key === "entity") return s.editor_runtime_source_entity;
+  if (key === "calculated" || key === "calculated_bms") return s.editor_runtime_source_calculated;
+  if (key === "manual" || key === "legacy_default") return s.editor_runtime_source_manual;
+  if (key === "default") return s.editor_runtime_source_default;
+  return key || "—";
 }
 
 function canonicalEntityId(role) {
@@ -939,9 +1314,30 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
     runtimeData = model.runtime || { visible: true, available: false, status: "missing", source: "none", mode: "", seconds: null };
   }
   const runtimeEstimate = runtimeData.estimate === true || runtimeData.source === "estimate";
+  const runtimeDetails = {
+    capacitySource: runtimeData.capacitySource || null,
+    capacityDetails: runtimeData.capacityDetails || null,
+    profile: runtimeData.profile || null,
+    recognition: runtimeData.recognition || null,
+    sources: runtimeData.sources && typeof runtimeData.sources === "object" ? runtimeData.sources : {},
+    socManual: runtimeData.socManual === true,
+    capacityKwh: runtimeData.capacityKwh !== undefined ? runtimeData.capacityKwh : null,
+    minSocPercent: runtimeData.minSocPercent !== undefined ? runtimeData.minSocPercent : null,
+    efficiencyPercent: runtimeData.efficiencyPercent !== undefined ? runtimeData.efficiencyPercent : null,
+  };
+  const runtimeTooltipParts = [];
+  if (runtimeDetails.profile && runtimeDetails.profile.model) {
+    runtimeTooltipParts.push(`${runtimeDetails.profile.manufacturer || ""} ${runtimeDetails.profile.model}`.trim());
+  }
+  if (runtimeDetails.capacitySource) {
+    runtimeTooltipParts.push(runtimeSourceLabel(lang, runtimeDetails.capacitySource, runtimeDetails.sources.capacity && runtimeDetails.sources.capacity.label_key));
+  }
+  if (runtimeDetails.socManual) {
+    runtimeTooltipParts.push(`${s.editor_runtime_soc_source_label}: ${s.editor_runtime_source_manual}`);
+  }
   let runtime;
   if (runtimeData.visible === false) {
-    runtime = {
+    runtime = Object.assign({
       visible: false,
       available: false,
       state: "disabled",
@@ -953,9 +1349,10 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
       text: "—",
       message: "",
       seconds: null,
-    };
+      tooltip: "",
+    }, runtimeDetails);
   } else if (runtimeData.available) {
-    runtime = {
+    runtime = Object.assign({
       visible: true,
       available: true,
       state: "ok",
@@ -967,10 +1364,11 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
       text: formatHms(runtimeData.seconds),
       message: "",
       seconds: runtimeData.seconds,
-    };
+      tooltip: runtimeTooltipParts.join(" · "),
+    }, runtimeDetails);
   } else {
     const status = runtimeData.status || "unavailable";
-    runtime = {
+    runtime = Object.assign({
       visible: true,
       available: false,
       state: status,
@@ -986,7 +1384,8 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
           ? s.runtime_not_configured
           : s.runtime_no_data,
       seconds: null,
-    };
+      tooltip: runtimeTooltipParts.join(" · "),
+    }, runtimeDetails);
   }
 
   const calendar = calendarFor(now, timeZone);
@@ -1185,7 +1584,7 @@ function renderMarkup(vm, config, historyExpanded = true) {
     ? renderClock(vm.runtime.parts, "po-runtime-clock", vm.runtime.text)
     : `<span class="po-runtime-empty">—</span><span class="po-runtime-message">${escapeHtml(vm.runtime.message)}</span>`;
   const runtime = vm.runtime.visible
-    ? `<article class="po-tile po-runtime-tile${runtimeActive ? " po-tile--active" : ""}" data-role="battery-runtime" data-state="${escapeHtml(vm.runtime.state)}" data-active="${runtimeActive ? "true" : "false"}" data-source="${escapeHtml(vm.runtime.source)}" data-mode="${escapeHtml(vm.runtime.mode || "")}" data-estimate="${vm.runtime.estimate ? "true" : "false"}" aria-label="${escapeHtml(s.runtime_aria)}: ${escapeHtml(runtimeActive ? vm.runtime.text : vm.runtime.message)}">`
+    ? `<article class="po-tile po-runtime-tile${runtimeActive ? " po-tile--active" : ""}" data-role="battery-runtime" data-state="${escapeHtml(vm.runtime.state)}" data-active="${runtimeActive ? "true" : "false"}" data-source="${escapeHtml(vm.runtime.source)}" data-mode="${escapeHtml(vm.runtime.mode || "")}" data-estimate="${vm.runtime.estimate ? "true" : "false"}" data-capacity-source="${escapeHtml(vm.runtime.capacitySource || "")}" data-soc-source="${escapeHtml((vm.runtime.sources.soc && vm.runtime.sources.soc.source) || "")}" data-soc-manual="${vm.runtime.socManual ? "true" : "false"}" data-profile-id="${escapeHtml((vm.runtime.profile && vm.runtime.profile.id) || "")}"${vm.runtime.tooltip ? ` title="${escapeHtml(vm.runtime.tooltip)}"` : ""} aria-label="${escapeHtml(s.runtime_aria)}: ${escapeHtml(runtimeActive ? vm.runtime.text : vm.runtime.message)}">`
       + runtimeHead + runtimeBody + "</article>"
     : "";
 
@@ -1541,10 +1940,21 @@ class PowerOutagesCardEditor extends HTMLElement {
     this._hass = null;
     this._rendered = false;
     this._editorRuntime = null;
+    this._profilePreview = null;
+    this._profileOptions = null;
+    this._previewSeq = 0;
+    this._previewTimer = null;
+    this._previewClosed = false;
+    this._advancedOpen = false;
   }
 
   setConfig(config) {
-    this._config = normalizeConfig(config);
+    const previousRuntime = this._config ? JSON.stringify(this._config.runtime) : "";
+    const next = normalizeConfig(config);
+    this._config = next;
+    if (previousRuntime !== JSON.stringify(next.runtime)) {
+      this._profilePreview = null;
+    }
     this._rendered = false;
     this._render();
   }
@@ -1564,6 +1974,7 @@ class PowerOutagesCardEditor extends HTMLElement {
     for (const picker of this.shadowRoot.querySelectorAll("ha-entity-picker[data-runtime-field]")) {
       picker.hass = hass;
     }
+    this._schedulePreview();
   }
 
   get hass() {
@@ -1571,16 +1982,65 @@ class PowerOutagesCardEditor extends HTMLElement {
   }
 
   connectedCallback() {
+    this._previewClosed = false;
     if (this._config && !this._rendered) this._render();
+    else this._schedulePreview();
+  }
+
+  disconnectedCallback() {
+    this._previewClosed = true;
+    this._clearPreviewTimer();
+    this._previewSeq += 1;
+  }
+
+  _clearPreviewTimer() {
+    if (this._previewTimer !== null) {
+      clearTimeout(this._previewTimer);
+      this._previewTimer = null;
+    }
   }
 
   _effectiveRuntime() {
     if (!this._config) return null;
-    if (this._config.runtime) return Object.assign({}, this._config.runtime);
-    // Backward-compatible cards without a runtime section display the existing
-    // integration runtime sensor. The editor shows that effective mode until
-    // the user explicitly changes the runtime configuration.
-    return { mode: "sensor", runtime_entity: LEGACY_RUNTIME_ENTITY };
+    let runtime;
+    if (this._config.runtime) runtime = Object.assign({}, this._config.runtime);
+    else runtime = { mode: "sensor", runtime_entity: LEGACY_RUNTIME_ENTITY };
+    if (runtime.mode !== "calculated") return runtime;
+    if (!runtime.soc_source) {
+      runtime.soc_source = runtime.soc_value !== undefined && !runtime.soc_entity ? "manual" : "entity";
+    }
+    if (!runtime.capacity_source) {
+      const hasCalculationInput = runtime.capacity_calculation || runtime.capacity_entity
+        || runtime.module_energy_kwh !== undefined || runtime.module_energy_entity
+        || runtime.nominal_voltage_v !== undefined || runtime.nominal_voltage_entity
+        || runtime.capacity_ah !== undefined || runtime.capacity_ah_entity;
+      if (hasCalculationInput) runtime.capacity_source = "calculated";
+      else if (runtime.capacity_kwh !== undefined) runtime.capacity_source = "manual";
+      else runtime.capacity_source = "auto";
+    }
+    if (runtime.capacity_source === "profile") runtime.capacity_source = "auto";
+    if (runtime.capacity_source === "calculated") {
+      if (!runtime.capacity_calculation) {
+        runtime.capacity_calculation = runtime.module_energy_kwh !== undefined || runtime.module_energy_entity
+          ? "modules_x_energy"
+          : "voltage_ah";
+      }
+      if (!runtime.capacity_ah_scope) runtime.capacity_ah_scope = "bank";
+      if (!runtime.capacity_topology) runtime.capacity_topology = "parallel";
+    }
+    if (!runtime.min_soc_source) {
+      runtime.min_soc_source = runtime.min_soc !== undefined ? "manual" : "default";
+    }
+    if (runtime.min_soc === undefined) {
+      runtime.min_soc = runtime.min_soc_source === "default" ? RUNTIME_DEFAULT_MIN_SOC : runtime.min_soc;
+    }
+    if (!runtime.efficiency_source) {
+      runtime.efficiency_source = runtime.efficiency !== undefined ? "manual" : "default";
+    }
+    if (runtime.efficiency === undefined) {
+      runtime.efficiency = runtime.efficiency_source === "default" ? RUNTIME_DEFAULT_EFFICIENCY : runtime.efficiency;
+    }
+    return runtime;
   }
 
   _hasHaEntityPicker() {
@@ -1590,13 +2050,19 @@ class PowerOutagesCardEditor extends HTMLElement {
       && Boolean(customElements.get("ha-entity-picker"));
   }
 
-  _entityOptions(field) {
+  _domainsFor(field) {
+    return RUNTIME_ENTITY_DOMAINS[field] || ["sensor"];
+  }
+
+  _entityOptions(field, domains) {
     const s = STRINGS[resolveLanguage(this._config, this._hass)] || STRINGS.en;
     const selected = this._editorRuntime && this._editorRuntime[field] ? this._editorRuntime[field] : "";
     const states = (this._hass && this._hass.states) || {};
+    const allowedDomains = domains || this._domainsFor(field);
     const entries = [];
     for (const [entityId, state] of Object.entries(states)) {
-      if (!entityId.startsWith("sensor.")) continue;
+      const domain = entityId.split(".", 1)[0];
+      if (!allowedDomains.includes(domain)) continue;
       const attrs = (state && state.attributes) || {};
       const friendly = typeof attrs.friendly_name === "string" && attrs.friendly_name.trim()
         ? attrs.friendly_name.trim()
@@ -1614,31 +2080,219 @@ class PowerOutagesCardEditor extends HTMLElement {
     return html;
   }
 
-  _entityField(field, label, hint, lang) {
+  _entityField(field, label, hint, lang, domains) {
     const s = STRINGS[lang] || STRINGS.en;
     const value = this._editorRuntime && this._editorRuntime[field] ? this._editorRuntime[field] : "";
     const id = `po-runtime-${field}`;
+    const helpId = `${id}-help`;
+    const allowedDomains = domains || this._domainsFor(field);
     if (this._hasHaEntityPicker()) {
       return `<div class="po-field po-runtime-field" data-field-wrap="${field}">`
-        + `<ha-entity-picker id="${id}" data-runtime-field="${field}" data-runtime-kind="entity"></ha-entity-picker>`
-        + `<span class="po-field-help">${escapeHtml(hint)}</span></div>`;
+        + `<span class="po-field-label" id="${id}-label">${escapeHtml(label)}</span>`
+        + `<ha-entity-picker id="${id}" data-runtime-field="${field}" data-runtime-kind="entity" data-runtime-domains="${escapeHtml(allowedDomains.join(","))}" aria-labelledby="${id}-label" aria-describedby="${helpId}"></ha-entity-picker>`
+        + `<span class="po-field-help" id="${helpId}">${escapeHtml(hint)}</span></div>`;
     }
     return `<label class="po-field po-runtime-field" data-field-wrap="${field}">`
       + `<span class="po-field-label">${escapeHtml(label)}</span>`
-      + `<select id="${id}" data-runtime-field="${field}" data-runtime-kind="entity">${this._entityOptions(field)}</select>`
-      + `<span class="po-field-help">${escapeHtml(hint)}</span></label>`;
+      + `<select id="${id}" data-runtime-field="${field}" data-runtime-kind="entity" data-runtime-domains="${escapeHtml(allowedDomains.join(","))}" aria-describedby="${helpId}">${this._entityOptions(field, allowedDomains)}</select>`
+      + `<span class="po-field-help" id="${helpId}">${escapeHtml(hint)}</span></label>`;
   }
 
-  _numberField(field, label, hint) {
+  _numberField(field, label, hint, valueOverride, placeholderOverride) {
     const range = RUNTIME_NUMBER_RANGES[field];
-    const value = this._editorRuntime && Number.isFinite(this._editorRuntime[field])
-      ? String(this._editorRuntime[field])
-      : "";
-    const placeholder = String(RUNTIME_PROPOSAL_NUMBERS[field]);
-    return `<label class="po-field po-runtime-field" data-field-wrap="${field}">`
-      + `<span class="po-field-label">${escapeHtml(label)}</span>`
-      + `<input type="number" id="po-runtime-${field}" data-runtime-field="${field}" data-runtime-kind="number" min="${range.min}" max="${range.max}" step="${range.step}" value="${escapeHtml(value)}" placeholder="${escapeHtml(placeholder)}" inputmode="decimal">`
-      + `<span class="po-field-help">${escapeHtml(hint)}</span></label>`;
+    let value = "";
+    if (valueOverride !== undefined && valueOverride !== null) value = String(valueOverride);
+    else if (this._editorRuntime && Number.isFinite(this._editorRuntime[field])) value = String(this._editorRuntime[field]);
+    const placeholder = placeholderOverride !== undefined
+      ? String(placeholderOverride)
+      : (RUNTIME_PROPOSAL_NUMBERS[field] !== undefined ? String(RUNTIME_PROPOSAL_NUMBERS[field]) : "");
+    const id = `po-runtime-${field}`;
+    const helpId = `${id}-help`;
+    return `<div class="po-field po-runtime-field" data-field-wrap="${field}">`
+      + `<label class="po-field-label" for="${id}">${escapeHtml(label)}</label>`
+      + `<input type="number" id="${id}" data-runtime-field="${field}" data-runtime-kind="number" min="${range.min}" max="${range.max}" step="${range.step}" value="${escapeHtml(value)}" placeholder="${escapeHtml(placeholder)}" inputmode="decimal" aria-describedby="${helpId}">`
+      + `<span class="po-field-help" id="${helpId}">${escapeHtml(hint)}</span></div>`;
+  }
+
+  _selectField(field, label, hint, options, selectedValue) {
+    const runtime = this._editorRuntime || {};
+    const selected = selectedValue !== undefined ? selectedValue : runtime[field];
+    const id = `po-runtime-${field}`;
+    const helpId = `${id}-help`;
+    const optionHtml = options.map(([value, text]) => `<option value="${escapeHtml(value)}"${String(selected === undefined ? "" : selected) === value ? " selected" : ""}>${escapeHtml(text)}</option>`).join("");
+    return `<div class="po-field po-runtime-field" data-field-wrap="${field}">`
+      + `<label class="po-field-label" for="${id}">${escapeHtml(label)}</label>`
+      + `<select id="${id}" data-runtime-field="${field}" data-runtime-kind="select" aria-describedby="${helpId}">${optionHtml}</select>`
+      + `<span class="po-field-help" id="${helpId}">${escapeHtml(hint)}</span></div>`;
+  }
+
+  _profileList() {
+    const previewProfiles = this._profilePreview && Array.isArray(this._profilePreview.available_profiles)
+      ? this._profilePreview.available_profiles
+      : null;
+    if (previewProfiles && previewProfiles.length) return previewProfiles;
+    if (this._profileOptions && this._profileOptions.length) return this._profileOptions;
+    return RUNTIME_PROFILE_FALLBACK;
+  }
+
+  _profileMarkup(lang) {
+    const s = STRINGS[lang] || STRINGS.en;
+    const preview = this._profilePreview;
+    if (!preview) {
+      return `<p class="po-field-help po-runtime-profile-pending" data-runtime-profile-pending>${escapeHtml(s.editor_runtime_profile_not_loaded_hint)}</p>`;
+    }
+    if (preview.error) {
+      return `<p class="po-field-help po-runtime-warning" data-runtime-profile-error>${escapeHtml(s.editor_runtime_profile_preview_error)}</p>`;
+    }
+    const details = preview.capacity_details && typeof preview.capacity_details === "object"
+      ? preview.capacity_details
+      : null;
+    const recognition = preview.recognition && typeof preview.recognition === "object"
+      ? preview.recognition
+      : {};
+    if (details && details.source === "profile") {
+      const selected = details.selected_by_user === true;
+      const modules = details.modules !== undefined && details.modules !== null ? String(details.modules) : "—";
+      const rows = [
+        [s.editor_runtime_profile_manufacturer, details.manufacturer || "—"],
+        [s.editor_runtime_profile_model, details.model || "—"],
+        [s.editor_runtime_profile_nominal, formatKwh(details.nominal_energy_kwh, lang)],
+        [s.editor_runtime_profile_usable, details.usable_energy_kwh === null || details.usable_energy_kwh === undefined ? "—" : formatKwh(details.usable_energy_kwh, lang)],
+        [s.editor_runtime_profile_catalog, formatKwh(details.catalog_capacity_kwh, lang)],
+        [s.editor_runtime_profile_calculated, formatKwh(details.calculation_capacity_kwh, lang)],
+        [s.editor_runtime_profile_modules, modules],
+        [s.editor_runtime_profile_source, selected ? s.editor_runtime_profile_source_selected : s.editor_runtime_profile_source_device],
+      ];
+      return `<div class="po-runtime-profile" data-runtime-profile-info data-profile-id="${escapeHtml(details.profile_id || "")}">`
+        + `<p class="po-runtime-profile-title">${escapeHtml(s.editor_runtime_profile_detected)}</p>`
+        + `<dl class="po-runtime-profile-list">${rows.map(([key, value]) => `<div class="po-runtime-profile-row"><dt>${escapeHtml(key)}</dt><dd>${escapeHtml(value)}</dd></div>`).join("")}</dl>`
+        + "</div>";
+    }
+    if (details) {
+      const label = runtimeSourceLabel(lang, details.source, details.label_key);
+      return `<div class="po-runtime-profile po-runtime-capacity-info" data-runtime-capacity-info>`
+        + `<p class="po-runtime-profile-title">${escapeHtml(s.editor_runtime_capacity_source_label)}: ${escapeHtml(label)}</p>`
+        + `<p class="po-field-help">${escapeHtml(s.editor_runtime_profile_calculated)}: ${escapeHtml(formatKwh(details.capacity_kwh, lang))}</p></div>`;
+    }
+    if (recognition.status === "unknown_device") {
+      return `<div class="po-runtime-warning" data-runtime-profile-warning data-recognition-status="unknown_device">`
+        + `<p class="po-runtime-warning-title">${escapeHtml(s.editor_runtime_profile_unknown_title)}</p>`
+        + `<p class="po-field-help">${escapeHtml(s.editor_runtime_profile_no_device_hint)}</p></div>`;
+    }
+    if (recognition.status === "unknown_battery_model" || recognition.status === "ambiguous" || recognition.ambiguous === true) {
+      const inverter = recognition.inverter && recognition.inverter.model
+        ? `<p class="po-field-help">${escapeHtml(t(lang, "editor_runtime_profile_inverter", { model: recognition.inverter.model }))}</p>`
+        : "";
+      return `<div class="po-runtime-warning" data-runtime-profile-warning data-recognition-status="${escapeHtml(recognition.status || "unknown_battery_model")}">`
+        + `<p class="po-runtime-warning-title">${escapeHtml(s.editor_runtime_profile_unknown_title)}</p>`
+        + inverter
+        + `<p class="po-field-help">${escapeHtml(s.editor_runtime_profile_unknown_hint)}</p></div>`;
+    }
+    return `<p class="po-field-help po-runtime-profile-pending" data-runtime-profile-pending>${escapeHtml(s.editor_runtime_profile_not_loaded_hint)}</p>`;
+  }
+
+  _sourcesMarkup(lang) {
+    const s = STRINGS[lang] || STRINGS.en;
+    const preview = this._profilePreview;
+    const sources = preview && preview.sources && typeof preview.sources === "object" ? preview.sources : null;
+    if (!sources) return "";
+    const rows = [];
+    const pushRow = (key, value) => {
+      if (!value) return;
+      rows.push(`<div class="po-runtime-source-row" data-source-parameter="${key}"><dt>${escapeHtml(value.label)}</dt><dd>${escapeHtml(value.detail)}</dd></div>`);
+    };
+    if (sources.load) {
+      const label = runtimeSourceLabel(lang, sources.load.source, sources.load.label_key);
+      const detail = `${label}${sources.load.entity_id ? ` · ${sources.load.entity_id}` : ""}`;
+      pushRow("load", { label: s.editor_runtime_load_label, detail });
+    }
+    if (sources.soc) {
+      const label = runtimeSourceLabel(lang, sources.soc.source, sources.soc.label_key);
+      const value = Number.isFinite(sources.soc.value) ? `${sources.soc.value} %` : "—";
+      const manual = sources.soc.manual === true
+        ? ` (${s.editor_runtime_source_static_soc})`
+        : (sources.soc.entity_id ? ` · ${sources.soc.entity_id}` : "");
+      pushRow("soc", { label: s.editor_runtime_soc_source_label, detail: `${label} · ${value}${manual}` });
+    }
+    if (sources.capacity) {
+      const label = runtimeSourceLabel(lang, sources.capacity.source, sources.capacity.label_key);
+      const value = formatKwh(sources.capacity.capacity_kwh !== undefined ? sources.capacity.capacity_kwh : preview.capacity_kwh, lang);
+      const modules = sources.capacity.modules ? ` · ${s.editor_runtime_profile_modules}: ${sources.capacity.modules}` : "";
+      pushRow("capacity", { label: s.editor_runtime_capacity_source_label, detail: `${label} · ${value}${modules}` });
+    }
+    if (sources.min_soc) {
+      const label = runtimeSourceLabel(lang, sources.min_soc.source, sources.min_soc.label_key);
+      const value = Number.isFinite(sources.min_soc.value) ? `${sources.min_soc.value} %` : "—";
+      pushRow("min_soc", { label: s.editor_runtime_min_soc_source_label, detail: `${label} · ${value}` });
+    }
+    if (sources.efficiency) {
+      const label = runtimeSourceLabel(lang, sources.efficiency.source, sources.efficiency.label_key);
+      const value = Number.isFinite(sources.efficiency.value) ? `${sources.efficiency.value} %` : "—";
+      pushRow("efficiency", { label: s.editor_runtime_efficiency_source_label, detail: `${label} · ${value}` });
+    }
+    if (!rows.length) return "";
+    return `<div class="po-runtime-sources" data-runtime-sources>`
+      + `<p class="po-runtime-profile-title">${escapeHtml(s.editor_runtime_sources_title)}</p>`
+      + `<dl class="po-runtime-sources-list">${rows.join("")}</dl></div>`;
+  }
+
+  _refreshPreviewDom() {
+    if (!this._rendered || !this.shadowRoot) return;
+    const lang = resolveLanguage(this._config, this._hass);
+    const profileSlot = this.shadowRoot.querySelector("[data-runtime-profile-slot]");
+    if (profileSlot) profileSlot.innerHTML = this._profileMarkup(lang);
+    const sourcesSlot = this.shadowRoot.querySelector("[data-runtime-sources-slot]");
+    if (sourcesSlot) sourcesSlot.innerHTML = this._sourcesMarkup(lang);
+  }
+
+  _schedulePreview() {
+    this._clearPreviewTimer();
+    const seq = ++this._previewSeq;
+    const runtime = this._editorRuntime;
+    if (!runtime || runtime.mode !== "calculated" || this._previewClosed) {
+      this._profilePreview = null;
+      return;
+    }
+    const hass = this._hass;
+    if (!hass || typeof hass.callWS !== "function") return;
+    this._previewTimer = setTimeout(() => {
+      this._previewTimer = null;
+      if (seq !== this._previewSeq || this._previewClosed) return;
+      this._requestPreview(seq);
+    }, 0);
+  }
+
+  _requestPreview(seq) {
+    const hass = this._hass;
+    const runtime = this._editorRuntime;
+    if (!hass || !runtime || runtime.mode !== "calculated") return;
+    let promise;
+    try {
+      promise = hass.callWS(runtimeRequestPayload(runtime));
+    } catch (error) {
+      this._profilePreview = { error: true };
+      this._refreshPreviewDom();
+      return;
+    }
+    Promise.resolve(promise).then(
+      (result) => {
+        if (seq !== this._previewSeq || this._previewClosed) return;
+        if (!result || typeof result !== "object") {
+          this._profilePreview = { error: true };
+        } else {
+          this._profilePreview = result;
+          if (Array.isArray(result.available_profiles) && result.available_profiles.length) {
+            this._profileOptions = result.available_profiles;
+          }
+        }
+        this._refreshPreviewDom();
+      },
+      () => {
+        if (seq !== this._previewSeq || this._previewClosed) return;
+        this._profilePreview = { error: true };
+        this._refreshPreviewDom();
+      },
+    );
   }
 
   _runtimeFieldsMarkup(lang) {
@@ -1650,19 +2304,140 @@ class PowerOutagesCardEditor extends HTMLElement {
         s.editor_runtime_entity_label,
         s.editor_runtime_entity_hint,
         lang,
+        ["sensor"],
       );
     }
-    if (runtime.mode === "calculated") {
-      return `<p class="po-field-help po-runtime-calculated-hint">${escapeHtml(s.editor_runtime_calculated_hint)}</p>`
-        + `<div class="po-runtime-calculated" data-runtime-group="calculated">`
-        + this._entityField("load_entity", s.editor_runtime_load_label, s.editor_runtime_load_hint, lang)
-        + this._entityField("soc_entity", s.editor_runtime_soc_label, s.editor_runtime_soc_hint, lang)
-        + this._numberField("capacity_kwh", s.editor_runtime_capacity_label, s.editor_runtime_capacity_hint)
-        + this._numberField("min_soc", s.editor_runtime_min_soc_label, s.editor_runtime_min_soc_hint)
-        + this._numberField("efficiency", s.editor_runtime_efficiency_label, s.editor_runtime_efficiency_hint)
-        + "</div>";
+    if (runtime.mode !== "calculated") {
+      return `<p class="po-field-help po-runtime-disabled">${escapeHtml(s.editor_runtime_disabled_hint)}</p>`;
     }
-    return `<p class="po-field-help po-runtime-disabled">${escapeHtml(s.editor_runtime_disabled_hint)}</p>`;
+    const socSource = runtime.soc_source || "entity";
+    const socMarkup = socSource === "manual"
+      ? this._numberField(
+        "soc_value",
+        s.editor_runtime_soc_value_label,
+        s.editor_runtime_soc_value_hint,
+        Number.isFinite(runtime.soc_value) ? runtime.soc_value : "",
+        "80",
+      )
+      : this._entityField("soc_entity", s.editor_runtime_soc_label, s.editor_runtime_soc_hint, lang, ["sensor"]);
+    const measurements = `<fieldset class="po-runtime-group" data-runtime-group="measurements">`
+      + `<legend class="po-runtime-group-title">${escapeHtml(s.editor_runtime_measurements_title)}</legend>`
+      + this._entityField("load_entity", s.editor_runtime_load_label, s.editor_runtime_load_hint, lang, ["sensor"])
+      + this._selectField("soc_source", s.editor_runtime_soc_source_label, s.editor_runtime_soc_source_hint, [
+        ["entity", s.editor_runtime_soc_source_entity],
+        ["manual", s.editor_runtime_soc_source_manual],
+      ], socSource)
+      + socMarkup
+      + "</fieldset>";
+
+    const capacitySource = runtime.capacity_source || "auto";
+    let capacityMarkup = this._selectField("capacity_source", s.editor_runtime_capacity_source_label, s.editor_runtime_capacity_source_hint, [
+      ["auto", s.editor_runtime_capacity_source_auto],
+      ["entity", s.editor_runtime_capacity_source_entity],
+      ["calculated", s.editor_runtime_capacity_source_calculated],
+      ["manual", s.editor_runtime_capacity_source_manual],
+    ], capacitySource);
+    if (capacitySource === "auto") {
+      const profileList = this._profileList();
+      const profileOptions = [["", s.editor_runtime_profile_auto]].concat(profileList.map((profile) => [
+        profile.id,
+        `${profile.manufacturer || ""} ${profile.model || profile.id}`.trim(),
+      ]));
+      if (runtime.profile && !profileOptions.some(([value]) => value === runtime.profile)) {
+        profileOptions.push([runtime.profile, runtime.profile]);
+      }
+      const previewDetails = this._profilePreview && this._profilePreview.capacity_details
+        ? this._profilePreview.capacity_details
+        : null;
+      const previewProfile = this._profilePreview && this._profilePreview.profile
+        ? this._profilePreview.profile
+        : null;
+      const detectedModules = previewDetails && previewDetails.source === "profile" && previewDetails.modules !== undefined
+        ? previewDetails.modules
+        : null;
+      const defaultModules = Number.isFinite(runtime.modules)
+        ? runtime.modules
+        : (detectedModules !== null
+          ? detectedModules
+          : ((previewProfile && previewProfile.default_modules) || 1));
+      capacityMarkup += this._selectField("profile", s.editor_runtime_profile_label, s.editor_runtime_profile_hint, profileOptions, runtime.profile || "");
+      capacityMarkup += `<div data-runtime-profile-slot>${this._profileMarkup(lang)}</div>`;
+      capacityMarkup += this._numberField("modules", s.editor_runtime_module_count_label, s.editor_runtime_module_count_hint, defaultModules, "1");
+    } else if (capacitySource === "entity") {
+      capacityMarkup += this._entityField("capacity_entity", s.editor_runtime_capacity_entity_label, s.editor_runtime_capacity_entity_hint, lang, ["sensor"]);
+      capacityMarkup += `<div data-runtime-profile-slot>${this._profileMarkup(lang)}</div>`;
+    } else if (capacitySource === "calculated") {
+      const calculation = runtime.capacity_calculation
+        || (runtime.module_energy_kwh !== undefined || runtime.module_energy_entity ? "modules_x_energy" : "voltage_ah");
+      capacityMarkup += this._selectField("capacity_calculation", s.editor_runtime_calculation_label, s.editor_runtime_calculation_hint, [
+        ["voltage_ah", s.editor_runtime_calculation_voltage_ah],
+        ["modules_x_energy", s.editor_runtime_calculation_modules_energy],
+      ], calculation);
+      if (calculation === "voltage_ah") {
+        capacityMarkup += this._entityField("nominal_voltage_entity", s.editor_runtime_nominal_voltage_entity_label, s.editor_runtime_nominal_voltage_entity_hint, lang, ["sensor"]);
+        capacityMarkup += this._numberField("nominal_voltage_v", s.editor_runtime_nominal_voltage_label, s.editor_runtime_nominal_voltage_hint, undefined, "51.2");
+        capacityMarkup += this._entityField("capacity_ah_entity", s.editor_runtime_capacity_ah_entity_label, s.editor_runtime_capacity_ah_entity_hint, lang, ["sensor"]);
+        capacityMarkup += this._numberField("capacity_ah", s.editor_runtime_capacity_ah_label, s.editor_runtime_capacity_ah_hint, undefined, "314");
+        capacityMarkup += this._selectField("capacity_ah_scope", s.editor_runtime_ah_scope_label, s.editor_runtime_ah_scope_hint, [
+          ["bank", s.editor_runtime_ah_scope_bank],
+          ["module", s.editor_runtime_ah_scope_module],
+        ], runtime.capacity_ah_scope || "bank");
+      } else {
+        capacityMarkup += this._entityField("module_energy_entity", s.editor_runtime_modules_energy_entity_label, s.editor_runtime_modules_energy_entity_hint, lang, ["sensor"]);
+        capacityMarkup += this._numberField("module_energy_kwh", s.editor_runtime_module_energy_label, s.editor_runtime_module_energy_hint, undefined, "16");
+      }
+      capacityMarkup += this._selectField("capacity_topology", s.editor_runtime_topology_label, s.editor_runtime_topology_hint, [
+        ["parallel", s.editor_runtime_topology_parallel],
+        ["series", s.editor_runtime_topology_series],
+      ], runtime.capacity_topology || "parallel");
+      capacityMarkup += this._numberField("modules", s.editor_runtime_module_count_label, s.editor_runtime_module_count_hint, Number.isFinite(runtime.modules) ? runtime.modules : "", "1");
+      capacityMarkup += `<div data-runtime-profile-slot>${this._profileMarkup(lang)}</div>`;
+    } else {
+      capacityMarkup += this._numberField("capacity_kwh", s.editor_runtime_capacity_label, s.editor_runtime_capacity_hint, undefined, "");
+      capacityMarkup += `<div data-runtime-profile-slot>${this._profileMarkup(lang)}</div>`;
+    }
+    const storage = `<fieldset class="po-runtime-group" data-runtime-group="storage">`
+      + `<legend class="po-runtime-group-title">${escapeHtml(s.editor_runtime_storage_title)}</legend>`
+      + capacityMarkup
+      + "</fieldset>";
+
+    const minSource = runtime.min_soc_source || "default";
+    const efficiencySource = runtime.efficiency_source || "default";
+    const minSocValue = Number.isFinite(runtime.min_soc)
+      ? runtime.min_soc
+      : RUNTIME_DEFAULT_MIN_SOC;
+    const efficiencyValue = Number.isFinite(runtime.efficiency)
+      ? runtime.efficiency
+      : RUNTIME_DEFAULT_EFFICIENCY;
+    const minSourceMarkup = minSource === "entity"
+      ? this._entityField("min_soc_entity", s.editor_runtime_min_soc_entity_label, s.editor_runtime_min_soc_entity_hint, lang, ["sensor", "number"])
+      : this._numberField("min_soc", s.editor_runtime_min_soc_label, s.editor_runtime_min_soc_hint, minSocValue, "10");
+    const efficiencySourceMarkup = efficiencySource === "entity"
+      ? this._entityField("efficiency_entity", s.editor_runtime_efficiency_entity_label, s.editor_runtime_efficiency_entity_hint, lang, ["sensor", "number"])
+      : this._numberField("efficiency", s.editor_runtime_efficiency_label, s.editor_runtime_efficiency_hint, efficiencyValue, "95");
+    const advancedOpen = this._advancedOpen || minSource !== "default" || efficiencySource !== "default";
+    const advanced = `<details class="po-runtime-advanced" data-runtime-group="advanced" data-runtime-advanced${advancedOpen ? " open" : ""}>`
+      + `<summary class="po-runtime-advanced-summary">${escapeHtml(s.editor_runtime_advanced_title)}<span class="po-field-help">${escapeHtml(s.editor_runtime_advanced_summary_hint)}</span></summary>`
+      + `<div class="po-runtime-advanced-body">`
+      + this._selectField("min_soc_source", s.editor_runtime_min_soc_source_label, s.editor_runtime_min_soc_source_hint, [
+        ["default", s.editor_runtime_min_soc_source_default],
+        ["manual", s.editor_runtime_min_soc_source_manual],
+        ["entity", s.editor_runtime_min_soc_source_entity],
+      ], minSource)
+      + minSourceMarkup
+      + this._selectField("efficiency_source", s.editor_runtime_efficiency_source_label, s.editor_runtime_efficiency_source_hint, [
+        ["default", s.editor_runtime_efficiency_source_default],
+        ["manual", s.editor_runtime_efficiency_source_manual],
+        ["entity", s.editor_runtime_efficiency_source_entity],
+      ], efficiencySource)
+      + efficiencySourceMarkup
+      + "</div></details>";
+
+    return `<p class="po-field-help po-runtime-calculated-hint">${escapeHtml(s.editor_runtime_calculated_hint)}</p>`
+      + `<div class="po-runtime-calculated" data-runtime-group="calculated">`
+      + measurements + storage + advanced
+      + `<div data-runtime-sources-slot>${this._sourcesMarkup(lang)}</div>`
+      + "</div>";
   }
 
   _render() {
@@ -1692,6 +2467,7 @@ class PowerOutagesCardEditor extends HTMLElement {
       + `<label class="po-field po-field--check"><input type="checkbox" data-key="compact"${cfg.compact ? " checked" : ""}><span>${escapeHtml(s.editor_compact)}</span></label>`
       + `<section class="po-editor-section po-runtime-section" data-section="runtime" aria-labelledby="po-runtime-heading">`
       + `<h4 class="po-editor-section-title" id="po-runtime-heading">${escapeHtml(s.editor_runtime_section)}</h4>`
+      + `<p class="po-field-help po-runtime-section-description">${escapeHtml(s.editor_runtime_description)}</p>`
       + `<label class="po-field po-runtime-field" data-field-wrap="mode"><span class="po-field-label">${escapeHtml(s.editor_runtime_mode)}</span>`
       + `<select id="po-runtime-mode" data-runtime-field="mode" data-runtime-kind="mode" aria-describedby="po-runtime-mode-help">${runtimeModeOptions}</select>`
       + `<span class="po-field-help" id="po-runtime-mode-help">${escapeHtml(s.editor_runtime_mode_hint)}</span></label>`
@@ -1704,6 +2480,9 @@ class PowerOutagesCardEditor extends HTMLElement {
     }
     const modeSelect = this.shadowRoot.querySelector('[data-runtime-field="mode"]');
     if (modeSelect) modeSelect.addEventListener("change", (event) => this._onRuntimeModeChange(event));
+    for (const element of this.shadowRoot.querySelectorAll("[data-runtime-kind='select']")) {
+      element.addEventListener("change", (event) => this._onRuntimeSelectChange(event));
+    }
     for (const element of this.shadowRoot.querySelectorAll("[data-runtime-kind='entity']")) {
       if (element.tagName && element.tagName.toLowerCase() === "select") {
         element.addEventListener("change", (event) => {
@@ -1717,10 +2496,16 @@ class PowerOutagesCardEditor extends HTMLElement {
         runtime_entity: s.editor_runtime_entity_label,
         load_entity: s.editor_runtime_load_label,
         soc_entity: s.editor_runtime_soc_label,
+        capacity_entity: s.editor_runtime_capacity_entity_label,
+        nominal_voltage_entity: s.editor_runtime_nominal_voltage_entity_label,
+        capacity_ah_entity: s.editor_runtime_capacity_ah_entity_label,
+        module_energy_entity: s.editor_runtime_modules_energy_entity_label,
+        min_soc_entity: s.editor_runtime_min_soc_entity_label,
+        efficiency_entity: s.editor_runtime_efficiency_entity_label,
       };
       element.hass = this._hass;
       element.value = this._editorRuntime && this._editorRuntime[field] ? this._editorRuntime[field] : "";
-      element.includeDomains = ["sensor"];
+      element.includeDomains = this._domainsFor(field);
       element.label = labelMap[field] || field;
       element.addEventListener("value-changed", (event) => {
         const value = event && event.detail && typeof event.detail.value === "string"
@@ -1732,7 +2517,13 @@ class PowerOutagesCardEditor extends HTMLElement {
     for (const element of this.shadowRoot.querySelectorAll("[data-runtime-kind='number']")) {
       element.addEventListener("change", (event) => this._onRuntimeNumberChange(event));
     }
+    for (const element of this.shadowRoot.querySelectorAll("[data-runtime-advanced]")) {
+      element.addEventListener("toggle", () => {
+        this._advancedOpen = Boolean(element.open);
+      });
+    }
     this._rendered = true;
+    this._schedulePreview();
   }
 
   _emitConfigChanged() {
@@ -1751,10 +2542,13 @@ class PowerOutagesCardEditor extends HTMLElement {
     } catch (error) {
       return;
     }
-    this._editorRuntime = this._config.runtime ? Object.assign({}, this._config.runtime) : this._effectiveRuntime();
+    this._profilePreview = null;
+    this._editorRuntime = this._effectiveRuntime();
     if (rerender) {
       this._rendered = false;
       this._render();
+    } else {
+      this._schedulePreview();
     }
     this._emitConfigChanged();
   }
@@ -1765,12 +2559,66 @@ class PowerOutagesCardEditor extends HTMLElement {
     const mode = target && typeof target.value === "string" ? target.value : "";
     if (!RUNTIME_MODES.includes(mode)) return;
     const next = runtimeWithProposals(this._hass, Object.assign({}, this._editorRuntime, { mode }));
+    if (mode !== "calculated") {
+      this._profilePreview = null;
+      this._clearPreviewTimer();
+      this._previewSeq += 1;
+    }
+    this._commitRuntime(next, true);
+  }
+
+  _onRuntimeSelectChange(event) {
+    if (!this._config || !this._editorRuntime) return;
+    const target = event && event.currentTarget ? event.currentTarget : event && event.target;
+    const field = target && target.dataset ? target.dataset.runtimeField : "";
+    const value = target && typeof target.value === "string" ? target.value : "";
+    if (!field) return;
+    const next = Object.assign({}, this._editorRuntime);
+    if (field === "profile") {
+      if (value) next.profile = value;
+      else delete next.profile;
+      this._commitRuntime(next, true);
+      return;
+    }
+    const allowed = {
+      soc_source: SOC_SOURCES,
+      capacity_source: CAPACITY_SOURCES,
+      capacity_calculation: CAPACITY_CALCULATIONS,
+      capacity_ah_scope: CAPACITY_SCOPES,
+      capacity_topology: CAPACITY_TOPOLOGIES,
+      min_soc_source: MIN_SOC_SOURCES,
+      efficiency_source: EFFICIENCY_SOURCES,
+    };
+    if (!allowed[field] || !allowed[field].includes(value)) return;
+    next[field] = value;
+    if (field === "soc_source" && value === "entity") {
+      if (!next.soc_entity && hasEntityState(this._hass, RUNTIME_PROPOSAL_ENTITIES.soc)) {
+        next.soc_entity = RUNTIME_PROPOSAL_ENTITIES.soc;
+      }
+    }
+    if (field === "capacity_source" && value === "calculated") {
+      if (!next.capacity_calculation) {
+        next.capacity_calculation = next.module_energy_kwh !== undefined || next.module_energy_entity
+          ? "modules_x_energy"
+          : "voltage_ah";
+      }
+      if (!next.capacity_ah_scope) next.capacity_ah_scope = "bank";
+      if (!next.capacity_topology) next.capacity_topology = "parallel";
+    }
+    if (field === "min_soc_source") {
+      if (value === "default") next.min_soc = RUNTIME_DEFAULT_MIN_SOC;
+      else if (!Number.isFinite(next.min_soc)) next.min_soc = RUNTIME_DEFAULT_MIN_SOC;
+    }
+    if (field === "efficiency_source") {
+      if (value === "default") next.efficiency = RUNTIME_DEFAULT_EFFICIENCY;
+      else if (!Number.isFinite(next.efficiency)) next.efficiency = RUNTIME_DEFAULT_EFFICIENCY;
+    }
     this._commitRuntime(next, true);
   }
 
   _onRuntimeEntityValue(field, rawValue) {
-    if (!this._config || !this._editorRuntime || this._editorRuntime.mode === "disabled") return;
-    if (!["runtime_entity", "load_entity", "soc_entity"].includes(field)) return;
+    if (!this._config || !this._editorRuntime || this._editorRuntime.mode !== "calculated") return;
+    if (!RUNTIME_ENTITY_FIELDS.includes(field)) return;
     const next = Object.assign({}, this._editorRuntime);
     const value = typeof rawValue === "string" ? rawValue.trim() : "";
     if (value) next[field] = value;
@@ -1788,19 +2636,32 @@ class PowerOutagesCardEditor extends HTMLElement {
     const raw = target.value === null || target.value === undefined ? "" : String(target.value).trim();
     const next = Object.assign({}, this._editorRuntime);
     if (raw === "") {
+      if (field === "min_soc" || field === "efficiency") {
+        if (target.setCustomValidity) target.setCustomValidity(s.editor_runtime_invalid_number);
+        if (typeof target.reportValidity === "function") target.reportValidity();
+        return;
+      }
       if (target.setCustomValidity) target.setCustomValidity("");
       delete next[field];
       this._commitRuntime(next, false);
       return;
     }
     const value = Number(raw);
-    if (!Number.isFinite(value) || value < range.min || value > range.max) {
+    const integerRequired = field === "modules";
+    if (!Number.isFinite(value) || value < range.min || value > range.max || (integerRequired && !Number.isInteger(value))) {
       if (target.setCustomValidity) target.setCustomValidity(s.editor_runtime_invalid_number);
       if (typeof target.reportValidity === "function") target.reportValidity();
       return;
     }
     if (target.setCustomValidity) target.setCustomValidity("");
     next[field] = value;
+    if (field === "min_soc") next.min_soc_source = "manual";
+    if (field === "efficiency") next.efficiency_source = "manual";
+    const sourceField = field === "min_soc" ? "min_soc_source" : (field === "efficiency" ? "efficiency_source" : null);
+    if (sourceField && this.shadowRoot) {
+      const sourceSelect = this.shadowRoot.querySelector(`select[data-runtime-field='${sourceField}']`);
+      if (sourceSelect) sourceSelect.value = "manual";
+    }
     this._commitRuntime(next, false);
   }
 
@@ -1836,6 +2697,18 @@ const INTERNALS = {
   RUNTIME_PROPOSAL_ENTITIES,
   RUNTIME_PROPOSAL_NUMBERS,
   RUNTIME_NUMBER_RANGES,
+  RUNTIME_DEFAULT_MIN_SOC,
+  RUNTIME_DEFAULT_EFFICIENCY,
+  RUNTIME_PROFILE_FALLBACK,
+  SOC_SOURCES,
+  CAPACITY_SOURCES,
+  CAPACITY_CALCULATIONS,
+  CAPACITY_SCOPES,
+  CAPACITY_TOPOLOGIES,
+  MIN_SOC_SOURCES,
+  EFFICIENCY_SOURCES,
+  formatKwh,
+  runtimeSourceLabel,
   mdiIcon,
   normalizeLanguage,
   resolveLanguage,

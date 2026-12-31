@@ -89,7 +89,7 @@ function count(haystack, needle) {
 // ---------------------------------------------------------------------------
 // Registration & metadata
 // ---------------------------------------------------------------------------
-ok(I.VERSION === pkg.version && pkg.version === "2.1.0", "runtime version matches package.json");
+ok(I.VERSION === pkg.version, "runtime version matches package.json");
 ok(I.CARD_TYPE === "power-outages-card" && I.EDITOR_TYPE === "power-outages-card-editor", "custom element names");
 equal(definedElements.map(([name]) => name), ["power-outages-card", "power-outages-card-editor"], "custom elements registered");
 ok(context.window.customCards.length === 1, "customCards entry registered");

@@ -73,19 +73,38 @@ for (const marker of [
   'data-runtime-field="mode"',
   'data-runtime-field="${field}"',
   'this._entityField(',
-  '"runtime_entity",',
-  '"load_entity", s.editor_runtime_load_label',
-  '"soc_entity", s.editor_runtime_soc_label',
-  'this._numberField("capacity_kwh"',
-  'this._numberField("min_soc"',
-  'this._numberField("efficiency"',
+  'this._selectField(',
+  'this._numberField(',
   '"runtime_entity",',
   'ha-entity-picker',
   'runtimeWithProposals',
-  'editor_runtime_section: "Czas podtrzymania"',
-  'editor_runtime_section: "Backup runtime"',
+  'RUNTIME_PROFILE_FALLBACK',
+  'CAPACITY_SOURCES',
+  'SOC_SOURCES',
+  'MIN_SOC_SOURCES',
+  'EFFICIENCY_SOURCES',
+  'runtimeSourceLabel(',
+  'formatKwh(',
+  'data-runtime-group="measurements"',
+  'data-runtime-group="storage"',
+  'data-runtime-group="advanced"',
+  'data-runtime-advanced',
+  'data-runtime-profile-slot',
+  'data-runtime-sources-slot',
+  'editor_runtime_section: "Czas zasilania z magazynu"',
+  'editor_runtime_section: "Battery backup time"',
   'editor_runtime_mode_calculated: "Automatyczne obliczanie"',
   'editor_runtime_mode_calculated: "Automatic calculation"',
+  'editor_runtime_description: "Określ, jak szacować czas zasilania domu z baterii podczas awarii sieci."',
+  'editor_runtime_description: "Choose how to estimate how long the house runs on battery during a grid outage."',
+  'editor_runtime_profile_unknown_title',
+  'editor_runtime_advanced_title',
+  'editor_runtime_source_profile',
+  'SE-F16-C LV',
+  'capacity_source',
+  'soc_source',
+  'min_soc_source',
+  'efficiency_source',
 ]) {
   check(source.includes(marker), `per-card runtime/editor marker present: ${marker}`);
 }
@@ -167,10 +186,10 @@ for (const [name, file] of [["README.md", readme], ["README.pl.md", readmePl]]) 
   check(file.includes("[CREDITS.md](CREDITS.md)"), `${name} links CREDITS.md`);
   check(file.includes("(LICENSE)"), `${name} links the licence`);
 }
-for (const section of ["## What you get", "## Installation", "### Requirements", "### HACS or Home Assistant Marketplace", "### Manual installation", "## Configuration", "## Battery runtime", "## Add the card to your dashboard", "## Appearance", "## Notifications", "## FAQ and troubleshooting", "## Updating", "## Credits", "## License"]) {
+for (const section of ["## What you get", "## Installation", "### Requirements", "### HACS or Home Assistant Marketplace", "### Manual installation", "## Configuration", "## Battery backup time", "## Add the card to your dashboard", "## Appearance", "## Notifications", "## FAQ and troubleshooting", "## Updating", "## Credits", "## License"]) {
   check(readme.includes(section), `README section ${section}`);
 }
-for (const section of ["## Najważniejsze funkcje", "## Instalacja", "### Wymagania", "### HACS lub Home Assistant Marketplace", "### Instalacja ręczna", "## Konfiguracja", "## Czas podtrzymania", "## Dodanie karty do dashboardu", "## Wygląd", "## Powiadomienia", "## Najczęstsze pytania i rozwiązywanie problemów", "## Aktualizacja", "## Podziękowania", "## Licencja"]) {
+for (const section of ["## Najważniejsze funkcje", "## Instalacja", "### Wymagania", "### HACS lub Home Assistant Marketplace", "### Instalacja ręczna", "## Konfiguracja", "## Czas zasilania z magazynu", "## Dodanie karty do dashboardu", "## Wygląd", "## Powiadomienia", "## Najczęstsze pytania i rozwiązywanie problemów", "## Aktualizacja", "## Podziękowania", "## Licencja"]) {
   check(readmePl.includes(section), `Polish README section ${section}`);
 }
 const headings = (text) => [...text.matchAll(/^(#+) /gm)].map((match) => match[1].length);

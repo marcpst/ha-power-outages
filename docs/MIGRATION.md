@@ -1,7 +1,7 @@
 # Migrating from the legacy outage archive
 
 This short guide is for installations that used the earlier YAML/script outage solution. It
-maps that solution to the `power_outages` integration (current version **2.1.0**) and shows how
+maps that solution to the `power_outages` integration (current version **2.2.0**) and shows how
 to migrate without losing history or sending duplicate notifications. Examples use synthetic
 entity names; use your own entities in Home Assistant.
 
@@ -80,7 +80,7 @@ Import is explicit and never changes the legacy files.
 
 ## Cutover
 
-1. Install version 2.1.0. Do the initial import while mains power is stable so both archives
+1. Install version 2.2.0. Do the initial import while mains power is stable so both archives
    start from the same state.
 2. In the shadow period keep legacy automations running. Confirm power source, grid
    availability, backup status, history totals and statistics look correct, and check that the
@@ -199,3 +199,41 @@ Home Assistant Companion `mobile_app_*` services; all other messages remain non-
   `docs/branding/`. Home Assistant 2026.3+ loads local brand assets directly; no separate
   `home-assistant/brands` PR is required. The Marketplace icon URL is populated by Home
   Assistant's release sync; see [TECHNICAL.md](TECHNICAL.md#brand-icon-and-marketplace).
+
+## Changes in 2.2.0
+
+- **No breaking migration for existing installations.** Config entry version/minor version stay
+  `1`/`4`; migration logic from 2.1.0 is unchanged. Legacy runtime settings remain in
+  `entry.data`, `sensor.power_outages_battery_runtime`, all entity IDs/unique IDs, services,
+  notifications and outage detection are unchanged. Existing dashboards are not modified
+  automatically and no integration re-add is needed.
+- **Per-card configuration stays in the card editor/YAML.** Section **Czas zasilania z
+  magazynu / Battery backup time** replaces the old **Czas podtrzymania / Backup runtime**
+  wording and misleading "dla tej karty" description. Options Flow still contains only the grid,
+  backup and notification fields. Each runtime parameter now has an explicit source:
+  `soc_source` (`entity`/`manual`), `capacity_source` (`auto`/`entity`/`calculated`/`manual`),
+  `load_entity`, `min_soc_source` (`default`/`manual`/`entity`) and `efficiency_source`
+  (`default`/`manual`/`entity`). Automatic calculation defaults to minimum SOC 10 % and
+  efficiency 95 % without confirmation; these are labelled defaults, not measurements.
+- **Backward compatibility with 2.1.0 YAML and cards.** A 2.1 calculated payload with
+  `load_entity`, `soc_entity`, `capacity_kwh`, `min_soc`, `efficiency` is still accepted as the
+  2.1 schema (including its old omitted-field defaults), and the old and new models can coexist in
+  different cards. Opening a legacy calculated card in the 2.2 editor maps its manual capacity and
+  numeric values to explicit sources without deleting them; the card emits the extended model
+  only after the user changes runtime settings. Cards without a `runtime` section continue
+  reading the legacy integration sensor. No automatic dashboard/config rewrite is performed;
+  review the generated YAML before committing any manual migration.
+- **Deye storage profile and recognition.** The integration includes a Deye SE-F16-C LV profile
+  (LiFePO4, 51.2 V, 314 Ah, nominal ≈16.08 kWh, catalog 16 kWh, manufacturer usable 14.4 kWh at
+  90 % DoD). Recognition uses Device/Entity Registry and BMS evidence only; a Deye inverter model
+  (`SG0*LP3`/SUN-...) never implies a battery model. The real audited Deye installation does not
+  expose a battery model, so auto mode reports `unknown_battery_model` and requires selecting the
+  profile, using a capacity entity/calculation or manual kWh. The formula is unchanged: 16 kWh
+  nominal with default 10 % minimum SOC gives the documented 14.4 kWh usable once (no second DoD
+  factor); the control example 16 kWh / 80 % / 10 % / 95 % / 2000 W remains **05:19:12**.
+- **Validation and statuses.** Load must be a power entity (`device_class: power`, `W`/`kW`, no
+  energy counters); capacity sources validate units/semantics, conflicting inputs are rejected,
+  module count is integer 1–64 and topology is applied only where meaningful (profile supports
+  parallel 51.2 V units only). New statuses include `stale_data`, `unknown_device`,
+  `unknown_battery_model`, `missing_capacity`, `invalid_modules`, `invalid_topology` and
+  `ambiguous` recognition; every error still renders **— / Brak danych** without raw exceptions.

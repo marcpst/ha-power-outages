@@ -44,6 +44,12 @@ from .runtime import (
     estimate_runtime,
     runtime_from_entity,
 )
+from .runtime_sources import (
+    calculate_v2_runtime,
+    is_v2_payload,
+    recognition_candidate_entity_ids,
+    requested_entity_ids,
+)
 
 
 def _state_reported_at(state: State | None) -> Any:
@@ -126,6 +132,14 @@ def _base_result(mode: str) -> dict[str, Any]:
         "min_soc_percent": None,
         "efficiency_percent": None,
         "valid_until": None,
+        "schema_version": None,
+        "capacity_source": None,
+        "capacity_details": None,
+        "profile": None,
+        "recognition": None,
+        "available_profiles": None,
+        "sources": {},
+        "soc_manual": False,
     }
 
 
@@ -177,6 +191,8 @@ def _calculate_estimated_runtime(
 ) -> dict[str, Any]:
     result["source"] = "estimate"
     result["estimate"] = True
+    if is_v2_payload(params):
+        return calculate_v2_runtime(hass, params, result, allowed_entities)
     load_entity = _text(params.get("load_entity"))
     soc_entity = _text(params.get("soc_entity"))
     result["load_entity"] = load_entity or None
@@ -275,6 +291,31 @@ def _calculate_estimated_runtime(
         result["valid_until"] = _valid_until(load_state, soc_state)
     elif result["status"] == "no_load":
         result["valid_until"] = _valid_until(load_state, soc_state)
+    result["schema_version"] = 1
+    result["capacity_source"] = "manual"
+    result["soc_source"] = "entity"
+    result["min_soc_source"] = "legacy_default" if raw_min_soc in (None, "") else "manual"
+    result["efficiency_source"] = "legacy_default" if raw_efficiency in (None, "") else "manual"
+    result["sources"] = {
+        "load": {"source": "entity", "label_key": "entity", "entity_id": load_entity},
+        "soc": {"source": "entity", "label_key": "entity", "entity_id": soc_entity},
+        "capacity": {
+            "source": "manual",
+            "label_key": "manual",
+            "capacity_kwh": capacity,
+        },
+        "min_soc": {
+            "source": result["min_soc_source"],
+            "label_key": "manual" if result["min_soc_source"] == "manual" else "default",
+            "value": min_soc,
+        },
+        "efficiency": {
+            "source": result["efficiency_source"],
+            "label_key": "manual" if result["efficiency_source"] == "manual" else "default",
+            "value": efficiency,
+            "manufacturer_measurement": False,
+        },
+    }
     return result
 
 
@@ -313,27 +354,43 @@ def calculate_runtime(
     return result
 
 
+_OPTIONAL_STRINGS = (
+    "runtime_entity",
+    "load_entity",
+    "soc_source",
+    "soc_entity",
+    "capacity_source",
+    "profile",
+    "battery_profile",
+    "capacity_entity",
+    "capacity_calculation",
+    "nominal_voltage_entity",
+    "capacity_ah_entity",
+    "capacity_ah_scope",
+    "module_energy_entity",
+    "capacity_topology",
+    "min_soc_source",
+    "min_soc_entity",
+    "efficiency_source",
+    "efficiency_entity",
+)
+_OPTIONAL_NUMBERS = (
+    "capacity_kwh",
+    "min_soc",
+    "efficiency",
+    "soc_value",
+    "modules",
+    "nominal_voltage_v",
+    "capacity_ah",
+    "module_energy_kwh",
+)
+
 RUNTIME_CALCULATE_SCHEMA = {
     vol.Required("type"): WS_TYPE_RUNTIME_CALCULATE,
     vol.Required("mode"): vol.In(CARD_RUNTIME_MODES),
-    vol.Optional("runtime_entity"): vol.Any(None, str),
-    vol.Optional("load_entity"): vol.Any(None, str),
-    vol.Optional("soc_entity"): vol.Any(None, str),
-    vol.Optional("capacity_kwh"): vol.Any(None, str, int, float),
-    vol.Optional("min_soc"): vol.Any(None, str, int, float),
-    vol.Optional("efficiency"): vol.Any(None, str, int, float),
+    **{vol.Optional(key): vol.Any(None, str) for key in _OPTIONAL_STRINGS},
+    **{vol.Optional(key): vol.Any(None, str, int, float) for key in _OPTIONAL_NUMBERS},
 }
-
-
-def _requested_entity_ids(msg: Mapping[str, Any]) -> list[str]:
-    mode = msg.get("mode")
-    if mode == CARD_RUNTIME_MODE_SENSOR:
-        values = [msg.get("runtime_entity")]
-    elif mode == CARD_RUNTIME_MODE_CALCULATED:
-        values = [msg.get("load_entity"), msg.get("soc_entity")]
-    else:
-        return []
-    return [value for value in values if isinstance(value, str) and value]
 
 
 @websocket_api.websocket_command(RUNTIME_CALCULATE_SCHEMA)
@@ -349,12 +406,18 @@ async def websocket_calculate_runtime(
     boundary: a restricted user may only calculate from entities they are
     allowed to read. Denied entities behave like unavailable/missing states.
     """
-    requested = _requested_entity_ids(msg)
+    requested = requested_entity_ids(msg)
     user = getattr(connection, "user", None)
     if user is None:
         allowed: frozenset[str] = frozenset()
     else:
-        allowed = frozenset(filter_entity_ids_by_permission(user, requested, POLICY_READ))
+        requested_allowed = frozenset(filter_entity_ids_by_permission(user, requested, POLICY_READ))
+        # Recognition may inspect only entities the caller is allowed to read.
+        recognition_candidates = recognition_candidate_entity_ids(hass)
+        recognition_allowed = frozenset(
+            filter_entity_ids_by_permission(user, recognition_candidates, POLICY_READ)
+        )
+        allowed = requested_allowed | recognition_allowed
     connection.send_result(msg["id"], calculate_runtime(hass, msg, allowed_entities=allowed))
 
 

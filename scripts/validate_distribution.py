@@ -38,6 +38,11 @@ REQUIRED_FILES = (
     "docs/release-notes/2.0.1.pl.md",
     "docs/release-notes/2.1.0.en.md",
     "docs/release-notes/2.1.0.pl.md",
+    "docs/release-notes/2.2.0.en.md",
+    "docs/release-notes/2.2.0.pl.md",
+    "docs/images/power-outages-runtime-editor-halcyon.png",
+    "docs/images/power-outages-runtime-editor-ha-light.png",
+    "docs/images/power-outages-runtime-editor-ha-dark.png",
     ".github/workflows/ci.yml",
     "src/power-outages-card.js",
     "src/power-outages-card.css",
@@ -51,6 +56,7 @@ REQUIRED_FILES = (
     "tests/test_services_yaml.py",
     "tests/test_card_browser_visual.py",
     "tests/test_runtime_api.py",
+    "tests/test_runtime_sources.py",
     "tests/test_brand_icon.py",
     "tests/fixtures/theme_profiles.json",
 )
@@ -67,7 +73,9 @@ REQUIRED_MODULES = (
     "manager.py",
     "manifest.json",
     "notifications.py",
+    "battery_profiles.py",
     "runtime.py",
+    "runtime_sources.py",
     "runtime_api.py",
     "sensor.py",
     "services.py",
@@ -100,7 +108,7 @@ README_EN_SECTIONS = (
     "### HACS or Home Assistant Marketplace",
     "### Manual installation",
     "## Configuration",
-    "## Battery runtime",
+    "## Battery backup time",
     "## Add the card to your dashboard",
     "## Appearance",
     "## Notifications",
@@ -117,7 +125,7 @@ README_PL_SECTIONS = (
     "### HACS lub Home Assistant Marketplace",
     "### Instalacja ręczna",
     "## Konfiguracja",
-    "## Czas podtrzymania",
+    "## Czas zasilania z magazynu",
     "## Dodanie karty do dashboardu",
     "## Wygląd",
     "## Powiadomienia",
@@ -208,13 +216,13 @@ def validate_png(path: Path) -> tuple[list[str], int, int, list[str]]:
     return chunks, width, height, list(data[16:29])
 
 
-def validate_screenshot(relative_path: str) -> None:
+def validate_screenshot(relative_path: str, expected_size: tuple[int, int] = (2560, 1440)) -> None:
     path = ROOT / relative_path
     chunks, width, height, _ = validate_png(path)
     unexpected_chunks = sorted(set(chunks) - {"IHDR", "IDAT", "IEND"})
     assert not unexpected_chunks, f"{relative_path}: unexpected metadata chunks {unexpected_chunks}"
-    assert (width, height) == (2560, 1440), (
-        f"{relative_path}: 2560x1440 screenshot, got {width}x{height}"
+    assert (width, height) == expected_size, (
+        f"{relative_path}: {expected_size[0]}x{expected_size[1]} screenshot, got {width}x{height}"
     )
     assert 80_000 < path.stat().st_size < 350_000, (
         f"{relative_path}: optimised file size, got {path.stat().st_size} bytes"
@@ -360,18 +368,21 @@ def validate_readmes(version: str) -> None:
             assert internal not in text, f"{name} omits internal section {internal}"
         assert "custom:power-outages-card" in text and "runtime:" in text
         assert "load_entity: sensor.deye_falownik_load_power" in text
-        assert "soc_entity: sensor.deye_falownik_battery" in text
+        assert "soc_source: entity" in text and "soc_entity: sensor.deye_falownik_battery" in text
+        assert "capacity_source: auto" in text and "profile: deye_se_f16_c_lv" in text
+        assert "min_soc_source: default" in text and "efficiency_source: default" in text
         assert "capacity_kwh: 16" in text and "min_soc: 10" in text and "efficiency: 95" in text
         assert "runtime_entity: sensor.power_outages_battery_runtime" in text
         assert "power_outages/runtime_calculate" in text
+        assert "SE-F16-C LV" in text and "14.4" in text or "14,4" in text
         assert "brands.home-assistant.io/marketplace/power_outages/icon.png" in text
         assert "docs/branding/power-outages-icon.svg" in text
         assert "docs/images/power-outages-icon-preview.png" in text
     assert "Halcyon is optional" in readme and "Halcyon jest opcjonalny" in readme_pl
     assert "Battery runtime is not configured there" in readme
     assert "Czas podtrzymania nie jest tam konfigurowany" in readme_pl
-    assert "Home Assistant's searchable entity selector" in readme
-    assert "selektora Home Assistant" in readme_pl
+    assert "Entity selectors are searchable" in readme
+    assert "Selektory encji są wyszukiwalne" in readme_pl
 
 
 def validate_docs(version: str) -> None:
@@ -380,22 +391,32 @@ def validate_docs(version: str) -> None:
     assert "Brand icon" in credits and "docs/branding/power-outages-icon.svg" in credits
     tech = (ROOT / "docs" / "TECHNICAL.md").read_text(encoding="utf-8")
     for needle in (
-        "Power Outages **2.1.0**",
+        "Power Outages **2.2.0**",
         "runtime_api.py",
+        "runtime_sources.py",
+        "battery_profiles.py",
         "power_outages/runtime_calculate",
         "hass.callWS",
         "ha-entity-picker",
         "getStubConfig",
         "runtime_entity",
         "load_entity",
+        "soc_source",
+        "capacity_source",
+        "min_soc_source",
+        "efficiency_source",
         "capacity_kwh",
         "soc_below_min",
         "invalid_capacity",
         "energy counters",
         "Deye",
+        "SE-F16-C LV",
         "Load Power",
-        "stale",
-        "1,104",
+        "stale_data",
+        "unknown_battery_model",
+        "missing_capacity",
+        "14.4 kWh",
+        "1,380",
         "brands.home-assistant.io/marketplace/power_outages/icon.png",
         "Home Assistant **2026.3**",
         "hass.config.language",
@@ -418,9 +439,11 @@ def validate_docs(version: str) -> None:
         "## Changes in 2.0.0",
         "## Changes in 2.0.1",
         "## Changes in 2.1.0",
+        "## Changes in 2.2.0",
     ):
         assert section in migration, f"migration guide section: {section}"
-    assert "**2.1.0**" in migration
+    assert "**2.2.0**" in migration
+    assert "**2.1.0**" not in migration, "migration guide does not describe 2.1.0 as current"
     assert "**2.0.1**" not in migration, "migration guide does not describe 2.0.1 as current"
     assert "1.0.0" not in migration, "migration guide does not describe stale version as current"
     assert "removed from `entry.options`" in migration
@@ -433,7 +456,7 @@ def validate_docs(version: str) -> None:
         assert notes.startswith(f"# Power Outages {version}"), f"{language} release notes title"
         assert HALCYON_REPO in notes and MAIN_SCREENSHOT.split("docs/", 1)[1] in notes
         normalized = notes.replace(",", "").replace(" ", "")
-        assert "1104" in normalized, f"{language} release notes test summary"
+        assert "1380" in normalized, f"{language} release notes test summary"
         assert "23" in notes and f"v{version}" in notes
         assert "brand/icon.png" in notes and "icon@2x.png" in notes
         assert "Home Assistant 2026.3" in notes or "HA 2026.3" in notes
@@ -473,7 +496,7 @@ def main() -> None:
     assert manifest["issue_tracker"] == "https://github.com/marcpst/ha-power-outages/issues"
     assert manifest["integration_type"] == "hub" and manifest["iot_class"] == "local_push"
     version = manifest["version"]
-    assert version == "2.1.0", "manifest version is 2.1.0"
+    assert version == "2.2.0", "manifest version is 2.2.0"
     assert package["version"] == version, "package.json version matches manifest"
     assert hacs.get("name") == "Power Outages" and hacs.get("render_readme") is True
     assert hacs.get("homeassistant") == "2026.10.0", "minimum HA supports local brand assets"
@@ -541,10 +564,18 @@ def main() -> None:
         "docs/release-notes/2.0.1.pl.md",
         "docs/release-notes/2.1.0.en.md",
         "docs/release-notes/2.1.0.pl.md",
+        "docs/release-notes/2.2.0.en.md",
+        "docs/release-notes/2.2.0.pl.md",
     ):
         check_local_markdown_links(markdown)
     for screenshot in (MAIN_SCREENSHOT, FALLBACK_SCREENSHOT):
         validate_screenshot(screenshot)
+    for screenshot in (
+        "docs/images/power-outages-runtime-editor-halcyon.png",
+        "docs/images/power-outages-runtime-editor-ha-light.png",
+        "docs/images/power-outages-runtime-editor-ha-dark.png",
+    ):
+        validate_screenshot(screenshot, expected_size=(1600, 1850))
 
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     assert f"## {version} — " in changelog, "CHANGELOG current version"

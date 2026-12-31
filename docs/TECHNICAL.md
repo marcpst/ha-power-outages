@@ -1,6 +1,6 @@
 # Power Outages — technical reference
 
-This reference describes Power Outages **2.1.0** for maintainers and advanced users.
+This reference describes Power Outages **2.2.0** for maintainers and advanced users.
 Everyday configuration is described in [README.md](../README.md) and [README.pl.md](../README.pl.md).
 
 ## What the integration does
@@ -11,11 +11,13 @@ storage and exposes the archive through sensors, services and a bundled Lovelace
 detection, archive persistence, statistics, services and notifications are unchanged from 2.0.x.
 
 Battery hold-up time is a separate, optional mechanism. Since 2.1.0 its configuration belongs to
-**each Lovelace card instance** and is edited in the card's visual editor or YAML. The integration
-owns the shared validation and calculation algorithm and exposes it through the dedicated
-`power_outages/runtime_calculate` WebSocket command. The integration-level runtime sensor
-`sensor.power_outages_battery_runtime` is preserved for backward compatibility with 2.0.1
-installations and old cards; it is no longer configured in the integration Options Flow.
+**each Lovelace card instance** and is edited in the card's visual editor or YAML. Since 2.2.0 each
+parameter has an explicit source and the integration owns storage-profile recognition, capacity
+resolution, validation and calculation through the dedicated `power_outages/runtime_calculate`
+WebSocket command. The integration-level runtime sensor `sensor.power_outages_battery_runtime` is
+preserved for backward compatibility with 2.0.1 installations and old cards; it is no longer
+configured in the integration Options Flow. Production Home Assistant is not modified by this
+repository or its tests.
 
 ## Repository layout
 
@@ -24,9 +26,11 @@ installations and old cards; it is no longer configured in the integration Optio
 | `custom_components/power_outages/__init__.py` | config entry setup, minor-version migration, service and runtime API registration |
 | `config_flow.py` | single-step Config Flow and base Options Flow (grid, backup, notify only) |
 | `manager.py` | outage detection, storage, notifications, legacy runtime sensor state |
-| `runtime.py` | pure validation and calculation primitives shared by API and legacy sensor |
-| `runtime_api.py` | dedicated WebSocket calculation operation for per-card settings |
-| `discovery.py` | conservative Deye/Solarman suggestion helper retained with unit tests (not used for global configuration) |
+| `runtime.py` | pure validation, status constants and calculation primitives shared by API and legacy sensor |
+| `runtime_sources.py` | 2.2 source-based resolution: profile/entity/calculation/manual capacity, SOC/manual SOC, minimum SOC, efficiency; registry/state adapters and parameter source metadata |
+| `battery_profiles.py` | supported battery profile database (Deye SE-F16-C LV) and conservative Device/Entity Registry + BMS recognition, module detection and ambiguity handling |
+| `runtime_api.py` | dedicated WebSocket calculation operation, backward-compatible schema and entity read-permission boundary |
+| `discovery.py` | conservative Deye/Solarman load/SOC suggestion helper retained with unit tests; the 2.2 profile recognizer is in `battery_profiles.py` |
 | `sensor.py`, `binary_sensor.py`, `entity.py` | integration entities |
 | `services.py`, `services.yaml` | `start_outage`, `end_outage`, `import_events`, `export_events` |
 | `frontend.py` | static serving of the bundled card module versioned with `?v=VERSION` |
@@ -34,7 +38,8 @@ installations and old cards; it is no longer configured in the integration Optio
 | `brand/icon.png`, `brand/icon@2x.png` | local Home Assistant brand assets (256×256 and 512×512) |
 | `docs/branding/power-outages-icon.svg`, `...-1024.png` | editable vector source and high-resolution export |
 | `docs/images/power-outages-icon-preview.png` | light/dark size preview (32/64/128/256 px) |
-| `tests/test_runtime_api.py` | backend WebSocket/calculation validation matrix |
+| `tests/test_runtime_api.py` | backend WebSocket/calculation validation matrix (2.1 compatibility and permissions) |
+| `tests/test_runtime_sources.py` | 2.2 profile database, recognition, capacity sources/calculations, SOC/manual SOC/efficiency/min SOC sources and statuses |
 | `tests/test_battery_runtime.py` | pure helpers, legacy sensor compatibility, migration, Options Flow removal |
 | `tests/test_brand_icon.py` | brand asset format, dimensions, transparency and readability checks |
 | `tests/card-functional.cjs`, `tests/card-runtime.cjs` | Node card/editor/runtime controller tests |
@@ -76,46 +81,195 @@ removed.
 
 ## Per-card runtime architecture
 
-The card configuration model is shared by YAML and the visual editor:
+The card configuration model is shared by YAML and the visual editor. A 2.2 source-driven
+configuration looks like this:
 
 ```yaml
 runtime:
-  mode: calculated          # calculated | sensor | disabled
-  runtime_entity: sensor.example_runtime   # used in sensor mode
-  load_entity: sensor.example_load         # used in calculated mode
-  soc_entity: sensor.example_soc           # used in calculated mode
-  capacity_kwh: 16                         # calculated mode, > 0 and <= 1000
-  min_soc: 10                              # calculated mode, 0..100 %
-  efficiency: 95                           # calculated mode, > 0 and <= 100 %
+  mode: calculated                  # calculated | sensor | disabled
+  runtime_entity: sensor.example_runtime  # sensor mode only
+  load_entity: sensor.example_load
+  soc_source: entity                # entity | manual
+  soc_entity: sensor.example_soc    # when soc_source: entity
+  # soc_value: 80                   # static fallback when soc_source: manual
+  capacity_source: auto             # auto | entity | calculated | manual
+  # profile: deye_se_f16_c_lv      # optional explicit profile; omit for automatic recognition
+  # modules: 1                     # optional override; BMS/profile used when omitted
+  # capacity_entity: sensor.example_battery_kwh       # capacity_source: entity
+  # capacity_calculation: voltage_ah                  # or modules_x_energy
+  # nominal_voltage_entity: sensor.example_nominal_voltage
+  # nominal_voltage_v: 51.2
+  # capacity_ah_entity: sensor.example_capacity_ah
+  # capacity_ah: 314
+  # capacity_ah_scope: bank        # bank (default) | module
+  # module_energy_entity: sensor.example_module_kwh
+  # module_energy_kwh: 16
+  # capacity_topology: parallel    # parallel | series (calculated module scope)
+  # capacity_kwh: 16               # capacity_source: manual fallback
+  min_soc_source: default           # default (10 %) | manual | entity
+  # min_soc: 10
+  # min_soc_entity: number.example_shutdown_soc
+  efficiency_source: default        # default (95 %) | manual | entity
+  # efficiency: 95
+  # efficiency_entity: sensor.example_efficiency
 ```
 
-- Only fields used by the active mode are sent to the backend; values belonging to inactive modes
-  are preserved in the card config but ignored until the user switches back. Switching modes in
-  the editor therefore never discards entered values.
+A legacy 2.1 payload (`mode: calculated` with `load_entity`, `soc_entity`, `capacity_kwh`,
+`min_soc`, `efficiency` only) remains accepted unchanged and sets `schema_version: 1` in the
+response. Its original defaults apply when `min_soc`/`efficiency` are omitted (0 %/100 %);
+2.2 source-based payloads default to minimum SOC 10 % and efficiency 95 %.
+
+- Only fields used by the active mode/sources are sent by `runtimeRequestPayload()`; values of
+  inactive modes/sources stay in the card configuration and YAML so switching back restores them.
+  The backend ignores hidden fields that are not active for the selected source.
 - If `runtime` is omitted or `null`, the card uses the **2.0.x compatibility mode**: it reads
   `sensor.power_outages_battery_runtime` directly and makes no WebSocket runtime calls. A legacy
   disabled runtime sensor remains hidden as in 2.0.1.
 - `runtime.mode: disabled` is explicit: the card renders no runtime tile or label, shows no
-  runtime no-data placeholder and makes zero runtime backend calls, even if runtime inputs exist.
+  no-data placeholder and makes zero runtime backend calls, subscriptions or calculations, even
+  if runtime inputs or hidden values exist. The editor calls no backend preview either.
 - Unknown/missing modes and non-object runtime blocks are rejected by `normalizeConfig()` with a
-  clear configuration error; the card never silently falls back to a hard-coded sensor or
-  capacity.
-- `getStubConfig(hass)` proposes `mode: calculated` with load `sensor.deye_falownik_load_power`,
-  SOC `sensor.deye_falownik_battery`, capacity 16 kWh, minimum SOC 10 % and efficiency 95 % only
-  when both preferred Deye entities exist in the supplied `hass.states`; otherwise it proposes
-  `mode: disabled`. These identifiers and numeric values are used exclusively as initial editor
-  proposals when the user chooses calculation or adds a new card — they are never runtime
-  fallbacks. The same values are also used as proposals when switching to calculated mode in
-  the editor; existing saved values always win.
+  clear configuration error; unknown source enum values are not emitted. The card never silently
+  falls back to a hard-coded sensor or capacity.
+- `getStubConfig(hass)` / `runtimeStubConfig()` propose `mode: calculated` with load
+  `sensor.deye_falownik_load_power`, SOC `sensor.deye_falownik_battery`, `soc_source: entity`,
+  `capacity_source: auto`, `min_soc_source: default` (10 %) and `efficiency_source: default`
+  (95 %) only when both preferred Deye entities exist; no manual `capacity_kwh` is proposed when
+  a profile can be recognised. Otherwise the stub is `mode: disabled`. Proposals are initial
+  editor values only and are never runtime fallbacks.
 
-For a Deye/Solarman inverter the expected load entity is the combined three-phase
-`sensor.deye_falownik_load_power` (**Load Power**, W, `device_class: power`,
-`state_class: measurement`), not `today_energy_import`/`today_load_consumption` (kWh cumulative
-energy), `grid_power`/`external_power` (grid import including battery charging), `load_ups_power`
-(backup output only) or individual phase sensors. The expected SOC entity is the primary
-`sensor.deye_falownik_battery` (%, `battery`, `measurement`), not pack-level `battery_1`/`battery_2`.
-Usable capacity is entered by the user; Deye Ah values, nominal voltage and the unstable kWh
-`battery_capacity` estimate are never used as usable kWh or direct available energy.
+### Parameter sources and resolution (`runtime_sources.py`)
+
+- **Load** is always a live entity source. For 2.2 payloads the entity must have
+  `device_class: power`, `unit_of_measurement` `W` or `kW`, numeric non-negative finite state and
+  must not be a `total_increasing` energy counter; energy `device_class` and unsupported units are
+  rejected. Grid import, battery power, UPS backup output and phase sensors are never substituted
+  automatically; a power entity explicitly selected by the user is used only if it passes the
+  power checks. Legacy 2.1 payloads keep their previous validation.
+- **SOC** has `soc_source: entity` (live entity, `%`, `0..100`, stale after 300 s) or
+  `soc_source: manual` (`soc_value`, `0..100`, static). Manual SOC responses carry
+  `soc_manual: true` and `sources.soc.manual/static_warning`, are never described as a BMS read
+  and do not expire; result freshness still depends on load. Missing entity → `not_configured`;
+  unavailable/invalid values never yield a time.
+- **Capacity** has four explicit sources:
+  - `auto` (alias `profile`): selects an explicitly provided `profile` or the recognised profile.
+    If neither is available the result is `unknown_device` when no compatible device data exists,
+    or `unknown_battery_model` (including ambiguous/conflicting models) when a Deye/battery device
+    exists but the battery model cannot be identified; `error_field: profile`. No capacity is
+    guessed. Profile capacity uses `profile.calculation_capacity_kwh × modules`.
+  - `entity`: `capacity_entity` must be an energy/energy_storage entity in `kWh` or `Wh` with
+    numeric state `> 0` and `<= 1000 kWh`; `%`, `Ah`, `W`, cumulative `total_increasing` energy,
+    missing/unknown states and wrong device classes are rejected (`invalid_unit`,
+    `invalid_capacity`, `unavailable`, `invalid_entity`, `missing_capacity`). The value is used as
+    reported; module count is not applied because the entity already represents the battery.
+  - `calculated`:
+    - `voltage_ah`: requires nominal voltage (`nominal_voltage_entity` in `V` whose id, friendly
+      name or attributes identify **nominal** voltage, or manual `nominal_voltage_v`) and capacity
+      in `Ah` (`capacity_ah_entity` in `Ah` or manual `capacity_ah`). Instantaneous BMS voltage
+      sensors are rejected with `invalid_entity` on `nominal_voltage_entity`. `capacity_ah_scope`
+      defaults to `bank`: the reported total bank Ah is multiplied by nominal voltage only and is
+      **not** multiplied by modules again. With `capacity_ah_scope: module` and `modules`,
+      parallel keeps voltage and multiplies Ah by modules; series multiplies voltage by modules
+      and keeps Ah; total energy scales with module count in both cases. Entity and manual values
+      supplied together must agree within 1 %, otherwise `invalid_capacity` is returned.
+    - `modules_x_energy`: requires energy per module (`module_energy_entity` in `kWh`/`Wh` or
+      manual `module_energy_kwh`) and a module count (explicit `modules`, or BMS-detected count;
+      missing count → `missing_capacity` on `modules`). Total = module energy × modules;
+      interconnecting identical modules in series or parallel keeps this total, and no second
+      multiplier is applied.
+  - `manual`: `capacity_kwh` > 0 and ≤ 1000; missing → `missing_capacity`; invalid →
+    `invalid_capacity`.
+  Module count is an integer 1–64; invalid values → `invalid_modules`. For profiles, external
+  topology must be supported by the profile (SE-F16-C LV supports parallel 51.2 V units; series
+  complete packs → `invalid_topology`). BMS module count is detected from explicit module-count
+  attributes (`module_count`, `modules`, `battery_count`, `battery_qty`, `parallel_count`,
+  `number_of_batteries`) or from contiguous pack SOC entities `*_battery_1..N`; conflicting
+  attributes are ignored (`modules_source: ambiguous`).
+- **Minimum SOC** has `min_soc_source: default` (10 %, labelled as default, never confirmed as a
+  measurement), `manual` (`min_soc` 0–100) or `entity` (`min_soc_entity`, `%`, 0–100, e.g. an
+  optional shutdown SOC number entity; no number domain is required by the backend). Range errors
+  → `invalid_min_soc`; wrong unit → `invalid_unit`.
+- **Efficiency** has `efficiency_source: default` (95 %, `manufacturer_measurement: false`),
+  `manual` (`efficiency` > 0 and ≤ 100) or `entity` (`efficiency_entity`, `%`, > 0 and ≤ 100). No
+  efficiency entity is invented or auto-detected; Deye's charge-efficiency setting is not
+  proposed as round-trip efficiency. Invalid values → `invalid_efficiency`; wrong unit →
+  `invalid_unit`.
+
+The response carries `sources` with the resolved source/label key/value for `load`, `soc`,
+`capacity`, `min_soc` and `efficiency` (label keys `device_profile`, `entity`, `calculated_bms`,
+`manual`, `default`), `capacity_source`, `capacity_details`, `profile`, `recognition` and
+`available_profiles`. Capacity details include nominal, catalog and usable energy where known,
+the capacity used in calculation, modules/source/topology and a written `capacity_basis`. The card
+exposes these values in editor previews and non-visual `data-*`/tooltip attributes; diagnostics
+of a calculation are returned directly and no per-card config is stored globally.
+
+### Battery profiles and recognition (`battery_profiles.py`)
+
+`BatteryProfile` stores manufacturer, model, aliases, chemistry, nominal voltage, nominal Ah,
+nominal energy, catalog capacity, manufacturer usable energy, recommended DoD, calculation
+capacity, default reserve/modules/topology, capacity basis and reference URLs. The database
+currently contains one profile:
+
+| Field | Deye SE-F16-C LV |
+|---|---|
+| Profile id | `deye_se_f16_c_lv` |
+| Manufacturer / model | Deye / SE-F16-C LV |
+| Chemistry | LiFePO4 |
+| Nominal voltage | 51.2 V |
+| Nominal capacity | 314 Ah |
+| Nominal energy | 16.0768 kWh (≈16.08 kWh; 51.2 V × 314 Ah) |
+| Catalog / manufacturer nominal energy | 16 kWh (manual B02 §9) |
+| Manufacturer usable energy | 14.4 kWh at 90 % recommended DoD (EU warranty list / Deye documentation) |
+| Calculation capacity | 16 kWh nominal; default minimum SOC 10 % subtracts the 90 % DoD once |
+| Modules | 1 integrated pack default, parallel units, max 64 configured modules |
+
+The profile deliberately distinguishes nominal energy, catalog capacity, manufacturer usable
+energy and the capacity accepted in the formula. `dod_applied_separately` is `false`: the 90 %
+DoD corresponds to the default 10 % minimum SOC and is not multiplied a second time. Thus at
+100 % SOC, 10 % reserve and 100 % efficiency the result is exactly 14.4 kWh; the control example
+16 kWh / 80 % / 10 % / 95 % / 2000 W remains 10.64 kWh = 05:19:12. Sources are recorded in the
+profile metadata (Deye EU user manual B02 2026-11-12 §9, Deye SE-F16 product page and Deye's
+314 Ah/16 kWh documentation).
+
+Recognition uses Device Registry entries, Entity Registry entries and current accessible states:
+
+- A **battery** device is considered only when its model has storage hints (`SE-F`, battery/BMS/
+  storage/LFP), when it is a Deye child/BMS device exposing only battery-like entities, or when a
+  battery-like BMS attribute/entity explicitly names a supported profile. Generic domestic
+  appliances with a battery-level sensor are not batteries.
+- The battery model can come from a battery device `model`/`model_id`, a BMS attribute
+  (`battery_model`, `bms_model`, `storage_model`, or a credible storage `model`) or a supported
+  model alias in a battery entity's original name. Inverter models (`SUN-...`, `SG0*...`) never
+  match a storage profile. `match_profile_model()` is used for both device and BMS evidence.
+- Multiple matching profiles or a mix of matched and unrecognised storage models produce
+  `status: ambiguous`, `recognized: false` and no profile; no guess is made. Unknown single models
+  are reported in `detected_models` with `unknown_battery_model`.
+- Inverter recognition records manufacturer/model separately (for the audited installation:
+  Deye `SG0*LP3` from the Device Registry); it never implies a battery model. A battery child
+  device with no model gives `unknown_battery_model`. If neither inverter nor battery data exists
+  the status is `unknown_device`.
+- The recognition result lists `inverter_detected`, `inverter`, `battery_detected`,
+  `recognized`, `status`, `profile_id`, `manufacturer`, `model`, `source`, `matched_model`,
+  `candidates`, `detected_models`, `evidence`, `modules_detected`, `modules_source` and
+  `ambiguous`. With no readable entities (restricted permission) only the permitted subset is
+  inspected.
+
+Real audited Deye HA data (2026-12-31, read-only): main inverter device `Deye` / `SG0*LP3`
+(registered family code; `sensor.deye_falownik_device` reports LV 3-Phase Hybrid Inverter, rated
+12000 W, firmware attributes), child device manufacturer `Deye`, **model `null`**, serial equal to
+Battery 1 serial; 25 Solarman battery entities (`sensor.deye_falownik_battery` 99 % with `BMS SOC`,
+`Nominal Voltage: 48` attr, `Corrected Capacity: 200`; `sensor.deye_falownik_battery_1` 99.1 % with
+serial/software/hardware version attrs; `battery_1_capacity` 314 Ah; `number...battery_capacity`
+314 Ah; `sensor...battery_capacity` kWh unknown with a note that it estimates capacity during
+charging/discharging; SOH, cycles, cell voltages/temperatures; `select...battery_bms_type` PYLON
+is a protocol setting, not a model). No battery model `SE-F16-C LV`, module count or reliable
+system-efficiency entity is exposed. `sensor.deye_falownik_load_power` (**Load Power**) is the combined three-phase
+instantaneous load (W, `power`, `measurement`); `grid_power` includes battery charging and
+`today_energy_import`/`today_load_consumption` are cumulative kWh (`energy`, `total_increasing`).
+Consequently recognition reports inverter detected, battery detected, `unknown_battery_model`,
+`modules_detected: 1` from `battery_1` pack entity, and requires the user to select the profile
+or use an entity/calculation/manual capacity. Minimum SOC default 10 % matches the observed
+shutdown SOC entity value (10 %) but no entity is silently prescribed.
 
 ### Frontend–backend communication
 
@@ -123,38 +277,37 @@ The integration registers a dedicated Home Assistant WebSocket command once in `
 through `runtime_api.async_register_runtime_api()`:
 
 - command type: `power_outages/runtime_calculate`
-- schema: required `mode` in `sensor|calculated|disabled`; optional string entity IDs
-  (`runtime_entity`, `load_entity`, `soc_entity`) and optional numeric-or-string calculation
-  fields (`capacity_kwh`, `min_soc`, `efficiency`). Extra/malformed messages are rejected by the
-  Home Assistant WebSocket schema.
-- the card calls `hass.callWS(runtimeRequestPayload(runtime))`; it never calls services or builds
-  a second calculator. A response returns `{id, type: "result", success: true, result: {...}}`
-  and `hass.callWS` resolves to the `result` object. The schema/transport is supported by the
-  minimum Home Assistant version 2026.10.0 declared in `hacs.json` (and all versions since the
-  long-standing WebSocket command API).
-- the command has no config entry dependency and stores nothing. It reads the current
-  `hass.states.get()` values for the supplied entity IDs, validates and calculates with the pure
-  functions in `runtime.py`, and returns the result. There is no global sensor or entry per card,
-  so two cards with different entities, capacities or modes are fully independent and changing
-  one cannot affect another. A page reload or HA restart needs no cleanup beyond the card's own
-  timers; backend state was never persisted.
-- invalid semantic input returns a structured result with `value: null` and a status such as
-  `invalid_capacity`, `invalid_unit`, `unavailable`, `soc_below_min`, `no_load` or
-  `not_configured`; no raw traceback is sent. Malformed WebSocket envelopes are rejected by HA and
-  appear to the card as a rejected promise.
-- **entity read permissions:** the WebSocket handler filters every caller-supplied entity ID
-  through Home Assistant's `filter_entity_ids_by_permission(user, ids, POLICY_READ)` before
-  calling the calculator. A restricted user who cannot read an entity receives the exact same
-  `unavailable` result shape as for a missing entity — no state value, unit/device-class
-  metadata, expiry timestamp or existence information leaks. Admins and users with
-  `access_all_entities` are unaffected.
+- schema: required `mode` in `sensor|calculated|disabled`; optional string fields
+  `runtime_entity`, `load_entity`, `soc_source`, `soc_entity`, `capacity_source`, `profile`,
+  `battery_profile`, `capacity_entity`, `capacity_calculation`, `nominal_voltage_entity`,
+  `capacity_ah_entity`, `capacity_ah_scope`, `module_energy_entity`, `capacity_topology`,
+  `min_soc_source`, `min_soc_entity`, `efficiency_source`, `efficiency_entity`, and optional
+  numeric-or-string fields `capacity_kwh`, `min_soc`, `efficiency`, `soc_value`, `modules`,
+  `nominal_voltage_v`, `capacity_ah`, `module_energy_kwh`. Unknown/malformed envelopes are
+  rejected by the Home Assistant WebSocket schema. The 2.1 subset remains valid.
+- the card calls `hass.callWS(runtimeRequestPayload(runtime))`; the editor may call the same
+  command in calculated mode to preview recognised profile and parameter sources (never in
+  sensor/disabled mode). There is no second JavaScript calculator; the card only presents values
+  returned by the integration.
+- the command stores nothing. It reads current `hass.states` and registries, resolves sources and
+  calculates with the shared pure formula. There is no global sensor or config entry per card;
+  two cards with different profiles, capacities, modules, entities, reserves or efficiency are
+  independent.
+- invalid semantic input returns a structured `value: null` result with a status, never a raw
+  traceback. Malformed WebSocket envelopes are rejected by HA and the card treats the rejected
+  promise as a generic `communication_error`.
+- **entity read permissions:** the handler filters every supplied entity ID through
+  `filter_entity_ids_by_permission(user, ids, POLICY_READ)` and separately filters recognition
+  candidate entities before reading state metadata. Recognition input is restricted to devices
+  referenced by permitted entities; denied entity states are never read. A denied entity returns
+  the same `unavailable` shape as a missing one. `tests/test_runtime_api.py` and
+  `tests/test_runtime_sources.py` cover restricted users/entities.
 
-Response fields: `mode`, `enabled`, `status`, `value` (whole seconds when `status == "ok"`,
-otherwise `null`), `source` (`runtime_entity`, `estimate` or `none`), `estimate` boolean,
-`load_power_w`, `soc_percent`, `available_energy_wh`, `capacity_kwh`, `min_soc_percent`,
-`efficiency_percent`, optional `runtime_entity`/`load_entity`/`soc_entity`, optional `error_field`
-for configuration errors, and `valid_until` (POSIX timestamp of the earliest input expiry for
-valid load/SOC or runtime-sensor results, otherwise `null`).
+Response fields: `mode`, `enabled`, `status`, `value` (whole seconds for `ok`, else `null`),
+`source` (`runtime_entity`, `estimate` or `none`), `estimate`, `load_power_w`, `soc_percent`,
+`available_energy_wh`, `capacity_kwh`, `min_soc_percent`, `efficiency_percent`, optional entity
+IDs, `error_field`, `valid_until`, `schema_version` (1 legacy/2 source-based), `capacity_source`,
+`capacity_details`, `profile`, `recognition`, `available_profiles`, `sources` and `soc_manual`.
 
 ### Backend validation and algorithm (`runtime.py`)
 
@@ -165,82 +318,95 @@ Pure functions without Home Assistant imports:
 - `runtime_from_entity(value, unit, reported_at, now)` accepts `s`, `min`, `h`, `d`, rejects
   negative values and stale reports, and returns whole seconds.
 - `load_power_watts(value, unit)` accepts `W` and `kW` (converting kW × 1000 to W), rejects
-  negative values and unsupported units (including kWh/Wh energy counters). The API additionally
-  rejects any load entity with `device_class: energy` even if mislabelled with a power unit.
+  negative values and unsupported units (including kWh/Wh energy counters).
 - `battery_soc_percent(value, unit)` requires `%` and `0 <= SOC <= 100`.
-- `estimate_runtime()` validates capacity (`capacity_kwh` required in the API; finite, `> 0`,
-  `<= 1000 kWh`), minimum SOC (`0..100`, default 0 % if omitted), efficiency (`> 0` and `<= 100`,
-  default 100 % if omitted), load, SOC, freshness, then checks `SOC < min_SOC` → status
-  `soc_below_min` and no value. Zero load is checked after configuration/state validation and
-  returns `no_load` with `value: null` and `load_power_w: 0` — never an infinite time. The exact
-  formula is:
-  `available_energy_wh = capacity_kwh × 1000 × (SOC − min_soc) / 100 × efficiency / 100`,
-  `seconds = round(available_energy_wh / load_power_w × 3600)`.
-  The control example 16 kWh, 80 % SOC, 10 % reserve, 95 % efficiency, 2000 W produces
-  10 640 Wh = 10.64 kWh and 19 152 s = **05:19:12**. At SOC equal to reserve the result is a valid
-  zero-second runtime (`00:00:00`).
-- Freshness uses Home Assistant `last_reported` (falling back to `last_updated`) against
-  `dt_util.utcnow()`. Inputs older than `MAX_RUNTIME_INPUT_AGE_SECONDS = 300` return status
-  `stale` with no value. `valid_until` is the earliest input timestamp plus 300 s so the card can
-  schedule a refresh at expiry; a fresh report makes the next call valid again.
+- `estimate_runtime()` is shared by both schemas. `runtime_sources` resolves capacity, minimum
+  SOC and efficiency first, then validates load, SOC and freshness. Minimum SOC below/at/above
+  current SOC behaves as: below reserve → `soc_below_min` with no value; equal → valid
+  `00:00:00`; zero load → `no_load` with `load_power_w: 0` and `value: null` (never infinity).
+  The exact formula is
+  `available_energy_wh = capacity_kwh × 1000 × max(0, (SOC − min_soc) / 100) × efficiency / 100`
+  and `seconds = round(available_energy_wh / load_power_w × 3600)`. Control example: 16 kWh,
+  80 % SOC, 10 % reserve, 95 % efficiency, 2000 W → 10 640 Wh and 19 152 s = **05:19:12**.
+- Freshness uses `last_reported` (fallback `last_updated`) against `dt_util.utcnow()`. Live load
+  and SOC reports older than `MAX_RUNTIME_INPUT_AGE_SECONDS = 300` return `stale_data` with no
+  value. `valid_until` is the earliest live input timestamp + 300 s; manual SOC is not an input
+  to expiry (only load determines `valid_until`). Fresh reports make the next call valid again.
 - Status values: `ok`, `not_configured`, `unavailable`, `invalid_unit`, `invalid_value`,
-  `invalid_capacity`, `invalid_min_soc`, `invalid_efficiency`, `soc_below_min`, `invalid_entity`,
-  `invalid_mode`, `no_load`, `stale`, `disabled`.
+  `invalid_capacity`, `invalid_min_soc`, `invalid_efficiency`, `invalid_modules`,
+  `invalid_topology`, `soc_below_min`, `invalid_entity`, `invalid_mode`, `missing_capacity`,
+  `unknown_device`, `unknown_battery_model`, `no_load`, `stale_data`, `disabled`; legacy helper
+  constant `stale` remains recognised by the card as a generic no-data state.
 
 ### Card runtime lifecycle and states
 
-`PowerOutagesCard` watches only the active runtime entities: `runtime_entity` in sensor mode,
-`load_entity` and `soc_entity` in calculated mode, none in disabled/legacy mode. A watch
-signature includes state value, unit, device class, state class and report timestamp so changes
-in units or timestamps refresh the result.
+`PowerOutagesCard` watches only active entities determined by the runtime sources:
+`runtime_entity` in sensor mode; `load_entity`, live SOC entity, active capacity entity/entities,
+minimum-SOC entity/efficiency entity when those sources are entities in calculated mode; nothing
+in disabled/legacy mode. Inactive hidden fields and manual SOC do not create subscriptions. A
+watch signature includes state value, unit, device class, state class and report timestamp.
 
 - Input/config changes are debounced by `RUNTIME_DEBOUNCE_MS = 80` ms; repeated `hass` updates
   with unchanged watched inputs make no extra calls.
-- Every scheduled request increments `_runtimeRequestSeq`; responses are applied only while the
-  card is connected and the sequence matches, so late out-of-order responses are ignored.
+- Every scheduled request increments `_runtimeRequestSeq`; responses apply only while connected
+  and with matching sequence, so late out-of-order responses are ignored.
 - A response with `valid_until` schedules one expiry timer (`valid_until` + 1 s margin) that
   requests a fresh evaluation; stale responses clear the old value and stop scheduling.
-- `disconnectedCallback()` clears debounce and expiry timers, increments the sequence, ignores
-  in-flight responses and resets the watch key; reconnecting starts exactly one fresh request.
-  No global listeners are added; the history toggle listener is attached to each freshly rendered
-  DOM node.
-- Rendering maps backend status to user-facing states without inventing values: `ok` — `HH:MM:SS`
-  clock (via `formatHms`/`clockParts`, presentation only) with `Szacunek`/`Estimate` tag when
-  `estimate: true` (`source: estimate`); `no_load` — `—` and `Brak obciążenia`/`No load`;
-  `not_configured` — `—` and `Nie skonfigurowano`/`Not configured`; every unavailable/invalid/
-  stale/communication-error status — `—` and `Brak danych`/`No data`. Rejected/absent
-  `hass.callWS` calls are caught and shown as `communication_error` with the generic placeholder;
-  raw errors are never rendered.
-- `sensor` mode uses the backend result with `estimate: false` and no estimate tag. `calculated`
-  mode results carry `estimate: true` and the tag. Both on grid and battery the calculated value
-  is an estimate at the current load; the card never claims a guaranteed runtime.
+- `disconnectedCallback()` clears debounce and expiry timers, increments the sequence and ignores
+  in-flight responses; reconnecting starts exactly one fresh request. There are no global
+  listeners; the history toggle listener is attached to each freshly rendered DOM node.
+- Rendering maps backend status to user-facing states without inventing values: `ok` —
+  `HH:MM:SS` clock (via `formatHms`/`clockParts`, presentation only) with `Szacunek`/`Estimate`
+  tag when estimated; `no_load` — `—` and `Brak obciążenia`/`No load`; `not_configured` — `—`
+  and `Nie skonfigurowano`/`Not configured`; every unavailable/invalid/unknown-model/
+  missing-capacity/stale/communication-error status — `—` and `Brak danych`/`No data`. Raw errors
+  are never rendered. The runtime tile carries non-visual `data-capacity-source`,
+  `data-soc-source`, `data-soc-manual`, `data-profile-id` and an accessible tooltip with resolved
+  profile/source; visual layout and the clock are unchanged.
+- `sensor` mode uses `estimate: false` and no estimate tag. `calculated` results carry
+  `estimate: true` and the tag on grid and battery; the value is always an estimate at current
+  load, never a guaranteed runtime.
 
 ### Visual editor
 
 `PowerOutagesCardEditor` is a standard custom element returned by `getConfigElement()`:
 
-- a dedicated **Czas podtrzymania / Backup runtime** section contains a native `<select>` for the
-  three modes. Switching mode re-renders the section immediately and dispatches `config-changed`;
-  there is no separate mode-confirmation step or submit button.
-- `sensor` mode shows only `runtime_entity`; `calculated` mode shows all five fields
-  (`load_entity`, `soc_entity`, `capacity_kwh`, `min_soc`, `efficiency`) together;
-  `disabled` mode shows only the explanation that the tile is hidden. Other runtime fields stay
-  in the saved runtime object so switching back restores user edits.
-- every field has a localized label and short explanation. Numeric fields use `<input
-  type="number">` with `min`, `max`, `step`, `placeholder` defaults, readable units and
-  `setCustomValidity` rejection for invalid/out-of-range values; invalid input is not emitted.
-  Empty numeric fields remove that value, letting the backend report `not_configured`.
-- In Home Assistant the entity selectors are native searchable **`ha-entity-picker`** elements
-  (`hass`, `value`, `includeDomains: ["sensor"]`, `label`, `value-changed`). In standalone test
-  environments without that element a native `<select>` fallback lists available `sensor.*`
-  entities with friendly names and preserves an unavailable saved value. Neither requires manual
-  entity ID typing in normal use.
-- generic settings (title, language, history limit, history visibility, compact, entity
-  overrides) stay in the existing editor, and any change preserves all other settings and emits
-  `config-changed` with the full canonical config. Re-opening the editor restores saved runtime
-  values and never overwrites them with proposals.
-- editor and runtime controls use the existing Halcyon token hierarchy with Home Assistant
-  fallbacks, local container queries and visible `:focus-visible` styling.
+- the renamed section **Czas zasilania z magazynu / Battery backup time** contains the short
+  purpose description and a native `<select>` for the three modes. Switching mode re-renders
+  immediately and dispatches `config-changed`; there is no submit/next step.
+- `sensor` mode shows only `runtime_entity`; `disabled` shows only the explanation (tile hidden,
+  no backend calls) and hides all fields. Hidden values remain in the saved runtime object for
+  mode switches without data loss. The 2.1 wording "dla tej karty" was removed.
+- `calculated` mode renders three sections with `fieldset`/`legend` semantics:
+  **Dane pomiarowe / Measurements**: load entity picker, SOC source select, live SOC entity picker
+  or static manual SOC number (`0–100`) with explicit "not a BMS reading" help;
+  **Magazyn energii / Energy storage**: capacity source select; in `auto` a profile selector
+  (automatic or supported profile), recognised-profile preview and modules number; in `entity` a
+  capacity entity picker; in `calculated` method select plus voltage/Ah or module-energy fields,
+  Ah scope, topology and modules; in `manual` capacity kWh input; **Parametry zaawansowane /
+  Advanced parameters** in a native `<details>` collapsed for defaults: minimum SOC source
+  (default 10 %/manual/entity) and efficiency source (default 95 %/manual/entity) with entity
+  pickers supporting `sensor` and `number` domains. Editing a default numeric value automatically
+  switches its source to manual.
+- every field has a localized label and short explanation. Numeric inputs use `<input
+  type="number">` with `min`/`max`/`step`, readable units and `setCustomValidity`; invalid values
+  are not emitted. Modules must be an integer 1–64.
+- in Home Assistant entity selectors are native searchable **`ha-entity-picker`** elements
+  (`hass`, `value`, `includeDomains`, `label`, `value-changed`). In standalone environments a
+  native `<select>` fallback lists entities by domain with friendly names and preserves saved
+  values; no manual entity ID typing is required.
+- in calculated mode the editor calls `power_outages/runtime_calculate` (debounced via timeout,
+  race-protected by sequence, cancelled on disconnect) to render the backend's recognised profile
+  preview (manufacturer, model, nominal/catalog/usable/calculation capacity, modules, source) and
+  a "Parameter sources" list for all five parameters. Unknown model/device shows a clear prompt
+  to choose a profile or enter capacity; rejected preview requests show a generic localized
+  message without raw error text. Disabled/sensor modes make zero preview calls.
+- generic settings (title, language, history limit/history visibility, compact, entity overrides)
+  preserve all runtime settings and emit canonical `config-changed`; reopening the editor restores
+  saved values without overwriting with proposals.
+- editor/runtime controls use the existing Halcyon token hierarchy with Home Assistant fallbacks,
+  local container queries and visible `:focus-visible` styling; the new groups/profile/source
+  cards use the same surface, border, radius and spacing tokens.
 
 ### Legacy integration runtime sensor
 
@@ -283,10 +449,12 @@ for header and body, and a native button disclosure with `aria-expanded`,
 collapse/expand and respects `prefers-reduced-motion`. Start/Stop rows, `HH:MM:SS` clocks,
 `h / min / s` labels and status pills are unchanged. Other tiles, availability, statistics and
 time formatting are preserved. Computed-styles tests exercise all 23 token profiles (all 21
-Halcyon modes plus HA default light/dark), 12 synthetic states (healthy, long/empty history,
+Halcyon modes plus HA default light/dark), 15 synthetic states (healthy, long/empty history,
 unavailable, active outage, degraded, runtime no-load/disabled/calculated/not-configured/
-communication-error/sensor-mode) at 1280/820/520/380 px — **1,104 rendered combinations** — plus
-keyboard/click disclosure interactions and real editor runtime DOM workflows.
+communication-error/sensor-mode, 2.2 profile/manual-SOC, unknown-battery-model and
+missing-capacity) at 1280/820/520/380 px — **1,380 rendered combinations** — plus
+keyboard/click disclosure interactions, real editor runtime DOM workflows and additional real
+editor rendering in Halcyon, HA default light and dark at all four widths.
 
 ## Brand icon and Marketplace
 
@@ -309,7 +477,7 @@ The same directory is used by the Marketplace icon sync:
   Home Assistant Brands documentation, a scheduled Netlify function syncs Marketplace icons from
   integrations' latest GitHub releases (hourly; it re-checks when a new release appears). This
   repository does not claim the Marketplace URL is populated before that external sync occurs;
-  after publishing the v2.1.0 GitHub Release it can be verified independently. No PR to
+  after publishing the v2.2.0 GitHub Release it can be verified independently. No PR to
   `home-assistant/brands` is required for HA ≥ 2026.3 (the minimum supported HA here is 2026.10,
   so local brand assets work after installation/restart). The old 2.0.1 icon had no source
   vector; it is preserved only in git history.
@@ -330,7 +498,9 @@ The same directory is used by the Marketplace icon sync:
   `tests` and `scripts/validate_distribution.py`.
 - Screenshots: `docs/images/power-outages-halcyon.png` and
   `docs/images/power-outages-home-assistant.png` are 2560×1440 synthetic renders of the built
-  card; `docs/images/power-outages-icon-preview.png` shows the brand icon sizes on light/dark.
+  card; `docs/images/power-outages-runtime-editor-{halcyon,ha-light,ha-dark}.png` are 1600×1850
+  synthetic renders of the 2.2 editor with a mocked backend profile preview;
+  `docs/images/power-outages-icon-preview.png` shows the brand icon sizes on light/dark.
 - CI (`.github/workflows/ci.yml`): `Integration (ruff, validation, pytest)` installs dev
   requirements, lints, validates distribution and runs pytest; `Card (node syntax, validation,
   functional tests)` runs `npm run check`.
