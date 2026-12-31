@@ -380,7 +380,7 @@ def validate_brand_assets() -> None:
 def validate_readmes(version: str) -> None:
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     readme_pl = (ROOT / "README.pl.md").read_text(encoding="utf-8")
-    markdown_headings = lambda text: [  # noqa: E733
+    markdown_headings = lambda text: [  # noqa: E731
         f"{'#' * level} {name}" for level, name in headings(text)
     ]
     assert markdown_headings(readme) == list(README_EN_SECTIONS), (
