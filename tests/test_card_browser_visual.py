@@ -80,6 +80,8 @@ REQUIRED_SCENARIOS = {
     "runtime_not_configured",
     "runtime_unavailable",
     "runtime_disabled",
+    "layout_hidden",
+    "layout_custom",
 }
 
 EDITOR_CONFIG = {
@@ -591,6 +593,44 @@ def _runtime_disabled_scenario() -> dict:
     return {"states": _base_states(), "config": {"runtime": {"disabled": True}}}
 
 
+def _layout_hidden_scenario() -> dict:
+    scenario = _runtime_ok_scenario()
+    scenario["config"] = dict(
+        scenario["config"],
+        layout={
+            "order": [
+                "power_source",
+                "outage_status",
+                "battery_runtime",
+                "history",
+                "availability",
+                "statistics",
+            ],
+            "hidden": ["outage_status"],
+        },
+    )
+    return scenario
+
+
+def _layout_custom_scenario() -> dict:
+    scenario = _runtime_ok_scenario()
+    scenario["config"] = dict(
+        scenario["config"],
+        layout={
+            "order": [
+                "history",
+                "power_source",
+                "outage_status",
+                "battery_runtime",
+                "availability",
+                "statistics",
+            ],
+            "hidden": [],
+        },
+    )
+    return scenario
+
+
 def _scenarios() -> dict:
     return {
         "healthy": {"states": _base_states()},
@@ -606,6 +646,8 @@ def _scenarios() -> dict:
         "runtime_not_configured": _runtime_not_configured_scenario(),
         "runtime_unavailable": _runtime_unavailable_scenario(),
         "runtime_disabled": _runtime_disabled_scenario(),
+        "layout_hidden": _layout_hidden_scenario(),
+        "layout_custom": _layout_custom_scenario(),
     }
 
 
@@ -643,7 +685,7 @@ body { padding: 20px; box-sizing: border-box; }
 <body>
 <div id="stage"><power-outages-card id="card"></power-outages-card></div>
 <div id="editor-stage"></div>
-<script>window.__PO_PROFILES__ = __PROFILES__; window.__PO_SCENARIOS__ = __SCENARIOS__; window.__PO_BASE_CONFIG__ = __CONFIG__; window.__PO_EDITOR_CONFIG__ = __EDITOR_CONFIG__;</script>
+<script>window.__PO_PROFILES__ = __PROFILES__; window.__PO_SCENARIOS__ = __SCENARIOS__; window.__PO_BASE_CONFIG__ = __CONFIG__; window.__PO_EDITOR_CONFIG__ = __EDITOR_CONFIG__; window.__PO_RUN_OPTIONS__ = __RUN_OPTIONS__;</script>
 <script src="./card.js"></script>
 <script>__METRICS__</script>
 </body>
@@ -853,7 +895,7 @@ METRICS_JS = r"""
     const title = root.querySelector(".po-title");
     const topRow = root.querySelector(".po-top-row");
     const pill = root.querySelector('[data-role="grid-pill"]');
-    const hero = root.querySelector(".po-hero");
+    const hero = root.querySelector(".po-layout");
     const shellStyle = shell ? getComputedStyle(shell) : null;
     const headStyle = head ? getComputedStyle(head) : null;
     const topStyle = topRow ? getComputedStyle(topRow) : null;
@@ -964,10 +1006,10 @@ METRICS_JS = r"""
 
   function contrastAudit(root) {
     const selectors = [
-      ".po-title", ".po-pill-text", ".po-tile-name", ".po-tile-value", ".po-tile-sub", ".po-runtime-tag", ".po-runtime-message",
+      ".po-title", ".po-pill-text", ".po-tile-name", ".po-tile-value", ".po-runtime-message",
       ".po-runtime-detail dt", ".po-runtime-detail dd", ".po-clock-digits", ".po-clock-label", ".po-panel-title", ".po-event-key",
-      ".po-event-value", ".po-badge", ".po-event-duration .po-clock-digits", ".po-event-duration .po-clock-label", ".po-section-title",
-      ".po-empty", ".po-more", ".po-period-value", ".po-period-summary-text", ".po-stat-date", ".po-stat-time", ".po-stat-total-time",
+      ".po-event-value", ".po-badge", ".po-event-duration .po-clock-digits", ".po-event-duration .po-clock-label",
+      ".po-empty", ".po-more", ".po-period-value", ".po-period-unit", ".po-period-summary-text", ".po-stat-date", ".po-stat-time", ".po-stat-total-time",
       ".po-stat-number", ".po-stat-unit", ".po-stat-sub", ".po-stat-empty", ".po-notes li", ".po-empty-title", ".po-empty-hint",
     ].join(",");
     const nodes = new Set([...root.querySelectorAll(selectors)]);
@@ -1058,7 +1100,7 @@ METRICS_JS = r"""
         if (x * y > 1.5 && overlap.length < 10) overlap.push({ a: String(main[i].el.className), b: String(main[j].el.className), area: Math.round(x * y) });
       }
     }
-    const heroColumns = gridColumns(root.querySelector(".po-hero"), ".po-tile");
+    const heroColumns = gridColumns(root.querySelector(".po-layout"), ".po-element--half");
     const availability = gridColumns(root.querySelector(".po-availability"), ".po-period");
     const stats = gridColumns(root.querySelector(".po-stats"), ".po-stat");
     const header = headerMetrics(root);
@@ -1067,6 +1109,14 @@ METRICS_JS = r"""
     const sourceTile = root.querySelector('[data-role="power-source"]');
     const statusTile = root.querySelector('[data-role="outage-status"]');
     const runtimeTile = root.querySelector('[data-role="battery-runtime"]');
+    const runtimeBody = runtimeTile ? runtimeTile.querySelector(".po-runtime-body") : null;
+    const runtimeDivider = runtimeTile ? runtimeTile.querySelector(".po-runtime-divider") : null;
+    const runtimeMain = runtimeTile ? runtimeTile.querySelector(".po-runtime-main") : null;
+    const runtimeDetailsEl = runtimeTile ? runtimeTile.querySelector(".po-runtime-details") : null;
+    const runtimeClock = runtimeTile ? runtimeTile.querySelector(".po-runtime-clock") : null;
+    const runtimeColumns = runtimeBody && runtimeDivider && getComputedStyle(runtimeDivider).display !== "none"
+      ? gridColumns(runtimeBody, ".po-runtime-main, .po-runtime-details").count >= 2 ? 2 : 1
+      : 1;
     const runtime = {
       count: root.querySelectorAll('[data-role="battery-runtime"]').length,
       present: Boolean(runtimeTile),
@@ -1079,16 +1129,63 @@ METRICS_JS = r"""
       socSource: runtimeTile ? runtimeTile.getAttribute("data-soc-source") : "",
       gridSource: runtimeTile ? runtimeTile.getAttribute("data-grid-source") : "",
       text: textOf(runtimeTile),
-      clock: runtimeTile ? textOf(runtimeTile.querySelector(".po-runtime-clock")) : "",
-      tag: runtimeTile ? textOf(runtimeTile.querySelector(".po-runtime-tag")) : "",
+      clock: runtimeClock ? textOf(runtimeClock) : "",
+      clockFontSize: runtimeClock ? parseFloat(getComputedStyle(runtimeClock.querySelector(".po-clock-digits") || runtimeClock).fontSize) : null,
+      tag: "",
       title: runtimeTile ? runtimeTile.getAttribute("title") || "" : "",
+      label: runtimeTile ? textOf(runtimeTile.querySelector(".po-tile-name")) : "",
+      bodyClass: runtimeBody ? runtimeBody.className : "",
+      dividerVisible: Boolean(runtimeDivider && getComputedStyle(runtimeDivider).display !== "none" && runtimeDivider.getBoundingClientRect().height > 2),
+      columns: runtimeColumns,
+      bodyRect: rectOf(runtimeBody),
+      mainRect: rectOf(runtimeMain),
+      detailsRect: rectOf(runtimeDetailsEl),
+      dividerRect: rectOf(runtimeDivider),
       details: runtimeTile ? [...runtimeTile.querySelectorAll(".po-runtime-detail")].map((item) => ({ key: item.getAttribute("data-runtime-metric"), label: textOf(item.querySelector("dt")), value: textOf(item.querySelector("dd")) })) : [],
       style: styleOf(runtimeTile, ["backgroundColor", "backgroundImage", "boxShadow", "color"]),
     };
+    const availabilityEl = root.querySelector(".po-availability");
+    const statsEl = root.querySelector(".po-stats");
+    const periodEls = [...root.querySelectorAll(".po-period")];
+    const statEls = [...root.querySelectorAll(".po-stat")];
+    const iconWells = [...root.querySelectorAll(".po-icon-well")];
+    const sourceTileRect = rectOf(sourceTile);
+    const sourceWell = sourceTile ? sourceTile.querySelector(".po-icon-well") : null;
+    const sourceName = sourceTile ? sourceTile.querySelector(".po-tile-name") : null;
+    const sourceValue = sourceTile ? sourceTile.querySelector(".po-tile-value") : null;
+    const sourceLayout = {
+      tile: sourceTileRect,
+      iconWell: rectOf(sourceWell),
+      name: rectOf(sourceName),
+      value: rectOf(sourceValue),
+      iconWellStyle: styleOf(sourceWell, ["width", "height", "borderRadius", "backgroundColor", "color", "boxShadow"]),
+      valueFontSize: sourceValue ? parseFloat(getComputedStyle(sourceValue).fontSize) : null,
+      tileText: sourceTile ? textOf(sourceTile) : "",
+      subCount: root.querySelectorAll(".po-tile-sub").length,
+      iconWellCount: iconWells.length,
+    };
+    const periodUnit = root.querySelector(".po-period-unit");
+    const periodValue = root.querySelector(".po-period-value");
+    const statUnit = root.querySelector(".po-stat-unit");
+    const statNumber = root.querySelector(".po-stat-number");
+    const panelStyles = {
+      availabilityPanel: styleOf(availabilityEl, ["backgroundColor", "boxShadow"]),
+      availabilityCells: periodEls.map((el) => styleOf(el, ["backgroundColor", "boxShadow", "borderLeftColor", "borderLeftWidth"])),
+      periodReading: styleOf(root.querySelector(".po-period-reading"), ["alignSelf", "justifyContent", "fontSize"]),
+      periodValueFontSize: periodValue ? parseFloat(getComputedStyle(periodValue).fontSize) : null,
+      periodUnitFontSize: periodUnit ? parseFloat(getComputedStyle(periodUnit).fontSize) : null,
+      periodUnitColor: periodUnit ? getComputedStyle(periodUnit).color : "",
+      statsPanel: styleOf(statsEl, ["backgroundColor", "boxShadow"]),
+      statCells: statEls.map((el) => styleOf(el, ["backgroundColor", "boxShadow", "borderLeftColor", "borderLeftWidth"])),
+      statReading: styleOf(root.querySelector(".po-stat-reading"), ["alignSelf"]),
+      statNumberFontSize: statNumber ? parseFloat(getComputedStyle(statNumber).fontSize) : null,
+      statUnitFontSize: statUnit ? parseFloat(getComputedStyle(statUnit).fontSize) : null,
+    };
     const styleRecord = {
       card: header.cardStyle,
-      standardTile: styleOf(root.querySelector(".po-period"), ["backgroundColor", "boxShadow", "color"]),
-      stat: styleOf(root.querySelector(".po-stat"), ["backgroundColor", "boxShadow", "color"]),
+      standardTile: styleOf(sourceTile, ["backgroundColor", "boxShadow", "color"]),
+      stat: styleOf(statsEl, ["backgroundColor", "boxShadow", "color"]),
+      availability: styleOf(availabilityEl, ["backgroundColor", "boxShadow", "color"]),
       panel: disclosure,
       runtime: runtime.style,
       sourceTile: styleOf(sourceTile, ["backgroundColor", "backgroundImage", "boxShadow", "color"]),
@@ -1129,10 +1226,16 @@ METRICS_JS = r"""
         header,
         disclosure,
         runtime,
-        runtimeLabelPresent: textOf(root).includes("Czas zasilania z magazynu"),
+        runtimeLabelPresent: textOf(root).includes("Czas podtrzymania"),
+        estimateTagPresent: textOf(root).includes("Szacunek"),
+        hasLegacySectionHeadings: Boolean(root.querySelector(".po-section-title")),
+        visibleRoles: [...root.querySelectorAll(".po-layout > .po-element")].map((el) => el.getAttribute("data-role") || ""),
+        iconWellCount: iconWells.length,
+        sourceLayout,
+        panelStyles,
         noDataText: textOf(root).includes("Brak danych"),
         periodLabels: [...root.querySelectorAll(".po-period .po-tile-name")].map(textOf),
-        periodValues: [...root.querySelectorAll(".po-period .po-period-value")].map(textOf),
+        periodValues: [...root.querySelectorAll(".po-period .po-period-reading")].map(textOf),
         periodTones: [...root.querySelectorAll(".po-period")].map((el) => el.getAttribute("data-tone")),
         statLabels: [...root.querySelectorAll(".po-stat .po-tile-name")].map(textOf),
         totalNumber: textOf(root.querySelector('.po-stat--total .po-stat-number')),
@@ -1351,6 +1454,16 @@ METRICS_JS = r"""
       notificationTitle: root.querySelector('[data-notify-entry="outage"][data-notify-field="title"]')?.value || "",
       notificationErrorTexts: [...root.querySelectorAll(".po-field-error")].map(textOf),
       emptyThresholdText: textOf(root.querySelector(".po-notify-empty")),
+      layoutRows: [...root.querySelectorAll(".po-layout-editor-row")].map((row) => ({
+        id: row.getAttribute("data-layout-row") || "",
+        name: textOf(row.querySelector(".po-layout-editor-name")),
+        checked: row.querySelector("[data-layout-visible]")?.checked || false,
+        position: row.querySelector("[data-layout-position]")?.value || "",
+        rect: rectOf(row),
+        checkboxRect: rectOf(row.querySelector("[data-layout-visible]")),
+        selectRect: rectOf(row.querySelector("[data-layout-position]")),
+      })),
+      layoutSectionStyle: styleOf(root.querySelector('[data-section="layout"]'), ["backgroundColor", "borderTopColor", "borderTopLeftRadius"]),
       config: editor.getConfig(),
       calls: clone(editorCalls),
     };
@@ -1669,6 +1782,12 @@ METRICS_JS = r"""
       stage.style.width = `${spec.width}px`;
       stage.style.maxWidth = spec.maxWidth || "100%";
       await renderCardScenario(spec.profile, spec.scenario || "runtime_ok", spec.width);
+      if (spec.isolateSelector) {
+        const isolate = document.createElement("style");
+        isolate.textContent = `ha-card.po-card{background:transparent !important;border:0 !important;box-shadow:none !important;border-radius:0 !important}.po-shell{padding:0 !important}.po-head,.po-top-row{display:none !important}.po-layout{margin-top:0 !important;grid-template-columns:minmax(0,1fr) !important}.po-layout > .po-element{display:none !important}.po-layout > ${spec.isolateSelector}{display:block !important}`;
+        card.shadowRoot.appendChild(isolate);
+        await frames();
+      }
     } else {
       stage.style.display = "none";
       applyProfile(spec.profile || "halcyon-modern-dark");
@@ -1679,7 +1798,12 @@ METRICS_JS = r"""
       }
       editorCalls = [];
       const editor = await createEditor(config, spec.width || 760);
-      if (spec.scrollSelector) {
+      if (spec.isolateSelector) {
+        const isolate = document.createElement("style");
+        isolate.textContent = `.po-editor{padding:0 !important;max-width:none !important}.po-editor > *:not(${spec.isolateSelector}){display:none !important}`;
+        editor.shadowRoot.appendChild(isolate);
+        window.scrollTo(0, 0);
+      } else if (spec.scrollSelector) {
         const target = editor.shadowRoot.querySelector(spec.scrollSelector);
         if (target && target.scrollIntoView) target.scrollIntoView({ block: "start" });
       } else {
@@ -1714,7 +1838,89 @@ METRICS_JS = r"""
     },
   };
 
+  function measureEditor(editor, width) {
+    const root = editor.shadowRoot;
+    const editorRect = root.querySelector(".po-editor").getBoundingClientRect();
+    const overflow = [];
+    const clipped = [];
+    for (const el of allElements(root)) {
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      const cs = getComputedStyle(el);
+      if (cs.display === "none" || cs.visibility === "hidden") continue;
+      if (r.right > editorRect.right + 1.5 || r.left < editorRect.left - 1.5) {
+        if (overflow.length < 20) overflow.push({ cls: String(el.className || el.tagName), left: Math.round(r.left * 10) / 10, right: Math.round(r.right * 10) / 10, text: snippet(el) });
+      }
+      if (["INPUT", "SELECT", "TEXTAREA", "SVG", "PATH", "OPTION", "DATALIST", "HA-ENTITY-PICKER"].includes(el.tagName)) continue;
+      const hiddenX = ["hidden", "clip"].includes(cs.overflowX);
+      const hiddenY = ["hidden", "clip"].includes(cs.overflowY);
+      if ((hiddenX && el.scrollWidth > el.clientWidth + 1.5) || (hiddenY && el.scrollHeight > el.clientHeight + 1.5)) {
+        if (clipped.length < 20) clipped.push({ cls: String(el.className || el.tagName), text: snippet(el) });
+      }
+    }
+    return {
+      width,
+      editorWidth: editorRect.width,
+      documentOverflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+      overflow,
+      clipped,
+      snapshot: editorSnapshot(editor),
+    };
+  }
+
+  async function runTargetedChecks() {
+    const layouts = [];
+    for (const width of [760, 390]) {
+      applyProfile("halcyon-modern-dark");
+      const editor = await createEditor(editorBaseConfig, width);
+      layouts.push(measureEditor(editor, width));
+      editor._clearEditorTimers();
+    }
+    applyProfile("halcyon-modern-dark");
+    const editor = await createEditor(editorBaseConfig, 760);
+    const root = editor.shadowRoot;
+    const before = editorSnapshot(editor);
+    const availability = root.querySelector('[data-layout-visible="availability"]');
+    fireChange(availability, undefined, false);
+    await frames();
+    const hidden = editorSnapshot(editor);
+    const position = root.querySelector('[data-layout-position="battery_runtime"]');
+    fireChange(position, "1");
+    await frames();
+    const moved = editorSnapshot(editor);
+    const restored = root.querySelector('[data-layout-visible="availability"]');
+    fireChange(restored, undefined, true);
+    await frames();
+    const restoredSnapshot = editorSnapshot(editor);
+    const config = editor.getConfig();
+    const reopened = await createEditor(config, 760);
+    const reopenedSnapshot = editorSnapshot(reopened);
+    editor._clearEditorTimers();
+    reopened._clearEditorTimers();
+    return {
+      layouts,
+      workflow: { before, hidden, moved, restored: restoredSnapshot, config, reopened: reopenedSnapshot },
+    };
+  }
+
   async function run() {
+    const options = window.__PO_RUN_OPTIONS__ || {};
+    if (options.mode === "targeted") {
+      const records = [];
+      const targetedProfiles = options.profiles || keyProfiles;
+      const targetedScenarios = options.scenarios || ["runtime_ok", "active_outage"];
+      const targetedWidths = options.widths || [390, 1440];
+      for (const profile of targetedProfiles) {
+        for (const width of targetedWidths) {
+          for (const scenario of targetedScenarios) {
+            await renderCardScenario(profile, scenario, width);
+            records.push(collectCardMetrics(profile, scenario, width));
+          }
+        }
+      }
+      const targetedEditor = await runTargetedChecks();
+      return { records, targetedEditor, reducedMotionRule: readReducedMotionRule(), errors };
+    }
     const records = [];
     const scenarioNames = Object.keys(scenarios);
     for (const profile of Object.keys(profiles)) {
@@ -2083,10 +2289,117 @@ def _screenshot_specs() -> dict[str, dict]:
     }
 
 
-def _capture_screenshots(client, output_dir: pathlib.Path) -> dict:
+def _screenshot_specs_310() -> dict[str, dict]:
+    return {
+        "power-outages-3.1-halcyon-dark-normal.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 560,
+            "viewport": (760, 1100),
+            "full": True,
+        },
+        "power-outages-3.1-halcyon-dark-outage.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "active_outage",
+            "width": 560,
+            "viewport": (760, 1100),
+            "full": True,
+        },
+        "power-outages-3.1-halcyon-light.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-light",
+            "scenario": "runtime_ok",
+            "width": 560,
+            "viewport": (760, 1100),
+            "full": True,
+        },
+        "power-outages-3.1-ha-default-dark.png": {
+            "kind": "card",
+            "profile": "ha-default-dark",
+            "scenario": "runtime_ok",
+            "width": 560,
+            "viewport": (760, 1100),
+            "full": True,
+        },
+        "power-outages-3.1-ha-default-light.png": {
+            "kind": "card",
+            "profile": "ha-default-light",
+            "scenario": "runtime_ok",
+            "width": 560,
+            "viewport": (760, 1100),
+            "full": True,
+        },
+        "power-outages-3.1-runtime-normal.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 560,
+            "isolateSelector": '[data-role="battery-runtime"]',
+            "viewport": (720, 360),
+            "full": False,
+        },
+        "power-outages-3.1-runtime-outage.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "active_outage",
+            "width": 560,
+            "isolateSelector": '[data-role="battery-runtime"]',
+            "viewport": (720, 360),
+            "full": False,
+        },
+        "power-outages-3.1-availability-panel.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 640,
+            "isolateSelector": ".po-availability-section",
+            "viewport": (780, 260),
+            "full": False,
+        },
+        "power-outages-3.1-statistics-panel.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 640,
+            "isolateSelector": ".po-stats-section",
+            "viewport": (780, 260),
+            "full": False,
+        },
+        "power-outages-3.1-editor-visibility-order.png": {
+            "kind": "editor",
+            "profile": "halcyon-modern-dark",
+            "width": 760,
+            "isolateSelector": ".po-layout-section",
+            "viewport": (820, 560),
+            "full": False,
+        },
+        "power-outages-3.1-hidden-tile.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "layout_hidden",
+            "width": 560,
+            "viewport": (760, 1100),
+            "full": True,
+        },
+        "power-outages-3.1-custom-order.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "layout_custom",
+            "width": 560,
+            "viewport": (760, 1100),
+            "full": True,
+        },
+    }
+
+
+def _capture_screenshots(
+    client, output_dir: pathlib.Path, specs: dict[str, dict] | None = None
+) -> dict:
     output_dir.mkdir(parents=True, exist_ok=True)
     captured = {}
-    for filename, spec in _screenshot_specs().items():
+    for filename, spec in (specs or _screenshot_specs()).items():
         viewport_width, viewport_height = spec["viewport"]
         client.call("WebDriver:SetWindowRect", {"width": viewport_width, "height": viewport_height})
         meta = _unwrap_marionette(
@@ -2131,7 +2444,11 @@ def _capture_screenshots(client, output_dir: pathlib.Path) -> dict:
     return captured
 
 
-def run_browser_suite(capture_dir: pathlib.Path | None = None) -> dict:
+def run_browser_suite(
+    capture_dir: pathlib.Path | None = None,
+    run_options: dict | None = None,
+    screenshot_specs: dict[str, dict] | None = None,
+) -> dict:
     profiles = json.loads(PROFILES_FILE.read_text(encoding="utf-8"))["profiles"]
     scenarios = _scenarios()
     assert REQUIRED_SCENARIOS == set(scenarios)
@@ -2144,6 +2461,7 @@ def run_browser_suite(capture_dir: pathlib.Path | None = None) -> dict:
             .replace("__SCENARIOS__", json.dumps(scenarios, ensure_ascii=False))
             .replace("__CONFIG__", json.dumps(BASE_CONFIG, ensure_ascii=False))
             .replace("__EDITOR_CONFIG__", json.dumps(EDITOR_CONFIG, ensure_ascii=False))
+            .replace("__RUN_OPTIONS__", json.dumps(run_options or {}, ensure_ascii=False))
             .replace("__METRICS__", METRICS_JS)
         )
         (tmp / "index.html").write_text(html, encoding="utf-8")
@@ -2207,18 +2525,20 @@ def run_browser_suite(capture_dir: pathlib.Path | None = None) -> dict:
             }
         if "fatal" in metrics:
             return metrics
+        targeted_mode = (run_options or {}).get("mode") == "targeted"
         metrics["hovers"] = {}
-        for key, scenario, selector in (
-            ("standard", "healthy", ".po-stat"),
-            ("active", "active_outage", ".po-runtime-tile"),
-            ("history", "healthy", ".po-history-toggle"),
-        ):
-            try:
-                metrics["hovers"][key] = _perform_hover(
-                    client, "halcyon-modern-dark", scenario, 820, selector
-                )
-            except Exception as exc:
-                metrics["hovers"][key] = {"error": str(exc)}
+        if not targeted_mode:
+            for key, scenario, selector in (
+                ("standard", "healthy", ".po-stats"),
+                ("active", "active_outage", ".po-runtime-tile"),
+                ("history", "healthy", ".po-history-toggle"),
+            ):
+                try:
+                    metrics["hovers"][key] = _perform_hover(
+                        client, "halcyon-modern-dark", scenario, 820, selector
+                    )
+                except Exception as exc:
+                    metrics["hovers"][key] = {"error": str(exc)}
         reduced = _unwrap_marionette(
             client.call(
                 "WebDriver:ExecuteScript",
@@ -2227,17 +2547,23 @@ def run_browser_suite(capture_dir: pathlib.Path | None = None) -> dict:
         )
         metrics["reducedMotionRule"] = reduced or {}
         metrics["disclosure"] = {}
-        for profile in KEY_PROFILES:
-            for width in (1280, 430, 380):
-                try:
-                    metrics["disclosure"][f"{profile}:{width}"] = _exercise_disclosure(
-                        client, profile, width
-                    )
-                except Exception as exc:
-                    metrics["disclosure"][f"{profile}:{width}"] = {"error": str(exc)}
+        disclosure_targets = (
+            [("halcyon-modern-dark", 390)]
+            if targeted_mode
+            else [(profile, width) for profile in KEY_PROFILES for width in (1280, 430, 380)]
+        )
+        for profile, width in disclosure_targets:
+            try:
+                metrics["disclosure"][f"{profile}:{width}"] = _exercise_disclosure(
+                    client, profile, width
+                )
+            except Exception as exc:
+                metrics["disclosure"][f"{profile}:{width}"] = {"error": str(exc)}
         if capture_dir is not None:
             client.call("WebDriver:SetWindowRect", {"width": 1500, "height": 1200})
-            metrics["screenshots"] = _capture_screenshots(client, capture_dir)
+            metrics["screenshots"] = _capture_screenshots(
+                client, capture_dir, screenshot_specs if targeted_mode else None
+            )
         try:
             client.call("WebDriver:DeleteSession", {})
         except Exception:
@@ -2520,11 +2846,17 @@ def test_all_profiles_widths_and_states_render_without_overflow_or_clipping(
             abs(layout["cardWidth"] - rec["width"]) <= 1.5,
             f"card width {layout['cardWidth']} != {rec['width']}",
         )
-        check(
-            layout["heroCount"] == 2 and layout["heroColumns"] == 2,
-            f"hero row {layout['heroColumns']}/{layout['heroCount']}",
-        )
-        expected_columns = 3 if rec["width"] >= 520 else 1
+        if rec["scenario"] == "layout_hidden":
+            check(
+                layout["heroCount"] == 1 and layout["heroColumns"] == 1,
+                f"hidden outage tile should leave one full-width source tile: {layout['heroColumns']}/{layout['heroCount']}",
+            )
+        else:
+            check(
+                layout["heroCount"] == 2 and layout["heroColumns"] == 2,
+                f"hero row {layout['heroColumns']}/{layout['heroCount']}",
+            )
+        expected_columns = 3 if rec["width"] > 340 else 1
         check(
             layout["availabilityCount"] == 3 and layout["availabilityColumns"] == expected_columns,
             f"availability columns {layout['availabilityColumns']}, expected {expected_columns}",
@@ -2573,11 +2905,17 @@ def test_all_profiles_widths_and_states_render_without_overflow_or_clipping(
             layout["statLabels"] == ["Ostatnio", "Średnio", "Łącznie"],
             f"stat labels {layout['statLabels']}",
         )
-        check(
-            layout["sourceHead"] == "Źródło zasilania"
-            and layout["statusHead"] == "Awaria zasilania",
-            "power/status tile headings changed",
-        )
+        if rec["scenario"] == "layout_hidden":
+            check(
+                layout["sourceHead"] == "Źródło zasilania" and layout["statusHead"] == "",
+                "hidden outage tile still rendered or source label missing",
+            )
+        else:
+            check(
+                layout["sourceHead"] == "Źródło zasilania"
+                and layout["statusHead"] == "Awaria zasilania",
+                "power/status tile headings changed",
+            )
 
         # History disclosure header, icon, unified surface and row layout remain intact.
         check(
@@ -2667,7 +3005,9 @@ def test_all_profiles_widths_and_states_render_without_overflow_or_clipping(
                 "active outage runtime metadata wrong",
             )
             check(
-                runtime["tag"] == "Szacunek" and runtime["clock"] == "02h:48min:00s",
+                runtime["tag"] == ""
+                and not layout["estimateTagPresent"]
+                and runtime["clock"] == "02h:48min:00s",
                 f"active outage runtime {runtime['tag']}/{runtime['clock']}",
             )
             check(
@@ -2711,17 +3051,26 @@ def test_all_profiles_widths_and_states_render_without_overflow_or_clipping(
         if scenario in ("healthy", "restored", "long_history", "empty_history", "degraded"):
             check(
                 runtime["state"] == "ok"
-                and runtime["active"] == "true"
-                and layout["activeTiles"] == 1,
-                "healthy runtime tile state wrong",
+                and runtime["active"] == "false"
+                and layout["activeTiles"] == 0,
+                "healthy runtime tile should be standard on grid",
             )
             check(
                 runtime["source"] == "estimate"
                 and runtime["estimate"] == "true"
-                and runtime["tag"] == "Szacunek",
+                and runtime["tag"] == ""
+                and not layout["estimateTagPresent"],
                 "healthy runtime estimate metadata wrong",
             )
             check(runtime["clock"] == "04h:35min:20s", f"healthy runtime clock {runtime['clock']}")
+        if scenario in ("layout_hidden", "layout_custom"):
+            check(
+                runtime["state"] == "ok"
+                and runtime["active"] == "false"
+                and layout["activeTiles"] == 0,
+                "layout scenarios should use standard runtime tile",
+            )
+            check(runtime["clock"] == "05h:36min:00s", f"layout runtime clock {runtime['clock']}")
         if scenario in ("healthy", "restored", "long_history", "empty_history"):
             check(
                 layout["periodValues"] == healthy_values and layout["periodTones"] == healthy_tones,
@@ -2748,9 +3097,9 @@ def test_all_profiles_widths_and_states_render_without_overflow_or_clipping(
         if scenario == "runtime_ok":
             check(
                 runtime["state"] == "ok"
-                and runtime["active"] == "true"
-                and layout["activeTiles"] == 1,
-                "calculated runtime not active",
+                and runtime["active"] == "false"
+                and layout["activeTiles"] == 0,
+                "calculated runtime should not be active on grid",
             )
             check(
                 runtime["mode"] == "calculated"
@@ -2759,7 +3108,9 @@ def test_all_profiles_widths_and_states_render_without_overflow_or_clipping(
                 "calculated runtime metadata wrong",
             )
             check(
-                runtime["tag"] == "Szacunek" and runtime["clock"] == "05h:36min:00s",
+                runtime["tag"] == ""
+                and not layout["estimateTagPresent"]
+                and runtime["clock"] == "05h:36min:00s",
                 f"calculated runtime {runtime['tag']}/{runtime['clock']}",
             )
             check(
@@ -2773,12 +3124,12 @@ def test_all_profiles_widths_and_states_render_without_overflow_or_clipping(
         elif scenario == "runtime_low_soc":
             check(
                 runtime["state"] == "ok"
-                and runtime["active"] == "true"
-                and layout["activeTiles"] == 1,
-                "low SOC runtime not active",
+                and runtime["active"] == "false"
+                and layout["activeTiles"] == 0,
+                "low SOC runtime should be standard on grid",
             )
             check(
-                runtime["tag"] == "Szacunek" and runtime["clock"] == "00h:24min:00s",
+                runtime["tag"] == "" and runtime["clock"] == "00h:24min:00s",
                 f"low SOC runtime {runtime['tag']}/{runtime['clock']}",
             )
             check(
@@ -2884,8 +3235,24 @@ def test_computed_styles_use_real_halcyon_and_ha_fallback_tokens(browser_metrics
                 roles["tile_bg"],
                 "history panel surface",
             ),
-            (styles["runtime"]["backgroundColor"], roles["active_bg"], "active runtime background"),
-            (styles["runtime"]["color"], roles["active_ink"], "active runtime ink"),
+            (styles["runtime"]["backgroundColor"], roles["tile_bg"], "standard runtime background"),
+            (styles["runtime"]["color"], roles["ink"], "standard runtime ink"),
+            (
+                styles["availability"]["backgroundColor"],
+                roles["tile_bg"],
+                "availability panel surface",
+            ),
+            (styles["stat"]["backgroundColor"], roles["tile_bg"], "statistics panel surface"),
+            (
+                active["styles"]["runtime"]["backgroundColor"],
+                roles["active_bg"],
+                "active outage runtime background",
+            ),
+            (
+                active["styles"]["runtime"]["color"],
+                roles["active_ink"],
+                "active outage runtime ink",
+            ),
             (
                 active["styles"]["sourceTile"]["backgroundColor"],
                 roles["active_bg"],
@@ -2950,7 +3317,7 @@ def test_editor_layouts_four_themes_six_widths_without_overflow(browser_metrics:
     failures = []
     expected_order = [
         "Karta Power Outages",
-        "Czas zasilania z magazynu",
+        "Czas podtrzymania",
         "Dane pomiarowe",
         "Magazyn energii",
         "Powiadomienia",
@@ -2966,8 +3333,9 @@ def test_editor_layouts_four_themes_six_widths_without_overflow(browser_metrics:
 
         check(record["connected"] is True, "custom element not connected")
         check(
-            record["sectionOrder"][:5] == expected_order,
-            f"section hierarchy {record['sectionOrder'][:6]}",
+            record["sectionOrder"][:5] == expected_order
+            and record["sectionOrder"][5] == "Widoczność i kolejność",
+            f"section hierarchy {record['sectionOrder'][:7]}",
         )
         check(
             not record["wraps"]["duplicateIds"],
@@ -3108,7 +3476,7 @@ def test_visual_editor_workflow_labels_validation_notifications_and_persistence(
     initial = workflow["initial"]
     assert initial["sectionOrder"][:5] == [
         "Karta Power Outages",
-        "Czas zasilania z magazynu",
+        "Czas podtrzymania",
         "Dane pomiarowe",
         "Magazyn energii",
         "Powiadomienia",
@@ -3506,7 +3874,7 @@ def test_hover_feedback_follows_theme_tokens(browser_metrics: dict) -> None:
 def test_required_documentation_screenshots_exist_and_are_real_png(browser_metrics: dict) -> None:
     images = ROOT / "docs" / "images"
     failures = []
-    for filename in _screenshot_specs():
+    for filename in {**_screenshot_specs(), **_screenshot_specs_310()}:
         path = images / filename
         if not path.exists():
             failures.append(f"missing screenshot {filename}")
@@ -3518,6 +3886,534 @@ def test_required_documentation_screenshots_exist_and_are_real_png(browser_metri
             failures.append(f"screenshot is not PNG: {filename}")
         width = int.from_bytes(data[16:20], "big")
         height = int.from_bytes(data[20:24], "big")
-        if width < 300 or height < 300:
+        compact_panel = filename in {
+            "power-outages-3.1-runtime-normal.png",
+            "power-outages-3.1-runtime-outage.png",
+            "power-outages-3.1-availability-panel.png",
+            "power-outages-3.1-statistics-panel.png",
+            "power-outages-3.1-editor-visibility-order.png",
+        }
+        min_width, min_height = (500, 180) if compact_panel else (300, 300)
+        if width < min_width or height < min_height:
             failures.append(f"screenshot dimensions too small {filename}: {width}x{height}")
     assert not failures, "\n".join(failures)
+
+
+# ---------------------------------------------------------------------------
+# Power Outages 3.1 targeted visual verification (the periodic full suite above
+# remains available for exhaustive profile/width/scenario verification).
+# ---------------------------------------------------------------------------
+@pytest.fixture(scope="module")
+def targeted_browser_metrics() -> dict:
+    if not FIREFOX.exists():
+        message = f"Firefox not available at {FIREFOX}"
+        if os.environ.get("POWER_OUTAGES_REQUIRE_BROWSER_TESTS") == "1":
+            pytest.fail(message)
+        pytest.skip(message)
+    pytest_socket.enable_socket()
+    try:
+        capture_env = os.environ.get("POWER_OUTAGES_SCREENSHOT_DIR")
+        metrics = run_browser_suite(
+            pathlib.Path(capture_env) if capture_env else None,
+            run_options={
+                "mode": "targeted",
+                "profiles": list(KEY_PROFILES),
+                "scenarios": ["runtime_ok", "active_outage"],
+                "widths": [390, 1440],
+            },
+            screenshot_specs=_screenshot_specs_310(),
+        )
+    finally:
+        pytest_socket.disable_socket(allow_unix_socket=True)
+    dump_path = os.environ.get("POWER_OUTAGES_METRICS_DUMP")
+    if dump_path:
+        pathlib.Path(dump_path).write_text(
+            json.dumps(metrics, ensure_ascii=False), encoding="utf-8"
+        )
+    return metrics
+
+
+def test_310_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: dict) -> None:
+    metrics = targeted_browser_metrics
+    assert "fatal" not in metrics, metrics.get("fatal")
+    assert metrics.get("errors") == [], metrics.get("errors")
+    records = metrics["records"]
+    assert len(records) == len(KEY_PROFILES) * 2 * 2
+    seen = {(item["profile"], item["scenario"], item["width"]) for item in records}
+    assert seen == {
+        (profile, scenario, width)
+        for profile in KEY_PROFILES
+        for scenario in ("runtime_ok", "active_outage")
+        for width in (390, 1440)
+    }
+    profiles = json.loads(PROFILES_FILE.read_text(encoding="utf-8"))["profiles"]
+    period_labels = _expected_period_labels()
+    failures: list[str] = []
+    expected_roles = [
+        "power-source",
+        "outage-status",
+        "battery-runtime",
+        "history",
+        "availability",
+        "statistics",
+    ]
+    for rec in records:
+        label = f"{rec['profile']} {rec['width']}px {rec['scenario']}"
+        layout = rec["layout"]
+        header = layout["header"]
+        runtime = layout["runtime"]
+        panel = layout["panelStyles"]
+        source_layout = layout["sourceLayout"]
+        styles = rec["styles"]
+        roles = _roles(profiles[rec["profile"]], rec["profile"])
+
+        def check(condition: bool, message: str, use_label: str = label) -> None:
+            if not condition:
+                failures.append(f"{use_label}: {message}")
+
+        check(not layout["overflow"], f"horizontal overflow {layout['overflow'][:2]}")
+        check(not layout["clipped"], f"clipped content {layout['clipped'][:2]}")
+        check(not layout["overlap"], f"overlapping blocks {layout['overlap'][:2]}")
+        check(abs(layout["cardWidth"] - rec["width"]) <= 1.5, "card width mismatch")
+        check(
+            layout["heroCount"] == 2 and layout["heroColumns"] == 2,
+            "source/status do not share row",
+        )
+        check(layout["periodLabels"] == period_labels, f"period labels {layout['periodLabels']}")
+        check(
+            layout["statLabels"] == ["Ostatnio", "Średnio", "Łącznie"],
+            f"stat labels {layout['statLabels']}",
+        )
+        check(not layout["hasBrand"], "retired brand/subtitle present")
+        check(
+            not layout["hasLegacySectionHeadings"], "removed standalone section headings rendered"
+        )
+        check(
+            layout["visibleRoles"] == expected_roles,
+            f"default layout order {layout['visibleRoles']}",
+        )
+
+        # Header geometry: title left, pill left beneath it, green dot and spacing.
+        check(
+            abs(header["pillLeft"] - header["titleLeft"]) <= 1.5, "pill not left aligned with title"
+        )
+        check(header["pillTop"] >= header["titleBottom"] - 0.5, "pill overlaps title")
+        check(header["headMarginBottom"] >= 4, "header bottom margin too small")
+        check(header["topRowMarginBottom"] >= 4, "header-to-content gap too small")
+        check(
+            header["headMarginTop"] >= 0 and abs(header["headLeft"] - header["titleLeft"]) <= 1.5,
+            "header alignment",
+        )
+        check(
+            header["pillHeight"] >= 24 and header["pillPaddingLeft"] > 0,
+            "pill padding/height invalid",
+        )
+        check(
+            header["dotWidth"] >= 4 and header["dotHeight"] >= 4 and layout["pillDotVisible"],
+            "green pill dot missing",
+        )
+        check(
+            header["gapTitleBottomToPillTop"] >= 0 and header["gapTopRowBottomToHeroTop"] >= 2,
+            "header spacing invalid",
+        )
+        check(
+            layout["pillText"] in ("Praca z sieci", "Praca z magazynu energii"), "pill text missing"
+        )
+        check(layout["pillTone"] in ("ok", "battery"), "pill tone missing")
+
+        # Source/outage metric tiles: round icon well, label to right, value left-aligned to well, no subtext.
+        check(
+            layout["iconWellCount"] == 2 and source_layout["subCount"] == 0,
+            "icon wells/subtitles wrong",
+        )
+        check(
+            "Zasilanie z sieci energetycznej" not in source_layout["tileText"],
+            "source helper description rendered",
+        )
+        check(
+            "Brak aktywnego zdarzenia awarii" not in source_layout["tileText"],
+            "status helper description rendered",
+        )
+        well = source_layout["iconWell"]
+        value = source_layout["value"]
+        name = source_layout["name"]
+        check(
+            well is not None and abs(well["width"] - 40) <= 0.6 and abs(well["height"] - 40) <= 0.6,
+            f"icon well size {well}",
+        )
+        check(
+            well is not None and source_layout["iconWellStyle"]["borderRadius"] not in ("", "0px"),
+            "icon well is not circular",
+        )
+        check(
+            well is not None and value is not None and abs(value["left"] - well["left"]) <= 1.2,
+            "value not aligned to icon well left edge",
+        )
+        check(
+            well is not None and name is not None and name["left"] >= well["right"] - 0.5,
+            "label not to the right of icon well",
+        )
+        check(
+            source_layout["tile"]["left"] <= well["left"] + 0.5 if well else False,
+            "icon well outside tile",
+        )
+
+        # Runtime tile: renamed, no estimate tag, clock unchanged, two columns only where width allows.
+        check(
+            layout["runtimeLabelPresent"] and not layout["estimateTagPresent"],
+            "runtime label/tag wrong",
+        )
+        check(
+            runtime["label"] == "Czas podtrzymania" and runtime["tag"] == "",
+            "runtime title/tag text wrong",
+        )
+        check(
+            runtime["state"] == "ok" and runtime["mode"] == "calculated", "runtime metadata wrong"
+        )
+        expected_clock = "05h:36min:00s" if rec["scenario"] == "runtime_ok" else "02h:48min:00s"
+        check(
+            runtime["clock"] == expected_clock,
+            f"runtime clock {runtime['clock']} != {expected_clock}",
+        )
+        check(
+            runtime["clockFontSize"] is not None and runtime["clockFontSize"] >= 30,
+            f"clock font too small {runtime['clockFontSize']}",
+        )
+        expected_columns = 2 if rec["width"] == 1440 else 1
+        check(
+            runtime["columns"] == expected_columns,
+            f"runtime columns {runtime['columns']} != {expected_columns}",
+        )
+        check(
+            runtime["dividerVisible"] == (expected_columns == 2),
+            "runtime vertical divider visibility wrong",
+        )
+        if expected_columns == 2:
+            check(
+                runtime["mainRect"]["right"] <= runtime["dividerRect"]["left"] + 1.5
+                and runtime["dividerRect"]["right"] <= runtime["detailsRect"]["left"] + 1.5,
+                "runtime columns overlap divider or each other",
+            )
+        else:
+            check(
+                runtime["mainRect"]["bottom"] <= runtime["detailsRect"]["top"] + 1.5,
+                "stacked runtime columns overlap",
+            )
+        check(len(runtime["details"]) == 5, f"runtime details count {len(runtime['details'])}")
+        expected_details = (
+            {
+                "capacity": "16 kWh",
+                "available_energy": "11,2 kWh",
+                "soc": "80%",
+                "range": "10–100%",
+                "load": "2 kW",
+            }
+            if rec["scenario"] == "runtime_ok"
+            else {
+                "capacity": "16 kWh",
+                "available_energy": "5,6 kWh",
+                "soc": "45%",
+                "range": "10–100%",
+                "load": "2 kW",
+            }
+        )
+        check(
+            {item["key"]: item["value"] for item in runtime["details"]} == expected_details,
+            f"runtime details {runtime['details']}",
+        )
+
+        # Highlight only during actual outage; standard tiles otherwise.
+        if rec["scenario"] == "active_outage":
+            check(
+                runtime["active"] == "true" and layout["activeTiles"] == 3,
+                f"outage highlight wrong {runtime['active']}/{layout['activeTiles']}",
+            )
+            check(
+                layout["sourceActive"] == "true" and layout["statusActive"] == "true",
+                "source/status not active during outage",
+            )
+            check(
+                layout["sourceLabel"] == "Magazyn energii" and layout["statusLabel"] == "Trwa",
+                "outage tile labels wrong",
+            )
+            try:
+                _assert_color(
+                    runtime["style"]["backgroundColor"],
+                    roles["active_bg"],
+                    f"{label} outage runtime background",
+                )
+                _assert_color(
+                    runtime["style"]["color"], roles["active_ink"], f"{label} outage runtime ink"
+                )
+                _assert_color(
+                    styles["sourceTile"]["backgroundColor"],
+                    roles["active_bg"],
+                    f"{label} active source background",
+                )
+            except AssertionError as exc:
+                failures.append(str(exc))
+            if _token(profiles[rec["profile"]], "hx-g"):
+                check(
+                    "gradient" in runtime["style"]["backgroundImage"],
+                    "outage runtime gradient missing",
+                )
+        else:
+            check(
+                runtime["active"] == "false" and layout["activeTiles"] == 0,
+                "runtime highlighted on grid",
+            )
+            check(
+                layout["sourceActive"] == "false" and layout["statusActive"] == "false",
+                "source/status highlighted on grid",
+            )
+            check(
+                layout["sourceLabel"] == "Sieć" and layout["statusLabel"] == "Brak",
+                "grid tile labels wrong",
+            )
+            check(runtime["style"]["backgroundImage"] == "none", "grid runtime has gradient")
+            try:
+                _assert_color(
+                    runtime["style"]["backgroundColor"],
+                    roles["tile_bg"],
+                    f"{label} grid runtime background",
+                )
+                _assert_color(
+                    styles["standardTile"]["backgroundColor"],
+                    roles["tile_bg"],
+                    f"{label} standard tile background",
+                )
+            except AssertionError as exc:
+                failures.append(str(exc))
+
+        # Availability: unified panel, three equal columns with separators, centered split percentage.
+        check(
+            layout["availabilityCount"] == 3 and layout["availabilityColumns"] == 3,
+            f"availability columns {layout['availabilityColumns']}",
+        )
+        check(
+            layout["statsCount"] == 3 and layout["statsColumns"] == 3,
+            f"stats columns {layout['statsColumns']}",
+        )
+        check(
+            panel["availabilityPanel"]["backgroundColor"]
+            == styles["availability"]["backgroundColor"]
+            and panel["availabilityPanel"]["backgroundColor"]
+            not in ("", "rgba(0, 0, 0, 0)", "transparent"),
+            "availability shared panel absent",
+        )
+        check(
+            all(
+                cell["backgroundColor"] == "rgba(0, 0, 0, 0)" for cell in panel["availabilityCells"]
+            ),
+            f"availability cell backgrounds {panel['availabilityCells']}",
+        )
+        check(
+            all(cell["boxShadow"] == "none" for cell in panel["availabilityCells"]),
+            "availability cells have individual shadows",
+        )
+        check(
+            all(
+                len(panel["availabilityCells"]) == 3 and cell["borderLeftWidth"] not in ("0px", "")
+                for cell in panel["availabilityCells"][1:]
+            ),
+            "availability separators missing",
+        )
+        check(
+            panel["periodReading"]["alignSelf"] == "center",
+            "availability reading not vertically centered",
+        )
+        check(
+            panel["periodUnitFontSize"] is not None
+            and panel["periodValueFontSize"] is not None
+            and panel["periodUnitFontSize"] < panel["periodValueFontSize"],
+            f"period unit size {panel['periodUnitFontSize']} vs value {panel['periodValueFontSize']}",
+        )
+        expected_period_values = (
+            ["99,40%", "99,42%", "98,91%"]
+            if rec["scenario"] == "active_outage"
+            else ["100,00%", "99,42%", "98,91%"]
+        )
+        check(
+            layout["periodValues"] == expected_period_values
+            and layout["periodTones"] == ["ok", "ok", "warn"],
+            f"availability values {layout['periodValues']}/{layout['periodTones']}",
+        )
+        try:
+            _assert_color(
+                panel["availabilityPanel"]["backgroundColor"],
+                roles["tile_bg"],
+                f"{label} availability surface",
+            )
+        except AssertionError as exc:
+            failures.append(str(exc))
+
+        # Statistics: same shared construction and preserved data.
+        check(
+            panel["statsPanel"]["backgroundColor"] == panel["availabilityPanel"]["backgroundColor"],
+            "availability and statistics panels use different surfaces",
+        )
+        check(
+            all(cell["backgroundColor"] == "rgba(0, 0, 0, 0)" for cell in panel["statCells"]),
+            f"statistics cell backgrounds {panel['statCells']}",
+        )
+        check(
+            all(cell["boxShadow"] == "none" for cell in panel["statCells"]),
+            "statistics cells have individual shadows",
+        )
+        check(
+            all(
+                len(panel["statCells"]) == 3 and cell["borderLeftWidth"] not in ("0px", "")
+                for cell in panel["statCells"][1:]
+            ),
+            "statistics separators missing",
+        )
+        check(
+            panel["statReading"]["alignSelf"] == "center",
+            "statistics readings not vertically centered",
+        )
+        check(
+            panel["statUnitFontSize"] is not None
+            and panel["statNumberFontSize"] is not None
+            and panel["statUnitFontSize"] < panel["statNumberFontSize"],
+            "statistics unit not smaller than number",
+        )
+        expected_last = (
+            ("31.12.2026", "09:42:00")
+            if rec["scenario"] == "active_outage"
+            else ("30.06.2026", "21:00:00")
+        )
+        check(
+            layout["lastDate"] == expected_last[0] and layout["lastTime"] == expected_last[1],
+            f"last outage date/time {layout['lastDate']} {layout['lastTime']}",
+        )
+        check(layout["averageClock"] == "00:17:00", f"average clock {layout['averageClock']}")
+        expected_total = (
+            ("7", "02:41:59") if rec["scenario"] == "active_outage" else ("6", "01:41:59")
+        )
+        check(
+            layout["totalNumber"] == expected_total[0]
+            and layout["totalUnit"] == "awarii"
+            and layout["totalTime"] == expected_total[1],
+            f"total statistics {layout['totalNumber']}/{layout['totalUnit']}/{layout['totalTime']}",
+        )
+
+        # History header/body unified and icon unchanged.
+        disclosure = layout["disclosure"]
+        check(
+            disclosure["present"] and disclosure["tagName"] == "button",
+            "history header not a button",
+        )
+        check(
+            disclosure["title"] == "Ostatnie awarie" and disclosure["iconName"] == "mdi:history",
+            "history title/icon wrong",
+        )
+        check(
+            disclosure["panelBackground"]
+            == disclosure["bodyBackground"]
+            == disclosure["toggleBackground"],
+            "history surfaces differ",
+        )
+
+        check(
+            rec["contrast"]["checked"] >= 10, f"too few contrast nodes {rec['contrast']['checked']}"
+        )
+        check(not rec["contrast"]["low"], f"contrast failures {rec['contrast']['low'][:2]}")
+
+    # Same state keeps the same clock typography on both widths.
+    for profile in KEY_PROFILES:
+        for width in (390, 1440):
+            normal = next(
+                r
+                for r in records
+                if r["profile"] == profile and r["width"] == width and r["scenario"] == "runtime_ok"
+            )
+            outage = next(
+                r
+                for r in records
+                if r["profile"] == profile
+                and r["width"] == width
+                and r["scenario"] == "active_outage"
+            )
+            assert (
+                normal["layout"]["runtime"]["clockFontSize"]
+                == outage["layout"]["runtime"]["clockFontSize"]
+            )
+
+    # Targeted editor visibility/order verification at desktop and mobile.
+    editor_metrics = metrics.get("targetedEditor") or {}
+    editor_layouts = editor_metrics.get("layouts") or []
+    assert len(editor_layouts) == 2
+    assert [item["width"] for item in editor_layouts] == [760, 390]
+    for item in editor_layouts:
+        label = f"editor {item['width']}px"
+        assert not item["overflow"], f"{label}: overflow {item['overflow'][:3]}"
+        assert not item["clipped"], f"{label}: clipped {item['clipped'][:3]}"
+        assert item["documentOverflow"] is False, f"{label}: document overflow"
+        rows = item["snapshot"]["layoutRows"]
+        assert len(rows) == 6, f"{label}: layout rows {len(rows)}"
+        assert [row["id"] for row in rows] == [
+            "power_source",
+            "outage_status",
+            "battery_runtime",
+            "history",
+            "availability",
+            "statistics",
+        ]
+        for row in rows:
+            assert row["name"], f"{label}: missing label for {row['id']}"
+            assert row["checked"] is True, f"{label}: default visibility for {row['id']}"
+            assert row["position"] in {"1", "2", "3", "4", "5", "6"}, (
+                f"{label}: position for {row['id']}"
+            )
+            assert row["checkboxRect"] and row["selectRect"], (
+                f"{label}: controls missing for {row['id']}"
+            )
+            assert row["rect"]["left"] <= row["checkboxRect"]["left"] <= row["rect"]["right"] + 1, (
+                f"{label}: checkbox outside row"
+            )
+            assert row["rect"]["left"] <= row["selectRect"]["left"] <= row["rect"]["right"] + 1, (
+                f"{label}: select outside row"
+            )
+            assert row["name"] in item["snapshot"]["bodyText"], f"{label}: label text missing"
+    workflow = editor_metrics.get("workflow") or {}
+    assert workflow, "editor workflow missing"
+    assert workflow["before"]["config"]["layout"]["hidden"] == []
+    assert workflow["hidden"]["config"]["layout"]["hidden"] == ["availability"]
+    assert workflow["hidden"]["config"]["show_history"] is True
+    assert len(workflow["hidden"]["config"]["layout"]["order"]) == 6
+    assert workflow["moved"]["config"]["layout"]["order"][0] == "battery_runtime"
+    assert len(set(workflow["moved"]["config"]["layout"]["order"])) == 6
+    assert workflow["restored"]["config"]["layout"]["hidden"] == []
+    assert workflow["restored"]["config"]["layout"]["order"].index("availability") == 4
+    assert workflow["reopened"]["config"]["layout"] == workflow["restored"]["config"]["layout"]
+    moved_row = next(
+        row for row in workflow["moved"]["layoutRows"] if row["id"] == "battery_runtime"
+    )
+    assert moved_row["position"] == "1"
+
+    # Disclosure remains keyboard accessible and preserves fetched rows on collapse.
+    disclosure = metrics.get("disclosure") or {}
+    snap = disclosure.get("halcyon-modern-dark:390") or {}
+    assert "error" not in snap, snap
+    before = snap.get("before") or {}
+    assert before.get("expanded") == "true" and before.get("bodyHidden") is False
+    assert (
+        before.get("iconName") == "mdi:history" and before.get("chevronName") == "mdi:chevron-down"
+    )
+    assert before.get("toggleFocused") is True and before.get("focusVisible") is True
+    assert snap.get("afterClickCollapse", {}).get("expanded") == "false"
+    assert snap.get("afterClickCollapse", {}).get("rows") == before.get("rows")
+    assert snap.get("afterClickExpand", {}).get("expanded") == "true"
+    assert snap.get("afterClickExpand", {}).get("rows") == before.get("rows")
+
+    reduced = metrics.get("reducedMotionRule", {})
+    assert reduced.get("matches") is False
+    assert reduced.get("hasReduceRule") is True
+    assert reduced.get("hasEditorReduceRule") is True
+
+    screenshots = metrics.get("screenshots") or {}
+    if screenshots:
+        assert set(screenshots) == set(_screenshot_specs_310())
+        for filename, meta in screenshots.items():
+            assert meta["bytes"] > 5000, f"screenshot too small {filename}"
+    assert not failures, "\n".join(failures[:60])

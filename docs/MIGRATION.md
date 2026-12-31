@@ -1,7 +1,7 @@
 # Migrating from the legacy outage archive
 
 This short guide is for installations that used the earlier YAML/script outage solution. It
-maps that solution to the `power_outages` integration (current version **3.0.0**) and shows how
+maps that solution to the `power_outages` integration (current version **3.1.0**) and shows how
 to migrate without losing history or sending duplicate notifications. Examples use synthetic
 entity names; use your own entities in Home Assistant.
 
@@ -300,3 +300,27 @@ Home Assistant Companion `mobile_app_*` services; all other messages remain non-
   editor, contrast, token, disclosure, hover, label/validation workflow and screenshot PNG
   checks). New synthetic screenshots cover Halcyon dark/light, HA default dark/light, desktop and
   mobile editor, single/multiple SOC thresholds and outage/restore configuration. Vendor-specific documentation and examples were removed from the current guides; historical release notes 1.1.0–2.2.1 remain archived unchanged.
+
+## Changes in 3.1.0
+
+- **Frontend-only visual release.** No Python backend module, entity, service, event, archive
+  format, detection state machine, uptime/downtime definition, statistics calculation,
+  notification mechanism or config entry migration changed. Existing history, IDs and
+  `unique_id` values remain untouched; no production Home Assistant data is modified or migrated.
+- **Card presentation.** The runtime tile is renamed **Czas podtrzymania** / **Battery backup
+  time**, uses a two-column clock + metrics layout with a subtle token divider (stacked on narrow
+  cards without resizing the clock), drops the **Szacunek** tag and highlights only during a
+  confirmed outage. Source/outage tiles use circular 40 px icon wells, labels to the right and
+  values aligned left to the well without helper descriptions. Availability and statistics become
+  shared-surface panels with three equal areas, split smaller units and subtle separators, without
+  standalone headings; all data and row formatting are unchanged. Recent outages keeps its unified
+  surface, `mdi:history` icon and collapse behavior.
+- **Per-card visibility and order.** The editor gains **Widoczność i kolejność** with six simple
+  rows (name, visibility checkbox, numeric position select); settings persist in YAML `layout:
+  {order: [...], hidden: [...]}` per card with backward-compatible defaults and legacy
+  `show_history: false` mapping. Hidden elements remember their position; reordering is
+  deterministic without duplicates. No drag-and-drop or global settings are introduced.
+- **Tests and screenshots.** Node tests expanded (731 functional + 302 runtime assertions) plus a
+  targeted Firefox 3.1 matrix (4 themes × 2 widths × 2 states, desktop/mobile layout editor,
+  disclosure/reduced motion) and twelve new synthetic screenshots; the full 23-profile extended
+  browser suite remains available for periodic verification.

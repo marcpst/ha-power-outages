@@ -4,6 +4,66 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## 3.1.0 — 2026-12-31
+
+Frontend-only visual release rebuilding the runtime tile, source/outage tiles, availability and
+statistics panels, and adding per-card visibility and order configuration. No backend module,
+entity, archive, uptime/downtime, statistics calculation, service, notification, migration or
+production configuration changed.
+
+### Changed
+
+- **Runtime tile (`Czas podtrzymania` / Battery backup time).** Renamed from “Czas zasilania z
+  magazynu”; removed the visible **Szacunek / Estimate** tag. The tile now has two separated
+  columns — unchanged-size `HH:MM:SS` clock on the left and capacity, available energy, SOC,
+  min–max SOC range and current load on the right — divided by a subtle Halcyon/HA border token;
+  columns stack on narrow cards without resizing the clock. Added telemetry mapping from existing
+  legacy runtime sensor attributes.
+- **Runtime highlight only during outage.** On grid the runtime tile uses the same standard
+  surface as other tiles; during a confirmed outage it takes the existing Halcyon highlighted
+  role. Existing source/outage tile highlight behavior and all runtime calculation/status logic
+  were preserved.
+- **Source and outage metric tiles.** Follow the PowerWalker UPS metric-tile pattern with a 40 px
+  circular icon well (Halcyon/HA well tokens), label to the right and large value aligned to the
+  icon well's left edge. Removed “Zasilanie z sieci energetycznej” and “Brak aktywnego zdarzenia
+  awarii” helper descriptions without replacements.
+- **Unified availability and statistics panels.** Removed standalone “Dostępność zasilania” and
+  “Statystyki awarii” headings. Each group is now one shared-surface panel with three equal
+  columns, vertically centred values, subtle vertical separators, large numeric values with
+  smaller muted units, and responsive stacking without overflow.
+- **Visibility and order editor.** Added the **Widoczność i kolejność / Visibility and order**
+  section with six simple rows (name, visibility checkbox, numeric position selector). Settings
+  persist per card as `layout: {order: [...], hidden: [...]}`; defaults preserve previous layout
+  and `show_history: false` maps to hidden history. Hidden elements remember position; moving an
+  element updates positions deterministically without duplicates. No drag-and-drop and no global
+  settings.
+- **History panel preserved and verified.** `mdi:history` icon, unified header/body surface,
+  Start/Stop/HH:MM:SS/status rows, keyboard/ARIA disclosure, animated chevron and
+  reduced-motion handling remain unchanged.
+
+### Compatibility
+
+- No changes to outage detection/confirmation, `OutageManager`, archive format, history data,
+  uptime/downtime definitions, statistics, all 23 entities/IDs/`unique_id`/attributes, four
+  services, HA events, notification behavior, config entry `1`/`4` or the legacy
+  `sensor.power_outages_battery_runtime` / `power_outages/runtime_calculate` contracts. No
+  production Home Assistant deployment, data migration or history reset was performed.
+
+### Tests
+
+- Node: 731 functional assertions + 302 runtime/editor assertions; build, syntax and
+  `validate-card.cjs` passed.
+- Targeted real Firefox 3.1 visual verification: 4 environments (Halcyon dark/light, HA default
+  dark/light) × normal/outage × 390 px/1440 px (16 card renders), desktop/mobile visibility-order
+  editor, hidden tile/custom order scenarios, disclosure keyboard/reduced motion, contrast and
+  overflow checks; 12 synthetic screenshots.
+- Extended full browser matrix (23 theme profiles, 1740 card renders, 24 editor layouts) preserved
+  in the repository for periodic verification and not re-run for this patch; Python backend suite
+  not re-run because no backend file changed. Distribution validator updated and run for 3.1.0.
+
+[3.1.0]: https://github.com/marcpst/ha-power-outages/releases/tag/v3.1.0
+
+
 ## 3.0.0 — 2026-12-31
 
 Major simplification of battery runtime configuration, visual editor rebuild, unified Halcyon/HA

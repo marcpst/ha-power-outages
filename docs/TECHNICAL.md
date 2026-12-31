@@ -1,8 +1,11 @@
 # Power Outages — technical reference
 
-This reference describes Power Outages **3.0.0** for maintainers and advanced users. It covers the
-integration backend, the schema-3 battery runtime model, the rebuilt card editor, notifications,
-Halcyon token integration, compatibility contracts and validation. The minimum supported Home
+This reference describes Power Outages **3.1.0** for maintainers and advanced users. It covers the
+integration backend, the schema-3 battery runtime model, the 3.1 visual card/editor rebuild,
+per-card visibility and order configuration, notifications, Halcyon token integration,
+compatibility contracts and validation. Version 3.1.0 is frontend-only: backend modules, all 23
+entities, detection/state machine, archive/history, uptime/downtime, statistics, services, events,
+notifications and migrations are unchanged from 3.0.0. The minimum supported Home
 Assistant version is **2026.3** for local brand assets and the repository targets **2026.10+** in
 HACS metadata.
 
@@ -132,18 +135,28 @@ formula; it displays `value` and joins `sources` metadata for the parameter-sour
 `src/power-outages-card.js` normalizes config, debounces WS requests (80 ms), ignores stale
 responses by sequence number and schedules a refresh at `valid_until`. `getStubConfig` returns
 vendor-neutral manual defaults (no automatically detected entities or capacity). The runtime tile
-is rendered for loading/valid/unavailable states; state attributes expose `data-state`,
-`data-active`, `data-source`, `data-mode`, `data-estimate`, `data-capacity-source`,
-`data-soc-source`, `data-grid-source`, capacity/available-energy/SOC/load numeric telemetry and
-`data-runtime-metric` details. Valid estimated results show the `HH:MM:SS` clock plus compact
-**Pojemność / Dostępna energia / SOC / Zakres / Obciążenie** rows with explicit units. On grid the
-result is tagged **Szacunek** (hypothetical at current load); on battery it is the estimated
-remaining time. Disabled configuration hides the tile entirely; legacy `sensor` runtime displays
-the backend value without an estimate tag.
+is rendered while enabled for loading/valid/unavailable states; state attributes expose
+`data-state`, `data-active`, `data-available`, `data-source`, `data-mode`, `data-estimate`,
+`data-capacity-source`, `data-soc-source`, `data-grid-source`, capacity/available-energy/SOC/load
+numeric telemetry and `data-runtime-metric` details. Valid results show the unchanged-size
+`HH:MM:SS` clock in the left column and **Pojemność / Dostępna energia / SOC / Zakres / Obciążenie**
+in the right column with explicit units; compatibility attributes from a legacy runtime sensor are
+mapped into the same column when present. A subtle `--po-line-soft` divider separates the columns
+on wide cards; below the local 430 px tile threshold the columns stack without changing the clock
+font size. The tile uses the standard `--po-surface-tile` surface on grid and receives the active
+Halcyon highlight (`po-tile--active`) **only while a confirmed outage is ongoing**; the former
+standalone **Szacunek** tag is removed. Disabled configuration hides the tile entirely and performs
+no calculation; legacy `sensor` runtime renders the backend value without a tag.
 
-The main card presentation is preserved: PowerWalker-style header (`po-head` margins, left-aligned
-editable title, grid pill with live dot underneath, spacing to content), two status tiles, history
-disclosure, supply availability tiles and outage statistics. **Recent outages** uses one unified
+The main card presentation keeps the PowerWalker-style header (`po-head` margins, left-aligned
+editable title, grid pill with live dot underneath, spacing to content). The two status tiles follow
+the PowerWalker metric-tile pattern: a 40 px circular `.po-icon-well` using `--po-surface-well`,
+`--po-ink-secondary` and `--po-well-shadow`, label to its right and value below aligned with the
+icon well's left edge; helper descriptions are removed. **Supply availability** and **Outage
+statistics** are each one shared-surface container (`.po-availability` / `.po-stats`) with three
+equal grid columns, vertically centred readings, split numeric/unit typography and subtle
+`--po-line-soft` vertical separators; standalone section headings are removed while values,
+periods, labels and record data are preserved. **Recent outages** uses one unified
 `--po-surface-tile` surface for header, toggle and body, `mdi:history` icon and
 `mdi:chevron-down` chevron. The native button header starts expanded, toggles `aria-expanded` and
 `hidden` on the body, rotates the chevron 180° with a transform transition, supports Enter/Space,
@@ -151,11 +164,29 @@ keyboard focus outline and `prefers-reduced-motion: reduce` (transition removed)
 rows without refetching or losing state. No legacy terminal prompt or separate header/body
 background remains.
 
+### Visibility and order configuration
+
+Every card has a normalized per-card `layout: {order: [...], hidden: [...]}` setting covering the
+six user-visible elements: `power_source`, `outage_status`, `battery_runtime`, `history`,
+`availability`, `statistics`. Default order preserves the previous card layout and all elements
+are visible. Missing/invalid entries are cleaned and missing elements appended deterministically;
+a legacy `show_history: false` maps to `hidden: ["history"]` and `show_history` stays synchronized
+for backward compatibility. Hidden elements stay in `order` so their remembered position is
+retained; moving an element to a 1-based position removes and reinserts it predictably without
+duplicates. Rendering walks `order`, skips hidden/disabled elements and promotes a lone half-width
+source/outage tile to a full row. `exportCardConfig` round-trips the normalized layout; separate
+card instances keep independent settings. No global configuration or backend call is involved.
+
 ## Visual editor and settings mirroring
 
-The editor (`power-outages-card-editor`) has hierarchy **Karta Power Outages → Czas zasilania z
-magazynu → Dane pomiarowe → Magazyn energii → Powiadomienia**. The general card title is the
-single **Karta Power Outages** heading; it is not repeated as a nested section title. Every field
+The editor (`power-outages-card-editor`) has hierarchy **Karta Power Outages → Czas podtrzymania →
+Dane pomiarowe → Magazyn energii → Powiadomienia → Widoczność i kolejność**. The general card
+title is the single **Karta Power Outages** heading; it is not repeated as a nested section title.
+The **Widoczność i kolejność** section renders one row per configurable element with the localized
+name, a visibility checkbox and a numeric position select; there is no drag-and-drop and the row
+stays on one line at desktop and mobile editor widths. Checkbox/select changes emit
+`config-changed` with the updated `layout`, keep hidden positions in `order`, synchronize legacy
+`show_history`, and survive editor reopen/config round-trip. Every field
 has one label and one short localized description. Native `ha-entity-picker` owns its visible
 label: the editor passes `label`, `hass`, `value` and `includeDomains` as properties and renders
 **no** second external `.po-field-label` for picker fields. Native fallback selects render exactly
@@ -236,34 +267,43 @@ var(--input-fill-color, ...)))`, `--po-form-radius: var(--ha-border-radius-md, .
 `--po-control-shadow: var(--halcyon-control-shadow, none)`, error colors from Halcyon red / HA
 error). No JavaScript detects Halcyon; missing tokens fall back to standard Home Assistant themes.
 The card and editor share typography, radii, surfaces, spacing and control heights. Responsive
-layout uses container queries (`po-card`, `po-tile`, `po-editor`); editor fields collapse to one
-column at ≤560 px, legends and controls remain unclipped at 360 px, and long entity IDs wrap.
-`prefers-reduced-motion` disables chevron and control transitions; forced-colors is supported.
+layout uses container queries (`po-card`, `po-tile`, `po-editor`); the runtime split stacks at a
+local `po-tile` width ≤430 px, availability/statistics stack only below 340 px card width, editor
+fields collapse to one column at ≤560 px, legends and controls remain unclipped at 360 px, and long
+entity IDs wrap. Icon wells, modal dividers (`--po-runtime-divider` derived from
+`--po-line-soft`/active ink), panel separators (`--po-line-soft`), numeric/unit typography and
+shared panel surfaces all come from the existing Halcyon → HA → local fallback token layer; no
+second theme layer or hard-coded colour was added. `prefers-reduced-motion` disables chevron and
+control transitions; forced-colors is supported.
 
 ## Screenshots, testing and validation
 
 Documentation screenshots in `docs/images/` are real Firefox captures with synthetic data (no
-image scaling or editing): `power-outages-halcyon.png`, `power-outages-halcyon-light.png`,
-`power-outages-ha-default-dark.png`, `power-outages-home-assistant.png` (HA light),
-`power-outages-runtime-editor-halcyon.png`, `power-outages-runtime-editor-ha-dark.png`,
-`power-outages-runtime-editor-ha-light.png`, `power-outages-editor-mobile.png`,
-`power-outages-soc-single.png`, `power-outages-soc-multiple.png` and
-`power-outages-notifications-outage-restore.png`.
+image scaling or editing). Version 3.1.0 adds twelve captures: `power-outages-3.1-halcyon-dark-normal.png`,
+`power-outages-3.1-halcyon-dark-outage.png`, `power-outages-3.1-halcyon-light.png`,
+`power-outages-3.1-ha-default-dark.png`, `power-outages-3.1-ha-default-light.png`,
+`power-outages-3.1-runtime-normal.png`, `power-outages-3.1-runtime-outage.png`,
+`power-outages-3.1-availability-panel.png`, `power-outages-3.1-statistics-panel.png`,
+`power-outages-3.1-editor-visibility-order.png`, `power-outages-3.1-hidden-tile.png` and
+`power-outages-3.1-custom-order.png`; earlier 3.0 captures remain for historical reference.
 
 Test tiers:
 
-- **Quick local (1–2 min):** `ruff check`, `ruff format --check`, `npm run check` (build, syntax,
-  card validator, functional Node tests 623 assertions, runtime Node tests 286 assertions) and
-  focused Python runtime/notification tests; `python3 scripts/validate_distribution.py`.
-- **Full CI (323 Python tests):** full `pytest` including the Firefox visual suite, integration,
-  permissions, migration, detection, archive, statistics, runtime schema, notifications, SOC
-  dedup/persistence and accessibility checks. Browser suite covers **23 real Halcyon/HA theme
-  profiles × 1280/820/520/380 widths** plus **4 key environments × six 1440/1024/768/430/390/360
-  widths** across 13 states (**1,508 card renders**), **24 editor layouts**, workflow/validation
-  interactions, disclosure keyboard/animation/reduced-motion checks, hover states and required
-  screenshot PNG validation.
-- **Extended/visual matrix:** the 23-profile browser matrix is the slow tier; do not repeat it for
-  every small edit, but keep it in CI before release.
+- **Quick local:** `npm run check` (build, syntax, card validator, functional Node tests with 731 assertions, runtime Node tests with 302 assertions), targeted Firefox 3.1 visual test (four key
+  themes × 390/1440 widths × normal/outage states = 16 card renders, plus desktop 760 px/mobile
+  390 px editor visibility/order checks and disclosure/reduced-motion checks), and
+  `python3 scripts/validate_distribution.py`; Python backend tests are required only when backend
+  files change. A release still runs the complete CI workflow.
+- **Full CI (backend pytest + Node checks):** full `pytest` including Firefox visual suite when
+  available, integration, permissions, migration, detection, archive, statistics, runtime schema,
+  notifications, SOC dedup/persistence and accessibility checks. The preserved extended browser
+  matrix covers **23 real Halcyon/HA theme profiles × 1280/820/520/380 widths** plus **4 key
+  environments × six 1440/1024/768/430/390/360 widths** across 15 states (**1,740 card renders**),
+  **24 editor layouts**, workflow/validation interactions, disclosure keyboard/animation/reduced
+  motion checks, hover states and required screenshot PNG validation.
+- **Extended/visual matrix:** the full 23-profile matrix is the slow periodic tier; do not repeat
+  it for every small edit, but keep it in the repository for extended verification and release
+  checks.
 
 Validation scripts: `scripts/validate-card.cjs` (source/dist integrity, version sync, token
 fallbacks, WebSocket surface), `python3 scripts/validate_distribution.py` (repository inventory,

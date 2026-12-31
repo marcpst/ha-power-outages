@@ -3,7 +3,7 @@
  * Home Assistant / local fallbacks. Battery runtime is configured per card and
  * calculated by the integration through the dedicated power_outages/runtime_calculate
  * WebSocket operation; this file never implements the runtime formula. */
-const CARD_VERSION = "3.0.0";
+const CARD_VERSION = "3.1.0";
 const CARD_TYPE = "power-outages-card";
 const EDITOR_TYPE = "power-outages-card-editor";
 const STYLE = "__PO_STYLES__";
@@ -49,6 +49,24 @@ const NOTIFICATION_PRIORITY_LABELS = {
   normal: "editor_notify_priority_normal",
   high: "editor_notify_priority_high",
   critical: "editor_notify_priority_critical",
+};
+
+const LAYOUT_IDS = [
+  "power_source",
+  "outage_status",
+  "battery_runtime",
+  "history",
+  "availability",
+  "statistics",
+];
+const LAYOUT_HALF_IDS = new Set(["power_source", "outage_status"]);
+const LAYOUT_LABEL_KEYS = {
+  power_source: "layout_power_source",
+  outage_status: "layout_outage_status",
+  battery_runtime: "layout_battery_runtime",
+  history: "layout_history",
+  availability: "layout_availability",
+  statistics: "layout_statistics",
 };
 const ROLE_KEYS = {
   power_source: ["sensor", "power_source"],
@@ -98,7 +116,6 @@ const STRINGS = {
     status_ongoing_confirming: "Outage confirmation in progress",
     no_outages: "No recorded outages",
     runtime_label: "Battery backup time",
-    runtime_estimate_tag: "Estimate",
     runtime_no_data: "No data",
     runtime_no_load: "No load",
     runtime_not_configured: "No data",
@@ -145,7 +162,7 @@ const STRINGS = {
     no_integration_title: "Power Outages entities not found",
     no_integration_hint: "Add the Power Outages integration and point this card at its entities.",
     hero_aria: "Current power status",
-    runtime_aria: "Estimated battery runtime",
+    runtime_aria: "Battery backup time",
     editor_title: "Power Outages card",
     editor_language: "Language",
     editor_language_auto: "Automatic",
@@ -247,7 +264,17 @@ const STRINGS = {
     editor_language_hint: "Language of the card and editor interface.",
     editor_history_limit_hint: "Maximum number of outages shown in the history list (1–25).",
     editor_show_history_hint: "Show the Recent outages section on the card.",
-    editor_compact_hint: "Use a more compact card layout."
+    editor_compact_hint: "Use a more compact card layout.",
+    editor_layout_title: "Visibility and order",
+    editor_layout_hint: "Choose which card elements are visible and their order. A hidden element keeps its saved position.",
+    editor_layout_visible: "Visible",
+    editor_layout_position: "Position",
+    layout_power_source: "Power source",
+    layout_outage_status: "Outage status",
+    layout_battery_runtime: "Battery backup time",
+    layout_history: "Recent outages",
+    layout_availability: "Supply availability",
+    layout_statistics: "Outage statistics"
   },
   pl: {
     card_title: "Awarie zasilania",
@@ -269,8 +296,7 @@ const STRINGS = {
     status_ongoing_sub: "Czas trwania: {duration}",
     status_ongoing_confirming: "Trwa potwierdzanie początku awarii",
     no_outages: "Brak zarejestrowanych awarii",
-    runtime_label: "Czas zasilania z magazynu",
-    runtime_estimate_tag: "Szacunek",
+    runtime_label: "Czas podtrzymania",
     runtime_no_data: "Brak danych",
     runtime_no_load: "Brak obciążenia",
     runtime_not_configured: "Brak danych",
@@ -318,7 +344,7 @@ const STRINGS = {
     no_integration_title: "Nie znaleziono encji integracji Power Outages",
     no_integration_hint: "Dodaj integrację Power Outages i wskaż jej encje w konfiguracji karty.",
     hero_aria: "Bieżący stan zasilania",
-    runtime_aria: "Szacowany czas podtrzymania magazynu energii",
+    runtime_aria: "Czas podtrzymania magazynu energii",
     editor_title: "Karta Power Outages",
     editor_language: "Język",
     editor_language_auto: "Automatyczny",
@@ -335,8 +361,8 @@ const STRINGS = {
     runtime_load: "Obciążenie",
     runtime_details_aria: "Szczegóły czasu zasilania z magazynu",
     runtime_high_soc: "Maks. SOC",
-    editor_section_runtime: "Czas zasilania z magazynu",
-    editor_runtime_description: "Określ, jak oszacować czas zasilania domu z magazynu podczas awarii sieci przy bieżącym obciążeniu.",
+    editor_section_runtime: "Czas podtrzymania",
+    editor_runtime_description: "Określ, jak oszacować czas podtrzymania domu z magazynu podczas awarii sieci przy bieżącym obciążeniu.",
     editor_runtime_measurements_title: "Dane pomiarowe",
     editor_runtime_storage_title: "Magazyn energii",
     editor_grid_label: "Stan zasilania z sieci",
@@ -420,7 +446,17 @@ const STRINGS = {
     editor_language_hint: "Język interfejsu karty i edytora.",
     editor_history_limit_hint: "Maksymalna liczba awarii wyświetlanych na liście (1–25).",
     editor_show_history_hint: "Pokazuj sekcję Ostatnie awarie na karcie.",
-    editor_compact_hint: "Użyj bardziej zwartego układu karty."
+    editor_compact_hint: "Użyj bardziej zwartego układu karty.",
+    editor_layout_title: "Widoczność i kolejność",
+    editor_layout_hint: "Wybierz, które elementy karty są widoczne, i ich kolejność. Ukryty element zachowuje zapamiętaną pozycję.",
+    editor_layout_visible: "Widoczny",
+    editor_layout_position: "Pozycja",
+    layout_power_source: "Źródło zasilania",
+    layout_outage_status: "Awaria zasilania",
+    layout_battery_runtime: "Czas podtrzymania",
+    layout_history: "Ostatnie awarie",
+    layout_availability: "Dostępność zasilania",
+    layout_statistics: "Statystyki awarii"
   }
 };
 const ICONS = {
@@ -491,17 +527,61 @@ function clampInt(value, min, max, fallback) {
   return Math.min(max, Math.max(min, Math.round(number)));
 }
 
+function defaultLayoutConfig() {
+  return { order: [...LAYOUT_IDS], hidden: [] };
+}
+
+function normalizeLayoutConfig(raw, showHistory = true) {
+  const source = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : null;
+  const order = [];
+  const rawOrder = source && Array.isArray(source.order) ? source.order : [];
+  for (const value of rawOrder) {
+    const id = typeof value === "string" ? value.trim() : "";
+    if (LAYOUT_IDS.includes(id) && !order.includes(id)) order.push(id);
+  }
+  for (const id of LAYOUT_IDS) {
+    if (!order.includes(id)) order.push(id);
+  }
+  let hidden;
+  if (source && Array.isArray(source.hidden)) {
+    hidden = [];
+    for (const value of source.hidden) {
+      const id = typeof value === "string" ? value.trim() : "";
+      if (LAYOUT_IDS.includes(id) && !hidden.includes(id)) hidden.push(id);
+    }
+  } else {
+    hidden = showHistory === false ? ["history"] : [];
+  }
+  return { order, hidden };
+}
+
+function reorderLayoutOrder(order, id, newPosition) {
+  const current = normalizeLayoutConfig({ order, hidden: [] }).order;
+  if (!current.includes(id)) return current;
+  const target = Math.max(1, Math.min(current.length, Number.isInteger(newPosition) ? newPosition : current.indexOf(id) + 1));
+  const without = current.filter((item) => item !== id);
+  without.splice(target - 1, 0, id);
+  return without;
+}
+
+function layoutVisibility(config) {
+  const layout = normalizeLayoutConfig(config && config.layout, config ? config.show_history !== false : true);
+  return { layout, hidden: new Set(layout.hidden) };
+}
+
 function normalizeConfig(config) {
   if (!config || typeof config !== "object" || Array.isArray(config)) {
     throw new Error("Power Outages card configuration must be an object");
   }
   const rawLanguage = typeof config.language === "string" ? config.language.trim().toLowerCase() : "auto";
   const language = ["auto", "pl", "en"].includes(rawLanguage) ? rawLanguage : "auto";
+  const layout = normalizeLayoutConfig(config.layout, config.show_history !== false);
   const normalized = {
     type: `custom:${CARD_TYPE}`,
     title: typeof config.title === "string" ? config.title.trim() : "",
     language,
-    show_history: config.show_history !== false,
+    show_history: !layout.hidden.includes("history"),
+    layout,
     history_limit: clampInt(config.history_limit, 1, 25, 5),
     compact: config.compact === true,
     grid_entity: typeof config.grid_entity === "string" ? config.grid_entity.trim() : "",
@@ -693,6 +773,10 @@ function exportCardConfig(config) {
     title: normalized.title,
     language: normalized.language,
     show_history: normalized.show_history,
+    layout: {
+      order: [...normalized.layout.order],
+      hidden: [...normalized.layout.hidden],
+    },
     history_limit: normalized.history_limit,
     compact: normalized.compact,
     entities: Object.assign({}, normalized.entities),
@@ -977,6 +1061,15 @@ function readRuntime(hass, entities) {
   } else {
     seconds = null;
   }
+  const capacityKwh = numberOrNull(attrs.capacity_kwh);
+  const rawAvailableWh = numberOrNull(attrs.available_energy_wh);
+  const availableEnergyKwh = numberOrNull(attrs.available_energy_kwh) !== null
+    ? numberOrNull(attrs.available_energy_kwh)
+    : rawAvailableWh !== null ? rawAvailableWh / 1000 : null;
+  const loadPowerW = numberOrNull(attrs.load_power_w);
+  const loadPowerKw = numberOrNull(attrs.load_power_kw) !== null
+    ? numberOrNull(attrs.load_power_kw)
+    : loadPowerW !== null ? loadPowerW / 1000 : null;
   return {
     present: true,
     visible: true,
@@ -986,6 +1079,13 @@ function readRuntime(hass, entities) {
     source: usable ? source : (source || "none"),
     mode,
     seconds,
+    capacityKwh,
+    availableEnergyKwh,
+    socPercent: numberOrNull(attrs.soc_percent),
+    minSocPercent: numberOrNull(attrs.min_soc_percent),
+    maxSocPercent: numberOrNull(attrs.max_soc_percent),
+    loadPowerW,
+    loadPowerKw,
   };
 }
 
@@ -1172,6 +1272,14 @@ function formatPercent(pct, lang) {
   return `${lang === "pl" ? fixed.replace(".", ",") : fixed}%`;
 }
 
+function splitPercentText(text) {
+  const raw = typeof text === "string" ? text.trim() : "";
+  if (!raw || raw === "—") return { number: "—", unit: "" };
+  const match = raw.match(/^(.+?)\s*(%)$/);
+  if (match) return { number: match[1].trim(), unit: match[2] };
+  return { number: raw, unit: "%" };
+}
+
 function toDate(value) {
   if (value instanceof Date || Object.prototype.toString.call(value) === "[object Date]") {
     return Number.isNaN(value.getTime()) ? null : value;
@@ -1275,11 +1383,14 @@ function formatOutageCount(count, lang) {
 function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
   const s = STRINGS[lang] || STRINGS.en;
   const title = config.title || s.card_title;
+  const layout = normalizeLayoutConfig(config.layout, config.show_history !== false);
   const base = {
     found: Boolean(model.found),
     language: lang,
     title,
     compact: Boolean(config.compact),
+    layout,
+    outageActive: Boolean(model.found && model.ongoingKnown && model.ongoing),
   };
   if (!model.found) {
     return Object.assign(base, {
@@ -1414,7 +1525,7 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
       source: runtimeData.source || "none",
       mode: runtimeData.mode || "",
       estimate: runtimeEstimate,
-      tag: runtimeEstimate ? s.runtime_estimate_tag : "",
+      tag: "",
       parts: clockParts(runtimeData.seconds, lang),
       text: formatHms(runtimeData.seconds),
       message: "",
@@ -1452,12 +1563,15 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
         label,
         available: false,
         pctText: "—",
+        pctNumber: "—",
+        pctUnit: "",
         tone: "neutral",
         summary: `${countPart}${s.availability_unavailable}`,
       };
     }
     const pct = Number(data.pct);
     const pctText = data.pctText || formatPercent(pct, lang);
+    const pctParts = splitPercentText(pctText);
     const tone = pct >= 99 ? "ok" : pct >= 95 ? "warn" : "bad";
     const count = data.count !== null && data.count !== undefined ? data.count : 0;
     const durationText = data.outageSeconds !== null && data.outageSeconds !== undefined
@@ -1468,6 +1582,8 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
       label,
       available: true,
       pctText,
+      pctNumber: pctParts.number,
+      pctUnit: pctParts.unit,
       tone,
       summary: t(lang, "period_summary", { count, duration: durationText }),
     };
@@ -1524,7 +1640,7 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
   ];
 
   const history = {
-    visible: Boolean(config.show_history),
+    visible: !layout.hidden.includes("history"),
     rows: [],
     emptyText: model.historyAvailable ? s.history_empty : s.data_unavailable,
     moreText: "",
@@ -1612,26 +1728,29 @@ function renderMarkup(vm, config, historyExpanded = true) {
       + "</div></ha-card>";
   }
 
+  const layout = normalizeLayoutConfig(vm.layout || (config && config.layout), config ? config.show_history !== false : true);
+  const hidden = new Set(layout.hidden);
+  const visibleOrder = layout.order.filter((id) => !hidden.has(id));
+  const visibleHalves = visibleOrder.filter((id) => LAYOUT_HALF_IDS.has(id)).length;
+  const elementClass = (id) => `po-element ${LAYOUT_HALF_IDS.has(id) ? "po-element--half" : "po-element--full"}${LAYOUT_HALF_IDS.has(id) && visibleHalves === 1 ? " po-element--solo" : ""}`;
+
   const header = `<header class="po-head"><h2 class="po-title">${escapeHtml(vm.title)}</h2></header>`;
   const topRow = `<div class="po-top-row"><span class="po-pill po-pill--${vm.pill.tone}" data-role="grid-pill" data-tone="${vm.pill.tone}" role="status">`
     + `<span class="po-pill-dot" aria-hidden="true"></span><span class="po-pill-text">${escapeHtml(vm.pill.label)}</span></span></div>`;
 
-  const hero = `<section class="po-hero" aria-label="${escapeHtml(s.hero_aria)}">`
-    + `<article class="po-tile po-tile--source${vm.source.active ? " po-tile--active" : ""}" data-role="power-source" data-state="${vm.source.key}" data-active="${vm.source.active ? "true" : "false"}">`
-    + `<span class="po-tile-head">${iconSvg(vm.source.icon, "po-tile-icon")}<span class="po-tile-name">${escapeHtml(s.source_label)}</span></span>`
+  const source = `<article class="po-tile po-tile--source ${elementClass("power_source")}${vm.source.active ? " po-tile--active" : ""}" data-role="power-source" data-state="${vm.source.key}" data-active="${vm.source.active ? "true" : "false"}">`
+    + `<span class="po-tile-head"><span class="po-icon-well">${iconSvg(vm.source.icon, "po-tile-icon")}</span><span class="po-tile-name">${escapeHtml(s.source_label)}</span></span>`
     + `<strong class="po-tile-value">${escapeHtml(vm.source.label)}</strong>`
-    + `<span class="po-tile-sub">${escapeHtml(vm.source.sub)}</span></article>`
-    + `<article class="po-tile po-tile--status${vm.status.active ? " po-tile--active" : ""}" data-role="outage-status" data-state="${vm.status.key}" data-active="${vm.status.active ? "true" : "false"}">`
-    + `<span class="po-tile-head">${iconSvg(vm.status.icon, "po-tile-icon")}<span class="po-tile-name">${escapeHtml(s.status_label)}</span></span>`
+    + "</article>";
+  const status = `<article class="po-tile po-tile--status ${elementClass("outage_status")}${vm.status.active ? " po-tile--active" : ""}" data-role="outage-status" data-state="${vm.status.key}" data-active="${vm.status.active ? "true" : "false"}">`
+    + `<span class="po-tile-head"><span class="po-icon-well">${iconSvg(vm.status.icon, "po-tile-icon")}</span><span class="po-tile-name">${escapeHtml(s.status_label)}</span></span>`
     + `<strong class="po-tile-value">${escapeHtml(vm.status.label)}</strong>`
-    + `<span class="po-tile-sub">${escapeHtml(vm.status.sub)}</span></article>`
-    + "</section>";
+    + "</article>";
 
-  const runtimeActive = vm.runtime.visible && vm.runtime.available;
-  const runtimeHead = `<span class="po-tile-head">${iconSvg("timer", "po-tile-icon")}<span class="po-tile-name">${escapeHtml(s.runtime_label)}</span>`
-    + (vm.runtime.tag ? `<span class="po-runtime-tag">${escapeHtml(vm.runtime.tag)}</span>` : "")
-    + "</span>";
-  const runtimeBody = runtimeActive
+  const runtimeAvailable = vm.runtime.visible && vm.runtime.available;
+  const runtimeHighlighted = vm.runtime.visible && Boolean(vm.outageActive);
+  const runtimeHead = `<span class="po-tile-head">${iconSvg("timer", "po-tile-icon")}<span class="po-tile-name">${escapeHtml(s.runtime_label)}</span></span>`;
+  const runtimeMain = runtimeAvailable
     ? renderClock(vm.runtime.parts, "po-runtime-clock", vm.runtime.text)
     : `<span class="po-runtime-empty">—</span><span class="po-runtime-message">${escapeHtml(vm.runtime.message)}</span>`;
   const runtimeMetrics = Array.isArray(vm.runtime.metrics) && vm.runtime.metrics.length
@@ -1640,6 +1759,11 @@ function renderMarkup(vm, config, historyExpanded = true) {
         + `<dt>${escapeHtml(metric.label)}</dt><dd>${escapeHtml(metric.value)}</dd></div>`).join("")
       + "</dl>"
     : "";
+  const runtimeBody = runtimeMetrics
+    ? `<div class="po-runtime-body"><div class="po-runtime-main">${runtimeMain}</div>`
+      + '<div class="po-runtime-divider" aria-hidden="true"></div>'
+      + runtimeMetrics + "</div>"
+    : `<div class="po-runtime-body po-runtime-body--single"><div class="po-runtime-main">${runtimeMain}</div></div>`;
   const runtimeNumAttrs = [
     ["data-capacity-kwh", vm.runtime.capacityKwh],
     ["data-available-energy-kwh", vm.runtime.availableEnergyKwh],
@@ -1649,8 +1773,8 @@ function renderMarkup(vm, config, historyExpanded = true) {
     ["data-load-w", vm.runtime.loadPowerW],
   ].map(([name, value]) => numberOrNull(value) === null ? "" : ` ${name}="${escapeHtml(String(numberOrNull(value)))}"`).join("");
   const runtime = vm.runtime.visible
-    ? `<article class="po-tile po-runtime-tile${runtimeActive ? " po-tile--active" : ""}" data-role="battery-runtime" data-state="${escapeHtml(vm.runtime.state)}" data-active="${runtimeActive ? "true" : "false"}" data-source="${escapeHtml(vm.runtime.source)}" data-mode="${escapeHtml(vm.runtime.mode || "")}" data-estimate="${vm.runtime.estimate ? "true" : "false"}" data-capacity-source="${escapeHtml(vm.runtime.capacitySource || "")}" data-soc-source="${escapeHtml((vm.runtime.sources.soc && vm.runtime.sources.soc.source) || "")}" data-grid-source="${escapeHtml(vm.runtime.gridSource || "")}"${runtimeNumAttrs}${vm.runtime.tooltip ? ` title="${escapeHtml(vm.runtime.tooltip)}"` : ""} aria-label="${escapeHtml(s.runtime_aria)}: ${escapeHtml(runtimeActive ? vm.runtime.text : vm.runtime.message)}">`
-      + runtimeHead + runtimeBody + runtimeMetrics + "</article>"
+    ? `<article class="po-tile po-runtime-tile ${elementClass("battery_runtime")}${runtimeHighlighted ? " po-tile--active" : ""}" data-role="battery-runtime" data-state="${escapeHtml(vm.runtime.state)}" data-active="${runtimeHighlighted ? "true" : "false"}" data-available="${runtimeAvailable ? "true" : "false"}" data-source="${escapeHtml(vm.runtime.source)}" data-mode="${escapeHtml(vm.runtime.mode || "")}" data-estimate="${vm.runtime.estimate ? "true" : "false"}" data-capacity-source="${escapeHtml(vm.runtime.capacitySource || "")}" data-soc-source="${escapeHtml((vm.runtime.sources.soc && vm.runtime.sources.soc.source) || "")}" data-grid-source="${escapeHtml(vm.runtime.gridSource || "")}"${runtimeNumAttrs}${vm.runtime.tooltip ? ` title="${escapeHtml(vm.runtime.tooltip)}"` : ""} aria-label="${escapeHtml(s.runtime_aria)}: ${escapeHtml(runtimeAvailable ? vm.runtime.text : vm.runtime.message)}">`
+      + runtimeHead + runtimeBody + "</article>"
     : "";
 
   let history = "";
@@ -1673,7 +1797,7 @@ function renderMarkup(vm, config, historyExpanded = true) {
       : `<p class="po-empty">${escapeHtml(vm.history.emptyText)}</p>`;
     const expanded = historyExpanded !== false;
     const more = vm.history.moreText ? `<p class="po-more">${escapeHtml(vm.history.moreText)}</p>` : "";
-    history = `<section class="po-section po-history" aria-labelledby="po-history-title">`
+    history = `<section class="po-section po-history ${elementClass("history")}" data-role="history" aria-labelledby="po-history-title">`
       + `<div class="po-panel" data-expanded="${expanded ? "true" : "false"}">`
       + '<h3 class="po-panel-heading"><button type="button" class="po-panel-head po-history-toggle" data-action="toggle-history" aria-expanded="'
       + (expanded ? "true" : "false") + '" aria-controls="po-history-body">'
@@ -1686,13 +1810,19 @@ function renderMarkup(vm, config, historyExpanded = true) {
       + "</section>";
   }
 
-  const periods = `<section class="po-section po-availability-section" aria-labelledby="po-availability-title">`
-    + `<h3 class="po-section-title" id="po-availability-title">${escapeHtml(s.availability_title)}</h3>`
-    + `<div class="po-availability">${vm.availability.periods.map((period) => `<article class="po-period" data-period="${escapeHtml(period.key)}" data-tone="${period.tone}" data-state="${period.available ? "ok" : "unavailable"}">`
-      + `<span class="po-tile-head"><span class="po-tile-name">${escapeHtml(period.label)}</span></span>`
-      + `<span class="po-period-reading"><span class="po-period-value">${escapeHtml(period.pctText)}</span></span>`
-      + `<span class="po-period-summary"><span class="po-status-dot" aria-hidden="true"></span><span class="po-period-summary-text">${escapeHtml(period.summary)}</span></span>`
-      + "</article>").join("")}</div>`
+  const periods = `<section class="po-section po-availability-section ${elementClass("availability")}" data-role="availability" aria-label="${escapeHtml(s.availability_title)}">`
+    + `<div class="po-availability">${vm.availability.periods.map((period) => {
+      const parts = period.pctNumber !== undefined
+        ? { number: period.pctNumber, unit: period.pctUnit || "" }
+        : splitPercentText(period.pctText);
+      return `<article class="po-period" data-period="${escapeHtml(period.key)}" data-tone="${period.tone}" data-state="${period.available ? "ok" : "unavailable"}">`
+        + `<span class="po-tile-head"><span class="po-tile-name">${escapeHtml(period.label)}</span></span>`
+        + `<span class="po-period-reading"><span class="po-period-value">${escapeHtml(parts.number)}</span>`
+        + (parts.unit ? `<span class="po-period-unit">${escapeHtml(parts.unit)}</span>` : "")
+        + "</span>"
+        + `<span class="po-period-summary"><span class="po-status-dot" aria-hidden="true"></span><span class="po-period-summary-text">${escapeHtml(period.summary)}</span></span>`
+        + "</article>";
+    }).join("")}</div>`
     + (vm.availability.notes.length
       ? `<ul class="po-notes" role="status">${vm.availability.notes.map((note) => `<li>${iconSvg("alert", "po-note-icon")}<span>${escapeHtml(note)}</span></li>`).join("")}</ul>`
       : "")
@@ -1730,12 +1860,23 @@ function renderMarkup(vm, config, historyExpanded = true) {
       + time
       + "</article>";
   }).join("");
-  const stats = `<section class="po-section po-stats-section" aria-labelledby="po-stats-title">`
-    + `<h3 class="po-section-title" id="po-stats-title">${escapeHtml(s.stats_title)}</h3>`
+  const stats = `<section class="po-section po-stats-section ${elementClass("statistics")}" data-role="statistics" aria-label="${escapeHtml(s.stats_title)}">`
     + `<div class="po-stats">${statTiles}</div>`
     + "</section>";
 
-  return `<ha-card class="${cardClass}"><div class="po-shell" data-card-version="${CARD_VERSION}">${header}${topRow}${hero}${runtime}<div class="po-content">${history}${periods}${stats}</div></div></ha-card>`;
+  const elements = {
+    power_source: source,
+    outage_status: status,
+    battery_runtime: runtime,
+    history,
+    availability: periods,
+    statistics: stats,
+  };
+  const content = `<div class="po-content po-layout" data-layout-order="${escapeHtml(visibleOrder.join(" "))}">`
+    + visibleOrder.map((id) => elements[id] || "").join("")
+    + "</div>";
+
+  return `<ha-card class="${cardClass}"><div class="po-shell" data-card-version="${CARD_VERSION}">${header}${topRow}${content}</div></ha-card>`;
 }
 
 function stateSignature(hass, config, lang) {
@@ -1779,6 +1920,7 @@ class PowerOutagesCard extends HTMLElement {
       title: "",
       language: "auto",
       show_history: true,
+      layout: defaultLayoutConfig(),
       history_limit: 5,
       compact: false,
       runtime: runtimeStubConfig(hass),
@@ -2723,6 +2865,30 @@ class PowerOutagesCardEditor extends HTMLElement {
     return `<p class="po-editor-save-status" data-save-status data-state="${escapeHtml(this._settingsStatus)}" role="status">${escapeHtml(s[textKey])}</p>`;
   }
 
+  _layoutSectionMarkup(lang) {
+    const s = STRINGS[lang] || STRINGS.en;
+    const layout = normalizeLayoutConfig(this._config.layout, this._config.show_history !== false);
+    const rows = layout.order.map((id) => {
+      const label = s[LAYOUT_LABEL_KEYS[id]] || id;
+      const visible = !layout.hidden.includes(id);
+      const position = layout.order.indexOf(id) + 1;
+      const options = layout.order.map((_, index) => `<option value="${index + 1}"${index + 1 === position ? " selected" : ""}>${index + 1}</option>`).join("");
+      const historyAttrs = id === "history"
+        ? ` data-key="show_history" title="${escapeHtml(s.editor_show_history_hint)}"`
+        : "";
+      return `<div class="po-layout-editor-row" data-layout-row="${id}">`
+        + `<span class="po-layout-editor-name">${escapeHtml(label)}</span>`
+        + `<input type="checkbox" class="po-layout-visible-input" id="po-layout-visible-${id}" data-layout-visible="${id}" data-focus-key="layout-visible-${id}"${historyAttrs}${visible ? " checked" : ""} aria-label="${escapeHtml(s.editor_layout_visible)}: ${escapeHtml(label)}">`
+        + `<select class="po-select po-layout-position-select" id="po-layout-position-${id}" data-layout-position="${id}" data-focus-key="layout-position-${id}" aria-label="${escapeHtml(s.editor_layout_position)}: ${escapeHtml(label)}">${options}</select>`
+        + "</div>";
+    }).join("");
+    return `<section class="po-editor-section po-layout-section" data-section="layout" aria-labelledby="po-layout-heading">`
+      + `<h3 class="po-editor-section-title" id="po-layout-heading">${escapeHtml(s.editor_layout_title)}</h3>`
+      + `<p class="po-field-help po-section-description">${escapeHtml(s.editor_layout_hint)}</p>`
+      + `<div class="po-layout-editor" role="group" aria-labelledby="po-layout-heading">${rows}</div>`
+      + "</section>";
+  }
+
   _render() {
     if (!this._config) return;
     const lang = this._language();
@@ -2747,7 +2913,6 @@ class PowerOutagesCardEditor extends HTMLElement {
       + `<p class="po-field-help" id="po-base-history-limit-help">${escapeHtml(s.editor_history_limit_hint)}</p></div>`
       + "</div>"
       + '<div class="po-check-row">'
-      + `<label class="po-field po-field--check" for="po-base-show-history"><input type="checkbox" id="po-base-show-history" data-key="show_history" data-focus-key="base-show-history"${cfg.show_history ? " checked" : ""}><span class="po-check-text"><span>${escapeHtml(s.editor_show_history)}</span><span class="po-field-help">${escapeHtml(s.editor_show_history_hint)}</span></span></label>`
       + `<label class="po-field po-field--check" for="po-base-compact"><input type="checkbox" id="po-base-compact" data-key="compact" data-focus-key="base-compact"${cfg.compact ? " checked" : ""}><span class="po-check-text"><span>${escapeHtml(s.editor_compact)}</span><span class="po-field-help">${escapeHtml(s.editor_compact_hint)}</span></span></label>`
       + "</div>"
       + `<p class="po-editor-note">${escapeHtml(s.editor_note)}</p>`
@@ -2765,6 +2930,7 @@ class PowerOutagesCardEditor extends HTMLElement {
       + basic
       + runtimeSection
       + this._notificationsMarkup(lang)
+      + this._layoutSectionMarkup(lang)
       + "</div>";
     this._wireEvents(lang);
     this._rendered = true;
@@ -2826,6 +2992,13 @@ class PowerOutagesCardEditor extends HTMLElement {
     for (const element of this.shadowRoot.querySelectorAll("[data-action='delete-threshold']")) {
       element.addEventListener("click", (event) => this._onDeleteThreshold(event));
     }
+    for (const element of this.shadowRoot.querySelectorAll("[data-layout-visible]")) {
+      if (element.dataset && element.dataset.key) continue;
+      element.addEventListener("change", (event) => this._onLayoutVisibilityChange(event));
+    }
+    for (const element of this.shadowRoot.querySelectorAll("[data-layout-position]")) {
+      element.addEventListener("change", (event) => this._onLayoutPositionChange(event));
+    }
   }
 
   _emitConfiguration(options = {}) {
@@ -2876,12 +3049,60 @@ class PowerOutagesCardEditor extends HTMLElement {
     if (target.type === "checkbox") value = target.checked;
     else if (target.type === "number") value = clampInt(target.value, 1, 25, this._config.history_limit);
     else value = target.value;
-    const emitted = this._emitConfiguration({ basePatch: { [key]: value } });
+    let basePatch = { [key]: value };
+    if (key === "show_history" && this._config) {
+      const layout = normalizeLayoutConfig(this._config.layout, this._config.show_history !== false);
+      const hidden = new Set(layout.hidden);
+      if (value) hidden.delete("history");
+      else hidden.add("history");
+      basePatch = {
+        show_history: value,
+        layout: { order: [...layout.order], hidden: layout.order.filter((id) => hidden.has(id)) },
+      };
+    }
+    const emitted = this._emitConfiguration({ basePatch });
     if (!emitted) return;
     if (key === "language" || key === "title" || key === "history_limit") {
       this._rendered = false;
       this._render();
     }
+  }
+
+  _onLayoutVisibilityChange(event) {
+    if (!this._config) return;
+    const target = event.currentTarget;
+    const id = target && target.dataset ? target.dataset.layoutVisible : "";
+    if (!LAYOUT_IDS.includes(id)) return;
+    const layout = normalizeLayoutConfig(this._config.layout, this._config.show_history !== false);
+    const hidden = new Set(layout.hidden);
+    if (target.checked) hidden.delete(id);
+    else hidden.add(id);
+    const nextLayout = {
+      order: [...layout.order],
+      hidden: layout.order.filter((item) => hidden.has(item)),
+    };
+    const patch = { layout: nextLayout };
+    if (id === "history") patch.show_history = !hidden.has("history");
+    const emitted = this._emitConfiguration({ basePatch: patch });
+    if (!emitted) return;
+    this._rendered = false;
+    this._render();
+  }
+
+  _onLayoutPositionChange(event) {
+    if (!this._config) return;
+    const target = event.currentTarget;
+    const id = target && target.dataset ? target.dataset.layoutPosition : "";
+    if (!LAYOUT_IDS.includes(id)) return;
+    const rawPosition = target && target.value !== undefined ? Number.parseInt(target.value, 10) : NaN;
+    const layout = normalizeLayoutConfig(this._config.layout, this._config.show_history !== false);
+    const order = reorderLayoutOrder(layout.order, id, rawPosition);
+    const emitted = this._emitConfiguration({
+      basePatch: { layout: { order, hidden: [...layout.hidden] } },
+    });
+    if (!emitted) return;
+    this._rendered = false;
+    this._render();
   }
 
   _onChange(event) {
@@ -3259,6 +3480,10 @@ const INTERNALS = {
   t,
   escapeHtml,
   clampInt,
+  LAYOUT_IDS,
+  defaultLayoutConfig,
+  normalizeLayoutConfig,
+  reorderLayoutOrder,
   normalizeConfig,
   defaultRuntimeConfig,
   normalizeRuntimeConfig,

@@ -215,13 +215,17 @@ ha-card.po-card {
 .po-pill--battery .po-pill-dot { background: var(--po-tone-battery); }
 .po-pill--neutral .po-pill-dot { background: var(--po-ink-muted); }
 
-/* Hero tiles: power source and outage state. */
-.po-hero {
-  display: grid;
+/* Configurable card layout: source/outage tiles pair in the first row, all other sections span the card. */
+.po-layout {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: calc(clamp(8px, 2.2cqw, 12px) * var(--halcyon-gap, 1));
-  min-width: 0;
+  column-gap: calc(clamp(8px, 2.2cqw, 12px) * var(--halcyon-gap, 1));
+  row-gap: calc(clamp(10px, 4.1cqw, 16px) * var(--halcyon-gap, 1));
 }
+.po-element { min-width: 0; }
+.po-element--half { grid-column: span 1; }
+.po-element--full,
+.po-element--solo { grid-column: 1 / -1; }
+
 .po-tile {
   position: relative;
   display: flex;
@@ -277,6 +281,46 @@ ha-card.po-card {
   overflow-wrap: anywhere;
 }
 
+/* Source/outage metric tiles follow the PowerWalker icon-well + label + reading pattern. */
+.po-tile--source,
+.po-tile--status {
+  justify-content: space-between;
+  gap: calc(8px * var(--halcyon-gap, 1));
+  min-height: 104px;
+  padding: calc(clamp(10px, 3.2cqw, 12px) * var(--halcyon-pad, 1)) calc(clamp(10px, 3.6cqw, 12px) * var(--halcyon-pad, 1));
+}
+.po-tile--source .po-tile-head,
+.po-tile--status .po-tile-head {
+  gap: calc(10px * var(--halcyon-gap, 1));
+  align-items: center;
+}
+.po-icon-well {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  border-radius: var(--po-radius-circle);
+  background: var(--po-surface-well);
+  color: var(--po-ink-secondary);
+  box-shadow: var(--po-well-shadow);
+  line-height: 0;
+}
+.po-icon-well .po-tile-icon { width: 18px; height: 18px; }
+.po-tile--source .po-tile-value,
+.po-tile--status .po-tile-value {
+  align-self: flex-start;
+  max-width: 100%;
+  font-family: var(--po-font-number-role);
+  font-size: clamp(calc(var(--po-fs-xl) * 0.95), 11cqw, calc(var(--po-fs-xl) * 1.4));
+  font-weight: var(--po-fw-number);
+  line-height: 1.05;
+  letter-spacing: var(--po-letter-number);
+}
+
 /* Active role: highlighted source/outage tiles and the available runtime tile. */
 .po-tile--active {
   background-color: var(--po-on);
@@ -289,35 +333,58 @@ ha-card.po-card {
 .po-tile--active .po-tile-sub {
   color: var(--po-on-ink);
 }
+.po-tile--active .po-icon-well {
+  background: color-mix(in srgb, var(--po-on-ink) 14%, transparent);
+  color: var(--po-on-ink);
+  box-shadow: var(--po-well-shadow);
+}
 
-/* Runtime tile: full-width digital clock with h / min / s under the digits. */
+/* Runtime tile: standard surface on grid, highlighted only during an actual outage. */
 .po-runtime-tile {
   --po-runtime-ink: var(--po-ink);
-  margin-top: calc(clamp(8px, 2.2cqw, 12px) * var(--halcyon-gap, 1));
+  --po-runtime-muted: var(--po-ink-muted);
+  --po-runtime-divider: var(--po-line-soft);
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 5px;
+  gap: calc(8px * var(--halcyon-gap, 1));
   width: 100%;
   min-height: 96px;
   color: var(--po-runtime-ink);
 }
-.po-runtime-tile.po-tile--active { --po-runtime-ink: var(--po-on-ink); }
+.po-runtime-tile.po-tile--active {
+  --po-runtime-ink: var(--po-on-ink);
+  --po-runtime-muted: var(--po-on-ink);
+  --po-runtime-divider: color-mix(in srgb, var(--po-on-ink) 24%, transparent);
+}
 .po-runtime-tile .po-tile-head,
-.po-runtime-tile .po-tile-name,
-.po-runtime-tag { color: var(--po-runtime-ink); }
-.po-runtime-tag {
-  margin-left: auto;
-  flex: none;
-  font-size: var(--po-fs-xs);
-  font-weight: var(--po-fw-medium);
-  letter-spacing: var(--po-letter-label);
-  text-transform: var(--po-label-case);
-  line-height: 1.25;
+.po-runtime-tile .po-tile-name { color: var(--po-runtime-muted); }
+.po-runtime-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) var(--po-border-width) minmax(0, 0.85fr);
+  align-items: stretch;
+  gap: calc(clamp(10px, 2.4cqw, 16px) * var(--halcyon-gap, 1));
+  width: 100%;
+  min-width: 0;
+}
+.po-runtime-body--single { grid-template-columns: minmax(0, 1fr); }
+.po-runtime-body--single .po-runtime-main { grid-column: 1 / -1; }
+.po-runtime-main {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+}
+.po-runtime-divider {
+  display: block;
+  width: 100%;
+  min-height: 100%;
+  background: var(--po-runtime-divider);
 }
 .po-runtime-clock {
   --po-clock-size: clamp(calc(var(--po-fs-xl) * 1.55), 11cqw, calc(var(--po-fs-xl) * 2.1));
-  margin: auto 0;
+  margin: 0;
   width: 100%;
 }
 .po-runtime-empty {
@@ -326,7 +393,7 @@ ha-card.po-card {
   justify-content: center;
   width: 100%;
   min-height: calc(var(--po-fs-xl) * 1.55);
-  margin: auto 0 0;
+  margin: 0;
   color: var(--po-runtime-ink);
   font-family: var(--po-font-number-role);
   font-size: clamp(calc(var(--po-fs-xl) * 1.55), 11cqw, calc(var(--po-fs-xl) * 2.1));
@@ -336,47 +403,49 @@ ha-card.po-card {
 .po-runtime-message {
   display: block;
   width: 100%;
-  margin: 0 0 2px;
+  margin: 2px 0 0;
   color: var(--po-runtime-ink);
   font-family: var(--po-font-role);
   font-size: var(--po-fs-s);
   font-weight: var(--po-fw-medium);
   line-height: 1.3;
   text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
-
 .po-runtime-details {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
-  gap: calc(8px * var(--halcyon-gap, 1)) calc(12px * var(--halcyon-gap, 1));
+  display: flex;
+  flex-direction: column;
+  gap: calc(8px * var(--halcyon-gap, 1));
   width: 100%;
   min-width: 0;
-  margin: 2px 0 0;
-  padding-top: calc(9px * var(--halcyon-gap, 1));
-  border-top: var(--po-border-width) solid color-mix(in srgb, var(--po-runtime-ink) 20%, transparent);
+  margin: 0;
+  padding: 0;
 }
 .po-runtime-detail {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
   min-width: 0;
 }
 .po-runtime-detail dt {
-  color: var(--po-runtime-ink);
+  color: var(--po-runtime-muted);
   font-family: var(--po-label-font);
   font-size: var(--po-fs-xs);
   font-weight: var(--po-fw-medium);
   line-height: 1.25;
   letter-spacing: var(--po-letter-label);
+  text-transform: var(--po-label-case);
   overflow-wrap: anywhere;
 }
 .po-runtime-detail dd {
   margin: 0;
   color: var(--po-runtime-ink);
   font-family: var(--po-font-number-role);
-  font-size: var(--po-fs-s);
-  font-weight: var(--po-fw-medium);
-  line-height: 1.3;
+  font-size: var(--po-fs-m);
+  font-weight: var(--po-fw-number);
+  line-height: 1.25;
+  letter-spacing: var(--po-letter-number);
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
@@ -423,12 +492,11 @@ ha-card.po-card {
 
 /* Sections */
 .po-content {
-  display: flex;
-  flex-direction: column;
-  gap: calc(16px * var(--halcyon-gap, 1));
+  display: grid;
   min-width: 0;
-  margin-top: calc(clamp(10px, 4.1cqw, 16px) * var(--halcyon-gap, 1));
+  margin-top: 0;
 }
+.po-content.po-layout { margin-top: 0; }
 .po-section {
   display: flex;
   flex-direction: column;
@@ -622,36 +690,41 @@ ha-card.po-card {
   text-align: right;
 }
 
-/* Supply availability: three load-style tiles in one row on regular widths. */
+/* Supply availability: one shared surface panel with three equal areas and subtle separators. */
 .po-availability {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: calc(10px * var(--halcyon-gap, 1));
+  gap: 0;
   align-items: stretch;
   min-width: 0;
+  border-radius: var(--po-radius-tile);
+  background: var(--po-surface-tile);
+  box-shadow: var(--po-tile-shadow);
+  overflow: hidden;
 }
 .po-period {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: space-between;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  align-items: center;
+  justify-items: start;
   gap: calc(6px * var(--halcyon-gap, 1));
   min-width: 0;
   min-height: 132px;
-  padding: calc(clamp(8px, 8cqw, 11px) * var(--halcyon-pad, 1)) calc(clamp(8px, 9cqw, 13px) * var(--halcyon-pad, 1));
+  padding: calc(clamp(10px, 3.2cqw, 13px) * var(--halcyon-pad, 1)) calc(clamp(6px, 2.2cqw, 12px) * var(--halcyon-pad, 1));
   border: 0;
-  border-radius: var(--po-radius-tile);
-  background-color: var(--po-surface-tile);
+  border-radius: 0;
+  background: transparent;
   background-image: none;
   color: var(--po-ink);
-  box-shadow: var(--po-tile-shadow);
+  box-shadow: none;
   container-type: inline-size;
   container-name: po-tile;
-  transition: background-color 0.25s ease, color 0.25s ease, box-shadow 0.25s ease;
   overflow: hidden;
 }
+.po-period + .po-period { border-left: var(--po-border-width) solid var(--po-line-soft); }
 .po-period .po-tile-head {
+  align-self: start;
   color: var(--po-ink-muted);
   font-family: var(--po-label-font);
   font-size: var(--po-fs-m);
@@ -664,10 +737,10 @@ ha-card.po-card {
 .po-period-reading {
   display: inline-flex;
   align-items: baseline;
-  gap: 3px;
+  align-self: center;
+  gap: 2px;
   min-width: 0;
   max-width: 100%;
-  margin-top: auto;
   color: inherit;
   line-height: 1;
   white-space: nowrap;
@@ -675,12 +748,21 @@ ha-card.po-card {
 }
 .po-period-value {
   color: inherit;
-  font-family: var(--po-font-heading-role);
+  font-family: var(--po-font-number-role);
   font-size: clamp(calc(var(--po-fs-xl) * 1.05), 20cqw, var(--po-fs-4xl, 32px));
   font-weight: var(--po-fw-number);
   line-height: 1;
   letter-spacing: var(--po-letter-number);
   font-variant-numeric: tabular-nums;
+}
+.po-period-unit {
+  flex: none;
+  color: var(--po-ink-muted);
+  font-family: var(--po-label-font);
+  font-size: var(--po-fs-m);
+  font-weight: var(--po-fw-semibold);
+  line-height: 1.1;
+  letter-spacing: var(--po-letter-label);
 }
 .po-period[data-state="unavailable"] .po-period-value {
   color: var(--po-ink-muted);
@@ -689,6 +771,7 @@ ha-card.po-card {
 .po-period-summary {
   display: flex;
   align-items: flex-start;
+  align-self: end;
   gap: calc(6px * var(--halcyon-gap, 1));
   min-width: 0;
   max-width: 100%;
@@ -697,6 +780,7 @@ ha-card.po-card {
   font-size: var(--po-fs-s);
   font-weight: var(--po-fw-medium);
   line-height: 1.3;
+  white-space: normal;
   overflow-wrap: anywhere;
 }
 .po-period-summary-text { min-width: 0; overflow-wrap: anywhere; }
@@ -728,36 +812,41 @@ ha-card.po-card {
 .po-notes li { display: flex; align-items: flex-start; gap: 6px; }
 .po-note-icon { width: 15px; height: 15px; flex: none; margin-top: 1px; color: var(--po-tone-battery-text); }
 
-/* Outage statistics: three compact metric tiles. */
+/* Outage statistics: one shared surface panel with three equal areas and subtle separators. */
 .po-stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: calc(10px * var(--halcyon-gap, 1));
+  gap: 0;
   align-items: stretch;
   min-width: 0;
+  border-radius: var(--po-radius-tile);
+  background: var(--po-surface-tile);
+  box-shadow: var(--po-tile-shadow);
+  overflow: hidden;
 }
 .po-stat {
   position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: space-between;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  align-items: center;
+  justify-items: start;
   gap: calc(8px * var(--halcyon-gap, 1));
   min-width: 0;
   min-height: 96px;
-  padding: calc(10px * var(--halcyon-pad, 1)) calc(12px * var(--halcyon-pad, 1));
+  padding: calc(10px * var(--halcyon-pad, 1)) calc(clamp(6px, 2.2cqw, 12px) * var(--halcyon-pad, 1));
   border: 0;
-  border-radius: var(--po-radius-tile);
-  background-color: var(--po-surface-tile);
+  border-radius: 0;
+  background: transparent;
   background-image: none;
   color: var(--po-ink);
-  box-shadow: var(--po-tile-shadow);
+  box-shadow: none;
   container-type: inline-size;
   container-name: po-tile;
-  transition: background-color 0.25s ease, color 0.25s ease, box-shadow 0.25s ease;
   overflow: hidden;
 }
+.po-stat + .po-stat { border-left: var(--po-border-width) solid var(--po-line-soft); }
 .po-stat .po-tile-head {
+  align-self: start;
   color: var(--po-ink-muted);
   font-family: var(--po-label-font);
   font-size: var(--po-fs-m);
@@ -769,6 +858,7 @@ ha-card.po-card {
 .po-stat-reading {
   display: flex;
   align-items: baseline;
+  align-self: center;
   flex-wrap: wrap;
   gap: 3px;
   min-width: 0;
@@ -827,6 +917,7 @@ ha-card.po-card {
   letter-spacing: var(--po-letter-label);
 }
 .po-stat-total-time {
+  align-self: end;
   color: var(--po-ink);
   font-family: var(--po-font-number-role);
   font-size: var(--po-fs-l);
@@ -837,6 +928,7 @@ ha-card.po-card {
   white-space: nowrap;
 }
 .po-stat-sub {
+  align-self: end;
   color: var(--po-ink-secondary);
   font-family: var(--po-font-role);
   font-size: var(--po-fs-s);
@@ -889,12 +981,11 @@ ha-card.po-card {
 }
 .po-card--compact .po-head { min-height: 40px; }
 .po-card--compact .po-title { font-size: var(--po-fs-l); }
-.po-card--compact .po-tile,
-.po-card--compact .po-period {
-  min-height: 108px;
-  padding: calc(clamp(6px, 6cqw, 9px) * var(--halcyon-pad, 1)) calc(clamp(6px, 7cqw, 10px) * var(--halcyon-pad, 1));
-}
-.po-card--compact .po-stat { min-height: 84px; padding: calc(8px * var(--halcyon-pad, 1)) calc(10px * var(--halcyon-pad, 1)); }
+.po-card--compact .po-tile { min-height: 100px; padding: calc(clamp(6px, 6cqw, 9px) * var(--halcyon-pad, 1)) calc(clamp(6px, 7cqw, 10px) * var(--halcyon-pad, 1)); }
+.po-card--compact .po-period { min-height: 108px; padding: calc(clamp(8px, 2.8cqw, 10px) * var(--halcyon-pad, 1)) calc(clamp(5px, 1.8cqw, 9px) * var(--halcyon-pad, 1)); }
+.po-card--compact .po-stat { min-height: 84px; padding: calc(8px * var(--halcyon-pad, 1)) calc(clamp(5px, 1.8cqw, 9px) * var(--halcyon-pad, 1)); }
+.po-card--compact .po-tile--source,
+.po-card--compact .po-tile--status { min-height: 96px; }
 .po-card--compact .po-runtime-tile { min-height: 84px; }
 .po-card--compact .po-content { gap: calc(12px * var(--halcyon-gap, 1)); }
 .po-card--compact .po-section { gap: calc(8px * var(--halcyon-gap, 1)); }
@@ -903,8 +994,8 @@ ha-card.po-card {
 /* Theme-driven hover feedback for read-only surfaces. */
 @media (hover: hover) {
   .po-tile:not(.po-tile--active):hover,
-  .po-period:hover,
-  .po-stat:hover { background-color: var(--po-surface-raised); }
+  .po-availability:hover,
+  .po-stats:hover { background-color: var(--po-surface-raised); }
   .po-tile--active:hover { background-color: var(--po-active-hover); }
   .po-history-toggle:hover { background-color: var(--po-surface-raised); }
   .po-event:hover { background-color: color-mix(in srgb, var(--po-hi) 5%, transparent); }
@@ -913,11 +1004,7 @@ ha-card.po-card {
 }
 
 /* Local responsive layout driven only by the card's own width. */
-@container po-card (max-width: 460px) {
-  .po-availability { grid-template-columns: minmax(0, 1fr); }
-}
 @container po-card (max-width: 430px) {
-  .po-stats { grid-template-columns: minmax(0, 1fr); }
   .po-event { grid-template-columns: minmax(0, 1fr); row-gap: calc(8px * var(--halcyon-gap, 1)); }
   .po-event-side {
     flex-direction: row-reverse;
@@ -926,9 +1013,22 @@ ha-card.po-card {
     width: 100%;
   }
 }
-@container po-card (max-width: 300px) {
-  .po-hero { grid-template-columns: minmax(0, 1fr); }
-  .po-tile { min-height: 112px; }
+@container po-tile (max-width: 430px) {
+  .po-runtime-body { grid-template-columns: minmax(0, 1fr); gap: calc(10px * var(--halcyon-gap, 1)); }
+  .po-runtime-divider { display: none; }
+  .po-runtime-details {
+    padding-top: calc(10px * var(--halcyon-gap, 1));
+    border-top: var(--po-border-width) solid var(--po-runtime-divider);
+  }
+}
+@container po-card (max-width: 340px) {
+  .po-layout { grid-template-columns: minmax(0, 1fr); }
+  .po-element--half { grid-column: 1 / -1; }
+  .po-availability,
+  .po-stats { grid-template-columns: minmax(0, 1fr); }
+  .po-period + .po-period,
+  .po-stat + .po-stat { border-left: 0; border-top: var(--po-border-width) solid var(--po-line-soft); }
+  .po-period { min-height: 88px; }
 }
 @container po-tile (max-width: 150px) {
   .po-period .po-tile-head,
@@ -1492,6 +1592,53 @@ ha-card.po-card {
   overflow-wrap: anywhere;
 }
 
+.po-layout-editor {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: var(--po-border-width) solid var(--po-line-soft);
+  border-radius: var(--po-radius-control);
+  background: var(--po-surface);
+  overflow: hidden;
+}
+.po-layout-editor-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 72px;
+  align-items: center;
+  gap: calc(10px * var(--halcyon-gap, 1));
+  min-width: 0;
+  padding: calc(9px * var(--halcyon-pad, 1)) calc(11px * var(--halcyon-pad, 1));
+}
+.po-layout-editor-row + .po-layout-editor-row { border-top: var(--po-border-width) solid var(--po-line-soft); }
+.po-layout-editor-name {
+  min-width: 0;
+  color: var(--po-ink);
+  font-family: var(--po-font-role);
+  font-size: var(--po-fs-m);
+  font-weight: var(--po-fw-medium);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.po-layout-visible-input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--po-on);
+  cursor: pointer;
+}
+.po-layout-visible-input:focus-visible {
+  outline: 2px solid var(--po-focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.po-layout-position-select {
+  width: 72px;
+  min-width: 72px;
+  min-height: 36px;
+  padding: calc(6px * var(--halcyon-pad, 1)) calc(8px * var(--halcyon-pad, 1));
+  cursor: pointer;
+}
+
 @container po-editor (max-width: 560px) {
   .po-editor { padding: calc(12px * var(--halcyon-pad, 1)); gap: calc(12px * var(--halcyon-gap, 1)); }
   .po-editor-section { padding: calc(12px * var(--halcyon-pad, 1)); border-radius: var(--po-radius-control); }
@@ -1503,6 +1650,8 @@ ha-card.po-card {
 }
 @container po-editor (max-width: 380px) {
   .po-editor { padding: calc(10px * var(--halcyon-pad, 1)); }
+  .po-layout-editor-row { gap: calc(7px * var(--halcyon-gap, 1)); padding: calc(8px * var(--halcyon-pad, 1)) calc(9px * var(--halcyon-pad, 1)); }
+  .po-layout-position-select { width: 62px; min-width: 62px; }
   .po-threshold-head { align-items: flex-start; }
   .po-threshold-actions { width: 100%; justify-content: space-between; }
   .po-source-row { grid-template-columns: minmax(0, 1fr); }

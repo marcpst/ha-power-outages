@@ -9,9 +9,12 @@ The Halcyon screenshots in this repository and the real Halcyon design tokens us
 
 Files that show or reference the Halcyon theme:
 
-- [`docs/images/power-outages-halcyon.png`](docs/images/power-outages-halcyon.png) — screenshot of the Power Outages card with the Halcyon Modern Dark theme and synthetic demo data.
-- [`docs/images/power-outages-halcyon-light.png`](docs/images/power-outages-halcyon-light.png) — the same card in the Halcyon Modern Light theme with synthetic demo data.
-- [`docs/images/power-outages-runtime-editor-halcyon.png`](docs/images/power-outages-runtime-editor-halcyon.png) — the rebuilt Power Outages card editor using Halcyon form tokens with synthetic demo data.
+- [`docs/images/power-outages-3.1-halcyon-dark-normal.png`](docs/images/power-outages-3.1-halcyon-dark-normal.png) — Power Outages 3.1 card in the Halcyon Modern Dark theme during normal grid operation, with synthetic demo data.
+- [`docs/images/power-outages-3.1-halcyon-dark-outage.png`](docs/images/power-outages-3.1-halcyon-dark-outage.png) — the same card during an active outage with the Halcyon highlight role and synthetic demo data.
+- [`docs/images/power-outages-3.1-halcyon-light.png`](docs/images/power-outages-3.1-halcyon-light.png) — Power Outages 3.1 in the Halcyon Modern Light theme.
+- [`docs/images/power-outages-3.1-runtime-normal.png`](docs/images/power-outages-3.1-runtime-normal.png), [`power-outages-3.1-runtime-outage.png`](docs/images/power-outages-3.1-runtime-outage.png), [`power-outages-3.1-availability-panel.png`](docs/images/power-outages-3.1-availability-panel.png) and [`power-outages-3.1-statistics-panel.png`](docs/images/power-outages-3.1-statistics-panel.png) — isolated 3.1 components in Halcyon with synthetic data.
+- [`docs/images/power-outages-3.1-editor-visibility-order.png`](docs/images/power-outages-3.1-editor-visibility-order.png) — the 3.1 visibility and order editor section using Halcyon form tokens.
+- [`docs/images/power-outages-halcyon.png`](docs/images/power-outages-halcyon.png) and [`docs/images/power-outages-halcyon-light.png`](docs/images/power-outages-halcyon-light.png) — retained 3.0 screenshots for historical reference.
 - [`tests/fixtures/theme_profiles.json`](tests/fixtures/theme_profiles.json) — read-only snapshot of the theme's public design tokens for visual regression tests.
 
 Halcyon is a separate project. It is not bundled with, modified by or required for the Power Outages integration, and Power Outages is not affiliated with or endorsed by Halcyon.

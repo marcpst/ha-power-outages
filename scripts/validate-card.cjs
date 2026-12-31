@@ -49,14 +49,19 @@ for (const marker of [
   'class="po-availability"',
   'class="po-stats"',
   'class="po-clock',
+  'po-content po-layout',
+  'class="po-icon-well"',
+  'class="po-runtime-body"',
+  'class="po-runtime-divider"',
+  'data-role="statistics"',
 ]) {
   check(source.includes(marker), `card renders ${marker}`);
 }
-for (const retired of ["po-brand", "po-subtitle", "po-status-strip", "po-meter", "source-pill", "grid-availability", "backup-power", "po-terminal-prompt", "&gt;_", "Dostępność sieci", "Zasilanie zapasowe", "Początek", "Koniec"]) {
+for (const retired of ["po-brand", "po-subtitle", "po-status-strip", "po-meter", "source-pill", "grid-availability", "backup-power", "po-terminal-prompt", "&gt;_", "Dostępność sieci", "Zasilanie zapasowe", "Początek", "Koniec", "Szacunek", "Czas zasilania z magazynu", "po-hero", "po-runtime-tag"]) {
   check(!source.includes(retired), `retired card element removed: ${retired}`);
 }
 check(source.includes('power_pill_grid: "Praca z sieci"') && source.includes('power_pill_grid: "Running on grid"'), "grid operation pill strings in both languages");
-check(source.includes('runtime_label: "Czas zasilania z magazynu"') && source.includes('runtime_label: "Battery backup time"'), "battery runtime tile label in both languages");
+check(source.includes('runtime_label: "Czas podtrzymania"') && source.includes('runtime_label: "Battery backup time"'), "battery runtime tile label in both languages");
 check(source.includes('stat_last: "Ostatnio"') && source.includes('stat_average: "Średnio"') && source.includes('stat_total: "Łącznie"'), "Polish statistics labels");
 check(source.includes('runtime_no_load: "Brak obciążenia"') && source.includes('runtime_no_data: "Brak danych"'), "runtime empty-state messages");
 check(source.includes('runtime_not_configured: "Brak danych"') && source.includes('runtime_not_configured: "No data"'), "not-configured runtime message in both languages");
@@ -76,6 +81,17 @@ for (const marker of [
   'clearTimeout(',
   'data-section="runtime"',
   'data-section="notifications"',
+  'data-section="layout"',
+  'const LAYOUT_IDS = [',
+  'function defaultLayoutConfig(',
+  'function normalizeLayoutConfig(',
+  'function reorderLayoutOrder(',
+  'data-layout-visible="${id}"',
+  'data-layout-position="${id}"',
+  'editor_layout_title: "Widoczność i kolejność"',
+  'editor_layout_title: "Visibility and order"',
+  'vm.outageActive',
+  'const runtimeHighlighted = vm.runtime.visible && Boolean(vm.outageActive);',
   'data-runtime-field="${field}"',
   'this._entityField(',
   'this._selectField(',
@@ -97,9 +113,9 @@ for (const marker of [
   'data-action="add-threshold"',
   'data-action="delete-threshold"',
   'data-runtime-metric="${escapeHtml(metric.key)}"',
-  'editor_section_runtime: "Czas zasilania z magazynu"',
+  'editor_section_runtime: "Czas podtrzymania"',
   'editor_section_runtime: "Battery backup time"',
-  'editor_runtime_description: "Określ, jak oszacować czas zasilania domu z magazynu podczas awarii sieci przy bieżącym obciążeniu."',
+  'editor_runtime_description: "Określ, jak oszacować czas podtrzymania domu z magazynu podczas awarii sieci przy bieżącym obciążeniu."',
   'editor_runtime_description: "Estimate how long the home can run from energy storage during a power outage at the current load."',
   'editor_notify_add: "Dodaj powiadomienie"',
   'editor_notify_add: "Add notification"',
@@ -163,7 +179,7 @@ check(/container-name:\s*po-card/.test(css), "card container has a name");
 check(/container-name:\s*po-tile/.test(css), "data tiles are local query containers");
 check(/zoom:\s*var\(--halcyon-zoom,\s*1\)/.test(css), "Halcyon zoom token has a neutral fallback");
 check(/@container\s+po-card\b/.test(css) && /@container\s+po-tile\b/.test(css) && /@container\s+po-editor\b/.test(css), "layout responds to local container queries");
-check(/\.po-hero\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/.test(css), "status tiles share one row");
+check(/\.po-layout\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/.test(css), "configurable layout pairs the source/outage tiles");
 check(/\.po-availability\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/.test(css), "three availability tiles form one row");
 check(/\.po-stats\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/.test(css), "three statistics tiles form one row");
 check(/\.po-tile--active\s*\{[^}]*background-color:\s*var\(--po-on\)[^}]*background-image:\s*var\(--po-active-gradient\)[^}]*box-shadow:\s*var\(--po-active-shadow\)[^}]*color:\s*var\(--po-on-ink\)/.test(css), "Halcyon active role drives highlighted tiles");
@@ -180,9 +196,17 @@ check(/--po-form-bg:\s*var\(--ha-color-form-background,\s*var\(--halcyon-surface
 check(/--po-form-radius:\s*var\(--ha-border-radius-md,\s*var\(--po-radius-control\)\)/.test(css), "form radius follows Halcyon geometry token");
 check(/--po-error-color:\s*var\(--halcyon-red,\s*var\(--error-color,\s*var\(--po-tone-outage\)\)\)/.test(css), "form error color follows Halcyon/HA error tokens");
 check(/\.po-runtime-group\s*\{[^}]*display:\s*block/.test(css) && !/\.po-runtime-group\s*\{[^}]*display:\s*flex/.test(css), "fieldset uses block layout with separated body");
-check(/\.po-runtime-details\s*\{[^}]*grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(112px,/.test(css), "runtime metrics styled in compact responsive grid");
+check(/\.po-runtime-details\s*\{[^}]*display:\s*flex[^}]*flex-direction:\s*column/.test(css), "runtime metrics form a vertical right-hand column");
+check(/\.po-runtime-body\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1\.15fr\)\s+var\(--po-border-width\)\s+minmax\(0,\s*0\.85fr\)/.test(css) && /\.po-runtime-divider\s*\{[^}]*background:\s*var\(--po-runtime-divider\)/.test(css), "runtime two-column layout with subtle token divider");
+check(/\.po-runtime-tile\s*\{[^}]*--po-runtime-divider:\s*var\(--po-line-soft\)/.test(css) && /\.po-runtime-tile\.po-tile--active\s*\{[^}]*--po-runtime-ink:\s*var\(--po-on-ink\)/.test(css), "runtime standard and outage token roles separated");
+check(/\.po-icon-well\s*\{[^}]*width:\s*40px[^}]*height:\s*40px[^}]*border-radius:\s*var\(--po-radius-circle\)[^}]*background:\s*var\(--po-surface-well\)[^}]*color:\s*var\(--po-ink-secondary\)[^}]*box-shadow:\s*var\(--po-well-shadow\)/.test(css), "source/outage icon wells use PowerWalker geometry and Halcyon/HA tokens");
+check(/\.po-availability\s*\{[^}]*background:\s*var\(--po-surface-tile\)/.test(css) && /\.po-stats\s*\{[^}]*background:\s*var\(--po-surface-tile\)/.test(css), "availability and statistics share unified panel surface tokens");
+check(/\.po-period\s*\{[^}]*background:\s*transparent[^}]*box-shadow:\s*none/.test(css) && /\.po-stat\s*\{[^}]*background:\s*transparent[^}]*box-shadow:\s*none/.test(css), "panel cells do not paint separate tile surfaces");
+check(/\.po-period \+ \.po-period\s*\{\s*border-left:\s*var\(--po-border-width\) solid var\(--po-line-soft\)/.test(css) && /\.po-stat \+ \.po-stat\s*\{\s*border-left:\s*var\(--po-border-width\) solid var\(--po-line-soft\)/.test(css), "unified panels use subtle Halcyon border separators");
+check(/\.po-period-unit\s*\{[^}]*font-size:\s*var\(--po-fs-m\)/.test(css) && /\.po-stat-unit\s*\{[^}]*font-size:\s*var\(--po-fs-m\)/.test(css), "smaller unit typography present in availability and statistics");
+check(/\.po-layout-editor-row\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto\s+72px/.test(css), "visibility/order editor uses one simple row per element");
 check(!css.includes(".po-runtime-profile") && !css.includes(".po-runtime-advanced"), "obsolete profile/advanced editor CSS removed");
-check(/\.po-tile:not\(\.po-tile--active\):hover|\.po-period:hover|--po-surface-raised/.test(css), "theme-aware hover styles are defined");
+check(/\.po-tile:not\(\.po-tile--active\):hover|\.po-availability:hover|\.po-stats:hover|--po-surface-raised/.test(css), "theme-aware hover styles are defined");
 check(/--po-fw-number:\s*calc\(var\(--halcyon-number-weight,\s*var\(--halcyon-num-weight/.test(css), "numeric weight reads Halcyon tokens with fallback");
 check(/--po-gap:\s*calc\(12px \* var\(--halcyon-gap,\s*1\)\)/.test(css) && /--po-pad:\s*calc\(16px \* var\(--halcyon-pad,\s*1\)\)/.test(css), "Halcyon density multipliers have neutral fallbacks");
 check(/--po-tone-grid:\s*var\(--halcyon-blue/.test(css) && /--po-tone-battery:\s*var\(--halcyon-yellow/.test(css) && /--po-tone-outage:\s*var\(--halcyon-red/.test(css) && /--po-tone-ok:\s*var\(--halcyon-green/.test(css), "semantic accents follow Halcyon tokens");
@@ -215,11 +239,23 @@ const readmePl = read("README.pl.md");
 const changelog = read("CHANGELOG.md");
 const credits = read("CREDITS.md");
 const halcyonRepo = "https://github.com/M1ck0/halcyon";
-const mainShot = "docs/images/power-outages-halcyon.png";
-const fallbackShot = "docs/images/power-outages-home-assistant.png";
+const mainShot = "docs/images/power-outages-3.1-halcyon-dark-normal.png";
+const fallbackShot = "docs/images/power-outages-3.1-ha-default-light.png";
 const screenshotFiles = [
   mainShot,
   fallbackShot,
+  "docs/images/power-outages-3.1-halcyon-dark-outage.png",
+  "docs/images/power-outages-3.1-halcyon-light.png",
+  "docs/images/power-outages-3.1-ha-default-dark.png",
+  "docs/images/power-outages-3.1-runtime-normal.png",
+  "docs/images/power-outages-3.1-runtime-outage.png",
+  "docs/images/power-outages-3.1-availability-panel.png",
+  "docs/images/power-outages-3.1-statistics-panel.png",
+  "docs/images/power-outages-3.1-editor-visibility-order.png",
+  "docs/images/power-outages-3.1-hidden-tile.png",
+  "docs/images/power-outages-3.1-custom-order.png",
+  "docs/images/power-outages-halcyon.png",
+  "docs/images/power-outages-home-assistant.png",
   "docs/images/power-outages-halcyon-light.png",
   "docs/images/power-outages-ha-default-dark.png",
   "docs/images/power-outages-runtime-editor-halcyon.png",
@@ -242,7 +278,7 @@ for (const [name, file] of [["README.md", readme], ["README.pl.md", readmePl]]) 
 for (const section of ["## What you get", "## Installation", "### Requirements", "### HACS or Home Assistant Marketplace", "### Manual installation", "## Configuration", "## Battery backup time", "## Add the card to your dashboard", "## Appearance", "## Notifications", "## FAQ and troubleshooting", "## Updating", "## Credits", "## License"]) {
   check(readme.includes(section), `README section ${section}`);
 }
-for (const section of ["## Najważniejsze funkcje", "## Instalacja", "### Wymagania", "### HACS lub Home Assistant Marketplace", "### Instalacja ręczna", "## Konfiguracja", "## Czas zasilania z magazynu", "## Dodanie karty do dashboardu", "## Wygląd", "## Powiadomienia", "## Najczęstsze pytania i rozwiązywanie problemów", "## Aktualizacja", "## Podziękowania", "## Licencja"]) {
+for (const section of ["## Najważniejsze funkcje", "## Instalacja", "### Wymagania", "### HACS lub Home Assistant Marketplace", "### Instalacja ręczna", "## Konfiguracja", "## Czas podtrzymania", "## Dodanie karty do dashboardu", "## Wygląd", "## Powiadomienia", "## Najczęstsze pytania i rozwiązywanie problemów", "## Aktualizacja", "## Podziękowania", "## Licencja"]) {
   check(readmePl.includes(section), `Polish README section ${section}`);
 }
 const headings = (text) => [...text.matchAll(/^(#+) /gm)].map((match) => match[1].length);
@@ -262,6 +298,10 @@ for (const file of [readme, readmePl]) {
     "max_soc_source: manual",
     "power_outages/runtime_calculate",
     "runtime_entity: sensor.power_outages_battery_runtime",
+    "layout:",
+    "order: [power_source, outage_status, battery_runtime, history, availability, statistics]",
+    "hidden: []",
+    "Widoczność i kolejność",
   ]) {
     check(file.includes(expected), `README documents ${expected}`);
   }

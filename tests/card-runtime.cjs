@@ -151,6 +151,9 @@ async function flush() { await Promise.resolve(); await Promise.resolve(); await
 function visibleMarkup(card) {
   return String(card.shadowRoot.innerHTML || "").replace(/^<style>[\s\S]*?<\/style>/, "");
 }
+function countOccurrences(haystack, needle) {
+  return haystack.split(needle).length - 1;
+}
 function blockFor(html, marker) {
   const start = html.indexOf(marker);
   if (start < 0) return "";
@@ -467,17 +470,36 @@ function okResult(seconds = 20160, extra = {}) {
   card._runtimeResultKey = JSON.stringify(card._config.runtime);
   card._applyRuntimeResult(1, okResult());
   let html = visibleMarkup(card);
-  ok(html.includes('data-role="battery-runtime" data-state="ok" data-active="true" data-source="estimate"'), "calculated runtime tile active on estimated data");
+  ok(html.includes('data-role="battery-runtime" data-state="ok" data-active="false" data-available="true" data-source="estimate"'), "calculated runtime tile is standard on grid");
   ok(html.includes('data-estimate="true"') && html.includes('data-capacity-source="manual"'), "estimate and capacity source exposed as data attributes");
   ok(html.includes('data-grid-source="binary_sensor.synthetic_grid"'), "grid source entity exposed");
   ok(html.includes('data-capacity-kwh="16"') && html.includes('data-available-energy-kwh="11.2"') && html.includes('data-soc-percent="80"') && html.includes('data-load-w="2000"'), "runtime numeric telemetry exposed");
-  ok(html.includes("Czas zasilania z magazynu") && html.includes("Szacunek"), "tile title and estimate tag rendered");
+  ok(html.includes("Czas podtrzymania") && !html.includes("Szacunek"), "3.1 runtime title rendered without estimate tag");
   ok(html.includes("05:36:00"), "runtime rendered as HH:MM:SS");
   for (const metric of ["Pojemność", "16 kWh", "Dostępna energia", "11,2 kWh", "SOC", "80%", "Zakres", "10–100%", "Obciążenie", "2 kW"]) {
     ok(html.includes(metric), `runtime tile metric rendered: ${metric}`);
   }
+  ok(html.includes('class="po-runtime-body"') && html.includes('class="po-runtime-divider"'), "two-column runtime body with vertical divider rendered");
   ok(html.includes('class="po-runtime-details"') && html.includes('data-runtime-metric="available_energy"'), "compact runtime details list present");
+  ok(!html.includes("po-tile--active"), "calculated runtime is not highlighted while mains power is available");
   ok(!html.includes("undefined") && !html.includes("NaN"), "no rendering artefacts in calculated tile");
+
+  // Actual outage: existing calculated data keeps the clock and receives the Halcyon highlight.
+  const outageHass = makeHass(undefined, {
+    "sensor.power_outages_power_source": state("battery", { grid_state: "off", backup_state: "on" }),
+    "sensor.power_outages_status": state("ongoing"),
+    "binary_sensor.power_outages_ongoing": state("on", { duration_seconds: 125 }),
+    "binary_sensor.power_outages_backup_power": state("on"),
+    "binary_sensor.power_outages_grid_available": state("off"),
+  });
+  card._hass = outageHass;
+  card._render();
+  html = visibleMarkup(card);
+  ok(html.includes('data-role="battery-runtime" data-state="ok" data-active="true" data-available="true"'), "runtime tile marked active during actual outage");
+  ok(html.includes("po-runtime-tile po-element po-element--full po-tile--active"), "runtime tile uses the active highlight class only during outage");
+  ok(html.includes("05:36:00"), "outage highlight keeps the same clock value");
+  card._hass = makeHass();
+  card._render();
 
   card._runtimeRequestSeq = 2;
   card._applyRuntimeResult(2, okResult(1, { status: "no_load", value: null, load_power_w: 0, load_power_kw: 0, available_energy_kwh: 11.2 }));
@@ -530,7 +552,7 @@ function okResult(seconds = 20160, extra = {}) {
   disabledCard._scheduleRuntimeEvaluation(0);
   html = visibleMarkup(disabledCard);
   ok(!html.includes('data-role="battery-runtime"'), "disabled runtime tile is not rendered");
-  ok(!html.includes("Czas zasilania z magazynu"), "disabled runtime renders no runtime title");
+  ok(!html.includes("Czas podtrzymania"), "disabled runtime renders no runtime title");
   ok(!html.includes('class="po-runtime-empty"'), "disabled runtime renders no placeholder element");
   equal(disabledCalls, [], "disabled runtime performs no backend calculation");
   disabledCard._clearRuntimeTimers();
@@ -560,7 +582,12 @@ function okResult(seconds = 20160, extra = {}) {
   let html = editor.shadowRoot.innerHTML;
 
   ok(html.includes('class="po-editor"'), "visual editor renders");
-  ok(html.includes('data-section="general"') && html.includes('data-section="runtime"') && html.includes('data-section="notifications"'), "editor has basic, runtime and notification sections");
+  ok(html.includes('data-section="general"') && html.includes('data-section="runtime"') && html.includes('data-section="notifications"') && html.includes('data-section="layout"'), "editor has basic, runtime, notification and layout sections");
+  ok(html.includes(`>${s.editor_layout_title}<`), "layout section uses localized heading");
+  ok(html.includes('class="po-layout-editor"') && countOccurrences(html, 'class="po-layout-editor-row"') === 6, "layout editor renders six rows");
+  for (const id of ["power_source", "outage_status", "battery_runtime", "history", "availability", "statistics"]) {
+    ok(html.includes(`data-layout-visible="${id}"`) && html.includes(`data-layout-position="${id}"`), `layout row rendered for ${id}`);
+  }
   ok(html.includes(`>${s.editor_section_runtime}<`), "runtime section uses localized heading");
   ok(html.includes(`data-runtime-group="measurements"`) && html.includes(`data-runtime-group="storage"`), "runtime has separate measurement and storage fieldsets");
   ok(html.includes(`>${s.editor_runtime_measurements_title}<`) && html.includes(`>${s.editor_runtime_storage_title}<`), "fieldset legends localized");
@@ -906,7 +933,10 @@ function okResult(seconds = 20160, extra = {}) {
   ok(/\.po-runtime-group\s*\{[^}]*min-inline-size:\s*0/.test(css), "fieldset min-inline-size reset for narrow layouts");
   ok(/\.po-fieldset-body\s*\{[^}]*display:\s*flex/.test(css) && /\.po-fieldset-body\.po-fields-grid\s*\{\s*display:\s*grid/.test(css), "fieldset body has separate flex/grid layout");
   ok(/\.po-field--entity ha-entity-picker[\s\S]*?width:\s*100%/.test(css), "entity picker constrained to field width");
-  ok(/\.po-runtime-details\s*\{[^}]*grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(112px,\s*1fr\)\)/.test(css), "runtime metrics use responsive auto-fit grid");
+  ok(/\.po-runtime-details\s*\{[^}]*display:\s*flex[^}]*flex-direction:\s*column/.test(css), "runtime metrics form a vertical right-hand list");
+  ok(/\.po-runtime-body\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1\.15fr\)\s+var\(--po-border-width\)\s+minmax\(0,\s*0\.85fr\)/.test(css), "runtime body splits into clock, divider and metrics columns");
+  ok(/\.po-runtime-divider\s*\{[^}]*background:\s*var\(--po-runtime-divider\)/.test(css) && /\.po-runtime-tile\s*\{[^}]*--po-runtime-divider:\s*var\(--po-line-soft\)/.test(css), "runtime divider uses the Halcyon border token chain");
+  ok(/\.po-layout-editor-row\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto\s+72px/.test(css), "layout editor row keeps name, checkbox and position select in one row");
   ok(css.includes(".po-field--invalid .po-input") && css.includes(".po-field-error") && css.includes("var(--po-error-color)"), "inline validation styling present");
   ok(css.includes(".po-threshold-card") && css.includes(".po-threshold-list") && css.includes(".po-btn--primary") && css.includes(".po-btn--danger-ghost"), "threshold list and primary/danger controls styled");
   ok(css.includes("@container po-editor (max-width: 560px)") && css.includes("@container po-editor (max-width: 380px)"), "editor has narrow/mobile container queries");

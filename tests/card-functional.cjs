@@ -82,6 +82,11 @@ function throws(fn, pattern, message) {
   try { fn(); } catch (error) { thrown = error; }
   ok(Boolean(thrown && pattern.test(thrown.message)), message);
 }
+function deepEqual(actual, expected, message) {
+  const a = JSON.stringify(actual);
+  const b = JSON.stringify(expected);
+  if (a !== b) throw new Error(`${message}: expected ${b}, got ${a}`);
+}
 function count(haystack, needle) {
   return haystack.split(needle).length - 1;
 }
@@ -165,6 +170,8 @@ equal(defaults.type, "custom:power-outages-card", "type normalized");
 equal(defaults.language, "auto", "default language auto");
 equal(defaults.history_limit, 5, "default history limit");
 equal(defaults.show_history, true, "history shown by default");
+equal(defaults.layout.order, ["power_source", "outage_status", "battery_runtime", "history", "availability", "statistics"], "default layout order preserves existing appearance");
+equal(defaults.layout.hidden, [], "all layout elements visible by default");
 equal(defaults.compact, false, "compact off by default");
 equal(defaults.entities, {}, "empty entity overrides");
 const custom = I.normalizeConfig({
@@ -180,6 +187,7 @@ equal(custom.title, "My energy", "title trimmed");
 equal(custom.language, "pl", "language normalized lowercase");
 equal(custom.history_limit, 25, "history limit clamped up");
 equal(custom.show_history, false, "history hidden flag");
+equal(custom.layout.hidden, ["history"], "legacy show_history=false maps to layout visibility");
 equal(custom.compact, true, "compact flag");
 equal(custom.entities, { power_source: "sensor.custom_source", battery_runtime: "sensor.custom_runtime" }, "only known non-empty entity overrides kept");
 ok(!("unknown_key" in custom), "unknown configuration keys dropped");
@@ -332,7 +340,7 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
   equal(model.status.active, false, "outage tile is not highlighted in normal state");
   equal(model.runtime.available, true, "runtime available from existing sensor value");
   equal(model.runtime.state, "ok", "runtime state ok");
-  equal(model.runtime.tag, "Szacunek", "estimate is clearly tagged");
+  equal(model.runtime.tag, "", "estimate tag removed from the runtime tile");
   equal(model.runtime.text, "04:35:20", "runtime clock text HH:MM:SS");
   equal(model.runtime.parts.map((part) => `${part.digits}${part.label}`), ["04h", "35min", "20s"], "runtime clock parts and units");
   equal(model.stats.map((stat) => stat.label), ["Ostatnio", "Średnio", "Łącznie"], "statistics labels");
@@ -374,12 +382,14 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
   equal(count(html, 'class="po-tile po-tile--status'), 1, "outage tile rendered");
   ok(html.includes('data-role="power-source" data-state="grid" data-active="false"'), "grid source tile stays standard");
   ok(html.includes('data-role="outage-status" data-state="none" data-active="false"'), "outage tile stays standard without outage");
-  ok(html.includes('data-role="battery-runtime" data-state="ok" data-active="true" data-source="estimate" data-mode="" data-estimate="true"'), "runtime tile active when estimate data available");
-  ok(html.includes("po-runtime-tile po-tile--active"), "runtime tile uses the active role");
-  equal(count(html, "po-tile--active"), 1, "only the runtime tile is highlighted in normal grid operation");
-  ok(html.includes("Czas zasilania z magazynu"), "runtime tile label rendered");
-  ok(html.includes(">Szacunek<"), "estimate tag rendered");
-  ok(html.includes('aria-label="Szacowany czas podtrzymania magazynu energii: 04:35:20"'), "runtime tile accessible label");
+  ok(html.includes('data-role="battery-runtime" data-state="ok" data-active="false" data-available="true" data-source="estimate" data-mode="" data-estimate="true"'), "runtime tile is available but not highlighted on grid");
+  ok(!html.includes("po-tile--active"), "no tile is highlighted during normal grid operation");
+  ok(html.includes("Czas podtrzymania"), "runtime tile label rendered");
+  ok(!html.includes(">Szacunek<") && !html.includes("Szacunek"), "estimate tag is not rendered");
+  ok(html.includes('class="po-runtime-body"') && html.includes('class="po-runtime-divider"'), "legacy sensor attributes populate the two-column runtime layout");
+  ok(html.includes('data-runtime-metric="capacity"') && html.includes('data-runtime-metric="available_energy"') && html.includes('data-runtime-metric="soc"') && html.includes('data-runtime-metric="load"'), "legacy sensor telemetry mapped into runtime details");
+  ok(html.includes("16 kWh") && html.includes("11,2 kWh") && html.includes("80%") && html.includes("2 kW"), "legacy runtime metric values formatted");
+  ok(html.includes('aria-label="Czas podtrzymania magazynu energii: 04:35:20"'), "runtime tile accessible label");
 
   // Removed legacy sections and pills.
   ok(!html.includes("Zasilanie zapasowe"), "backup power pill removed");
@@ -422,7 +432,10 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
   ok(html.includes('<span class="po-stat-date">30.12.2026</span><span class="po-stat-time">13:00:05</span>'), "last outage date and time rendered on separate lines");
   ok(html.includes('<span class="po-stat-number">6</span><span class="po-stat-unit">awarii</span>'), "total count reads 6 awarii");
   ok(html.includes('<span class="po-stat-total-time">01:07:52</span>'), "total time rendered under the count");
-  ok(html.includes("Statystyki awarii") && html.includes("Dostępność zasilania"), "section titles rendered");
+  ok(!html.includes('<h3 class="po-section-title"'), "standalone availability and statistics headings removed");
+  ok(html.includes('aria-label="Statystyki awarii"') && html.includes('aria-label="Dostępność zasilania"'), "panels keep accessible names without visible headings");
+  ok(html.includes('class="po-availability"') && html.includes('class="po-stats"'), "unified availability and statistics panels rendered");
+  ok(html.includes('class="po-period-value">99,98</span><span class="po-period-unit">%</span>'), "percentage value and unit rendered separately");
   ok(!html.includes("undefined") && !html.includes("NaN") && !html.includes("[object Object]"), "no rendering artefacts");
 
   // Dynamic period names follow the injected calendar.
@@ -486,12 +499,12 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
   equal(pl.vm.history.rows[0].duration, "00:02:05", "ongoing duration HH:MM:SS");
   ok(pl.html.includes('data-role="power-source" data-state="battery" data-active="true"'), "source tile marked active");
   ok(pl.html.includes('data-role="outage-status" data-state="ongoing" data-active="true"'), "status tile marked active");
-  ok(pl.html.includes('data-role="battery-runtime" data-state="ok" data-active="true" data-source="runtime_entity"'), "runtime tile active with external source");
+  ok(pl.html.includes('data-role="battery-runtime" data-state="ok" data-active="true" data-available="true" data-source="runtime_entity"'), "runtime tile active with external source");
   ok(pl.html.includes('data-estimate="false"'), "existing runtime sensor is not marked as an estimate");
   equal(count(pl.html, 'class="po-tile '), 3, "three tiles carry active state during outage");
   equal(count(pl.html, "po-tile--active"), 3, "source, outage and runtime tiles highlighted");
   ok(pl.html.includes("po-badge po-badge--ongoing"), "ongoing badge class");
-  ok(pl.html.includes('aria-label="Bieżący stan zasilania"'), "accessible hero section");
+  ok(pl.html.includes('data-layout-order="power_source outage_status battery_runtime history availability statistics"'), "default layout order rendered");
 
   const en = viewFor(makeHass(states, { language: "en" }), { title: "", history_limit: 2 });
   equal(en.vm.title, "Power outages", "default English title");
@@ -621,7 +634,7 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
 {
   const estimate = viewFor(makeHass(), {}, NOW).vm.runtime;
   equal(estimate.source, "estimate", "estimate source");
-  equal(estimate.tag, "Szacunek", "estimate tag PL");
+  equal(estimate.tag, "", "estimate tag removed in PL too");
   equal(estimate.text, "04:35:20", "estimate formatted as HH:MM:SS");
 
   const external = viewFor(makeHass({
@@ -638,7 +651,7 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
   equal(noLoad.vm.runtime.state, "no_load", "zero load status kept");
   equal(noLoad.vm.runtime.message, "Brak obciążenia", "zero load message PL");
   equal(noLoad.vm.runtime.text, "—", "zero load shows a dash");
-  ok(noLoad.html.includes('data-role="battery-runtime" data-state="no_load" data-active="false" data-source="estimate"'), "runtime tile inactive on zero load");
+  ok(noLoad.html.includes('data-role="battery-runtime" data-state="no_load" data-active="false" data-available="false" data-source="estimate"'), "runtime tile inactive on zero load");
   ok(noLoad.html.includes(">Brak obciążenia<"), "zero load message rendered");
   ok(!noLoad.html.includes("po-tile--active"), "no highlighted tile without load");
 
@@ -651,7 +664,7 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
   equal(missing.vm.runtime.available, false, "missing runtime entity is unavailable");
   equal(missing.vm.runtime.state, "missing", "missing runtime entity state");
   equal(missing.vm.runtime.message, "Brak danych", "missing runtime message");
-  ok(missing.html.includes('data-role="battery-runtime" data-state="missing" data-active="false" data-source="none"'), "runtime tile marked missing");
+  ok(missing.html.includes('data-role="battery-runtime" data-state="missing" data-active="false" data-available="false" data-source="none"'), "runtime tile marked missing");
 
   const invalid = viewFor(makeHass({
     "sensor.power_outages_battery_runtime": state("2880", { source: "runtime_entity", status: "invalid_unit", estimate: false }),
@@ -728,7 +741,7 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
   ok(card.shadowRoot.innerHTML.startsWith("<style>"), "shadow root contains styles");
   ok(card.shadowRoot.innerHTML.includes("Karta testowa"), "shadow root renders configured title");
   ok(card.shadowRoot.innerHTML.includes("po-card"), "shadow root renders ha-card");
-  ok(card.shadowRoot.innerHTML.includes("Czas zasilania z magazynu"), "shadow root renders runtime tile");
+  ok(card.shadowRoot.innerHTML.includes("Czas podtrzymania"), "shadow root renders runtime tile");
   ok(card.getCardSize() >= 8, "card size after render");
   equal(card.getGridOptions().columns, 12, "grid options for sections dashboards");
   const firstRender = card.shadowRoot.innerHTML;
@@ -784,8 +797,9 @@ ok(css.includes("container-type: inline-size") && css.includes("container-name: 
 ok(css.includes("container-name: po-tile") && css.includes("container-name: po-editor"), "tiles and editor are local query containers");
 ok(css.includes("zoom: var(--halcyon-zoom, 1)"), "Halcyon zoom has neutral fallback");
 ok(/@container\s+po-card\b/.test(css) && /@container\s+po-tile\b/.test(css) && /@container\s+po-editor\b/.test(css), "layout responds to local container queries");
-ok(!css.includes(".po-layout") && !css.includes(".po-col"), "single-column stack replaces the old two-column layout");
-ok(/\.po-hero\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/.test(css), "status tiles share one row");
+ok(css.includes(".po-layout") && !css.includes(".po-col"), "configurable layout grid replaces the old fixed hero wrapper");
+ok(/\.po-layout\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/.test(css), "layout grid pairs the source and outage tiles");
+ok(!css.includes(".po-hero") && !css.includes(".po-runtime-tag"), "legacy fixed hero wrapper and estimate tag styles removed");
 ok(/\.po-availability\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/.test(css), "three availability tiles in one row");
 ok(/\.po-stats\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/.test(css), "three statistics tiles in one row");
 ok(/\.po-runtime-tile\s*\{[^}]*min-height:\s*96px/.test(css), "runtime tile keeps the PowerWalker-like proportions");
@@ -897,7 +911,7 @@ ok(!/^\s*(?:import|export)\s/m.test(source) && !/\brequire\s*\(/.test(source), "
   ok(!disabled.html.includes('data-role="battery-runtime"'), "disabled runtime tile is not rendered");
   ok(!disabled.html.includes("po-runtime-tile") && !disabled.html.includes("po-runtime-empty"), "disabled runtime leaves no empty tile markup");
   ok(!disabled.html.includes("Brak danych"), "disabled runtime does not render no-data text");
-  ok(!disabled.html.includes("Czas zasilania z magazynu"), "disabled runtime label not rendered");
+  ok(!disabled.html.includes("Czas podtrzymania"), "disabled runtime label not rendered");
   ok(disabled.html.includes('data-role="power-source"') && disabled.html.includes("Statystyki awarii"), "other card sections stay rendered when runtime disabled");
   const disabledEn = viewFor(makeHass({
     "sensor.power_outages_battery_runtime": state("unknown", { source: "none", status: "disabled", estimate: false, mode: "disabled", enabled: false }),
@@ -909,7 +923,7 @@ ok(!/^\s*(?:import|export)\s/m.test(source) && !/\brequire\s*\(/.test(source), "
   equal([readLegacy.visible, readLegacy.available, readLegacy.status], [true, false, "not_configured"], "legacy enabled-but-unconfigured runtime remains visible");
   const stale = viewFor(makeHass({ "sensor.power_outages_battery_runtime": state("unknown", { status: "stale", source: "estimate", estimate: true, mode: "estimate", enabled: true }) }), {});
   equal([stale.vm.runtime.visible, stale.vm.runtime.available, stale.vm.runtime.state, stale.vm.runtime.message], [true, false, "stale", "Brak danych"], "stale estimate shows no data in a visible tile");
-  ok(stale.html.includes('data-role="battery-runtime" data-state="stale" data-active="false" data-source="estimate"'), "stale runtime tile rendered inactive");
+  ok(stale.html.includes('data-role="battery-runtime" data-state="stale" data-active="false" data-available="false" data-source="estimate"'), "stale runtime tile rendered inactive");
   const sensorDisabledOnGrid = viewFor(disabledHass, {});
   ok(sensorDisabledOnGrid.vm.pill.label === "Praca z sieci", "grid pill unaffected by disabled runtime");
 }
@@ -981,6 +995,186 @@ ok(!/^\s*(?:import|export)\s/m.test(source) && !/\brequire\s*\(/.test(source), "
   ok(!/\.po-terminal-prompt\s*\{/.test(css), "obsolete terminal prompt styles removed");
   ok(/\.po-panel-heading\s*\{[^}]*margin:\s*0/.test(css), "history heading wrapper has no extra margin");
   ok(/\.po-history-toggle:hover\s*\{\s*background-color:\s*var\(--po-surface-raised\)/.test(css), "history header hover uses Halcyon raised surface");
+}
+
+
+// ---------------------------------------------------------------------------
+// 3.1 layout configuration, visual rebuild and editor visibility/order
+// ---------------------------------------------------------------------------
+{
+  // Layout normalization: defaults, legacy compatibility, cleaning and deterministic order.
+  const baseConfig = I.normalizeConfig({});
+  equal(baseConfig.layout, { order: ["power_source", "outage_status", "battery_runtime", "history", "availability", "statistics"], hidden: [] }, "layout defaults preserve old card layout");
+  const legacyHidden = I.normalizeConfig({ show_history: false });
+  equal(legacyHidden.show_history, false, "legacy show_history=false kept");
+  equal(legacyHidden.layout.hidden, ["history"], "legacy hidden history represented in layout");
+  const explicitLayout = I.normalizeConfig({
+    layout: { order: ["statistics", "statistics", "bogus", "power_source"], hidden: ["history", "history", "bogus"] },
+    show_history: true,
+  });
+  equal(explicitLayout.layout.order, ["statistics", "power_source", "outage_status", "battery_runtime", "history", "availability"], "custom order cleaned and missing elements appended");
+  equal(explicitLayout.layout.hidden, ["history"], "hidden list cleaned and deduplicated");
+  equal(explicitLayout.show_history, false, "explicit layout hidden history synchronizes legacy flag");
+  const invalidLayout = I.normalizeConfig({ layout: "bad" });
+  equal(invalidLayout.layout.order, baseConfig.layout.order, "invalid layout falls back to default order");
+  equal(I.reorderLayoutOrder(baseConfig.layout.order, "statistics", 1), ["statistics", "power_source", "outage_status", "battery_runtime", "history", "availability"], "moving last element to position 1 shifts others");
+  equal(I.reorderLayoutOrder(baseConfig.layout.order, "history", 2), ["power_source", "history", "outage_status", "battery_runtime", "availability", "statistics"], "moving history to position 2 shifts others without duplicates");
+  equal(I.reorderLayoutOrder(baseConfig.layout.order, "power_source", 99), ["outage_status", "battery_runtime", "history", "availability", "statistics", "power_source"], "position clamps to last");
+  equal(I.reorderLayoutOrder(baseConfig.layout.order, "power_source", 0), ["power_source", "outage_status", "battery_runtime", "history", "availability", "statistics"], "position clamps to first");
+  equal(I.reorderLayoutOrder(baseConfig.layout.order, "power_source", "bad"), baseConfig.layout.order, "invalid position keeps order");
+  equal(new Set(I.reorderLayoutOrder(baseConfig.layout.order, "availability", 3)).size, 6, "reorder never duplicates elements");
+
+  // Export round-trip and instance independence.
+  const exported = I.exportCardConfig({
+    layout: { order: ["availability", "power_source", "outage_status", "battery_runtime", "history", "statistics"], hidden: ["history", "battery_runtime"] },
+  });
+  equal(exported.layout.order[0], "availability", "export preserves custom order");
+  equal(exported.layout.hidden, ["history", "battery_runtime"], "export preserves hidden elements");
+  equal(exported.show_history, false, "export keeps legacy show_history in sync");
+  const reloaded = I.normalizeConfig(exported);
+  equal(reloaded.layout, exported.layout, "exported layout reloads unchanged");
+
+  // Hidden element keeps its saved order position while other elements move.
+  const remembered = I.reorderLayoutOrder(exported.layout.order, "statistics", 1);
+  const normalizedAfterMove = I.normalizeLayoutConfig({ order: remembered, hidden: exported.layout.hidden });
+  ok(normalizedAfterMove.order.includes("battery_runtime") && normalizedAfterMove.hidden.includes("battery_runtime"), "hidden element remains in order and hidden list");
+  equal(normalizedAfterMove.order[1], "availability", "other element moves predictably while hidden element keeps a valid position");
+  equal(new Set(normalizedAfterMove.order).size, 6, "hidden element cannot collide with a visible element position");
+
+  // Rendering follows configured visibility and order; defaults remain compatible.
+  const custom = viewFor(makeHass(), {
+    language: "pl",
+    layout: {
+      order: ["statistics", "history", "power_source", "outage_status", "battery_runtime", "availability"],
+      hidden: ["outage_status", "history"],
+    },
+  });
+  equal(custom.vm.history.visible, false, "hidden history omitted from view model");
+  equal(custom.vm.history.rows.length, 0, "hidden history does not build rows");
+  ok(!custom.html.includes('data-role="outage-status"'), "hidden outage tile not rendered");
+  ok(!custom.html.includes('data-role="history"'), "hidden history panel not rendered");
+  const orderKeys = ['data-role="statistics"', 'data-role="power-source"', 'data-role="battery-runtime"', 'data-role="availability"'];
+  const positions = orderKeys.map((needle) => custom.html.indexOf(needle));
+  ok(positions.every((value) => value > 0) && positions.every((value, i) => i === 0 || value > positions[i - 1]), "rendered elements follow custom order");
+  ok(custom.html.includes('data-role="power-source" data-state="grid"'), "remaining source tile still rendered");
+  ok(custom.html.includes('class="po-tile po-tile--source po-element po-element--half po-element--solo'), "single visible half-width tile expands to full row");
+  const onlyRuntimeHidden = viewFor(makeHass(), { layout: { order: baseConfig.layout.order, hidden: ["battery_runtime"] } });
+  ok(!onlyRuntimeHidden.html.includes('data-role="battery-runtime"') && !onlyRuntimeHidden.html.includes("Brak danych"), "hidden enabled runtime tile is not rendered and shows no no-data text");
+  const onlySource = viewFor(makeHass(), { layout: { order: baseConfig.layout.order, hidden: ["outage_status"] } });
+  ok(onlySource.html.includes("po-element--solo") && onlySource.html.includes('data-role="power-source"'), "hiding one half tile promotes the other to full width");
+
+  // Header and source/outage metric tiles: PowerWalker pattern, descriptions removed.
+  const healthy = viewFor(makeHass(), {});
+  ok(healthy.html.includes('<header class="po-head"><h2 class="po-title">Awarie zasilania</h2></header>'), "header stays left aligned with editable title");
+  ok(healthy.html.includes('data-role="grid-pill" data-tone="ok"') && healthy.html.includes('class="po-pill-dot"'), "grid pill and dot preserved");
+  ok(healthy.html.includes('class="po-icon-well"') && count(healthy.html, 'class="po-icon-well"') === 2, "source and outage tiles use circular icon wells");
+  ok(!healthy.html.includes("Zasilanie z sieci energetycznej") && !healthy.html.includes("Brak aktywnego zdarzenia awarii"), "source and outage helper descriptions removed");
+  ok(!healthy.html.includes("po-tile-sub"), "no helper sub-lines rendered inside source/outage tiles");
+  const sourceTile = healthy.html.match(/<article[^>]*data-role="power-source"[\s\S]*?<\/article>/)[0];
+  ok(/po-icon-well[\s\S]*po-tile-name[\s\S]*po-tile-value/.test(sourceTile), "source tile renders icon well, label, then value");
+
+  // Runtime tile: two columns, vertical separator, removed label, unchanged clock typography.
+  const mappedRuntime = I.runtimeDataFromBackend({
+    schema_version: 3, mode: "calculated", enabled: true, status: "ok", value: 20160,
+    source: "estimate", estimate: true, capacity_kwh: 16, available_energy_kwh: 11.2,
+    soc_percent: 80, effective_soc_percent: 80, min_soc_percent: 10, max_soc_percent: 100,
+    load_power_w: 2000, load_power_kw: 2, capacity_source: "manual", sources: {},
+  }, "calculated");
+  const calcConfig = I.normalizeConfig({ language: "pl", runtime: { capacity_source: "manual", capacity_value: 16 } });
+  const calcModel = I.buildViewModel(I.readMonitorState(makeHass(), calcConfig), calcConfig, "pl", "Europe/Warsaw", new Date(NOW), mappedRuntime);
+  const calcHtml = I.renderMarkup(calcModel, calcConfig);
+  ok(calcHtml.includes('class="po-runtime-body"') && calcHtml.includes('class="po-runtime-divider" aria-hidden="true"'), "runtime tile has two columns with a subtle separator");
+  ok(calcHtml.includes("Czas podtrzymania") && !calcHtml.includes("Szacunek") && !calcHtml.includes("po-runtime-tag"), "runtime title renamed and estimate tag removed");
+  ok(calcHtml.includes("05:36:00"), "runtime clock format remains HH:MM:SS");
+  ok(count(calcHtml, "data-runtime-metric=") === 5, "right runtime column shows five metrics");
+  ok(/--po-clock-size:\s*clamp\(calc\(var\(--po-fs-xl\) \* 1\.55\), 11cqw, calc\(var\(--po-fs-xl\) \* 2\.1\)\)/.test(css), "main runtime clock font size is unchanged");
+  const runtimeCss = (css.match(/\.po-runtime-tile\s*\{([^}]*)\}/) || [])[1] || "";
+  ok(/--po-runtime-ink:\s*var\(--po-ink\)/.test(runtimeCss) && /--po-runtime-divider:\s*var\(--po-line-soft\)/.test(runtimeCss), "runtime uses standard surface tokens on grid");
+  ok(/\.po-runtime-tile\.po-tile--active\s*\{[^}]*--po-runtime-ink:\s*var\(--po-on-ink\)/.test(css), "runtime highlight still uses Halcyon on-ink tokens during outage");
+
+  // Availability and statistics: unified panels, no headings, split units, separators.
+  ok(!/<h3 class="po-section-title"/.test(healthy.html), "availability and statistics have no standalone visible headings");
+  ok(!healthy.html.includes(">Dostępność zasilania<") && !healthy.html.includes(">Statystyki awarii<"), "removed heading text is not rendered");
+  ok(healthy.html.includes('class="po-availability"') && healthy.html.includes('class="po-stats"'), "shared availability and statistics containers rendered");
+  ok(healthy.html.includes('class="po-period-value">99,98</span><span class="po-period-unit">%</span>'), "availability percentage number and smaller unit split");
+  const periodReadings = healthy.html.match(/<span class="po-period-reading">[\s\S]*?<\/span><\/span>/g) || [];
+  equal(periodReadings.length, 3, "all availability readings use the split numeric/unit wrapper");
+  ok(periodReadings.every((block) => /po-period-value/.test(block) && /po-period-unit/.test(block)), "every availability reading contains value and unit spans");
+  const availabilityCss = (css.match(/\.po-availability\s*\{([^}]*)\}/) || [])[1] || "";
+  const periodCss = (css.match(/\.po-period\s*\{([^}]*)\}/) || [])[1] || "";
+  const periodReadingCss = (css.match(/\.po-period-reading\s*\{([^}]*)\}/) || [])[1] || "";
+  const periodUnitCss = (css.match(/\.po-period-unit\s*\{([^}]*)\}/) || [])[1] || "";
+  ok(/background:\s*var\(--po-surface-tile\)/.test(availabilityCss) && /box-shadow:\s*var\(--po-tile-shadow\)/.test(availabilityCss), "availability uses one shared Halcyon tile surface");
+  ok(/background:\s*transparent/.test(periodCss) && /box-shadow:\s*none/.test(periodCss), "availability cells do not paint separate tiles");
+  ok(/border-left:\s*var\(--po-border-width\) solid var\(--po-line-soft\)/.test(css), "availability and stats cells use Halcyon border tokens as subtle separators");
+  ok(/align-self:\s*center/.test(periodReadingCss), "availability percentage is vertically centered");
+  ok(/font-family:\s*var\(--po-label-font\)/.test(periodUnitCss) && /font-size:\s*var\(--po-fs-m\)/.test(periodUnitCss) && /color:\s*var\(--po-ink-muted\)/.test(periodUnitCss), "percent sign uses smaller muted Halcyon unit typography");
+  const statsCss = (css.match(/\.po-stats\s*\{([^}]*)\}/) || [])[1] || "";
+  const statCss = (css.match(/\.po-stat\s*\{([^}]*)\}/) || [])[1] || "";
+  const statReadingCss = (css.match(/\.po-stat-reading\s*\{([^}]*)\}/) || [])[1] || "";
+  ok(/background:\s*var\(--po-surface-tile\)/.test(statsCss) && /box-shadow:\s*var\(--po-tile-shadow\)/.test(statsCss), "statistics uses one shared Halcyon tile surface");
+  ok(/background:\s*transparent/.test(statCss) && /box-shadow:\s*none/.test(statCss), "statistics cells do not paint separate tiles");
+  ok(/align-self:\s*center/.test(statReadingCss), "statistics readings are vertically centered");
+  ok(/\.po-stat-unit\s*\{[^}]*color:\s*var\(--po-ink-muted\)[^}]*font-family:\s*var\(--po-label-font\)[^}]*font-size:\s*var\(--po-fs-m\)/.test(css), "statistics units follow smaller unit typography");
+  ok(/\.po-icon-well\s*\{[^}]*width:\s*40px[^}]*height:\s*40px[^}]*border-radius:\s*var\(--po-radius-circle\)[^}]*background:\s*var\(--po-surface-well\)[^}]*color:\s*var\(--po-ink-secondary\)[^}]*box-shadow:\s*var\(--po-well-shadow\)/.test(css), "icon wells follow PowerWalker geometry and Halcyon/HA tokens");
+
+  // Editor visibility & order section: six rows, persisted per card, no drag-and-drop.
+  const pickerI = I;
+  const editor = new pickerI.PowerOutagesCardEditor();
+  editor.setConfig({ language: "pl" });
+  editor.hass = makeHass();
+  let editorHtml = editor.shadowRoot.innerHTML;
+  ok(editorHtml.includes('data-section="layout"') && editorHtml.includes("Widoczność i kolejność"), "editor has visibility and order section");
+  ok(editorHtml.includes('class="po-layout-editor"') && count(editorHtml, 'class="po-layout-editor-row"') === 6, "editor renders one row per configurable element");
+  for (const id of ["power_source", "outage_status", "battery_runtime", "history", "availability", "statistics"]) {
+    const label = I.STRINGS.pl[`layout_${id}`];
+    ok(editorHtml.includes(`data-layout-row="${id}"`) && editorHtml.includes(label), `editor row label rendered for ${id}`);
+    ok(editorHtml.includes(`data-layout-visible="${id}"`) && editorHtml.includes(`data-layout-position="${id}"`), `editor checkbox and position select rendered for ${id}`);
+  }
+  ok(!editorHtml.includes("draggable=\"true\"") && !editorHtml.includes("dragstart"), "layout editor avoids drag-and-drop");
+  ok(editorHtml.includes('data-key="show_history"') && editorHtml.includes(`title="${I.STRINGS.pl.editor_show_history_hint}"`), "legacy history checkbox compatibility preserved in layout row");
+  const historyRow = editorHtml.match(/<div class="po-layout-editor-row" data-layout-row="history">[\s\S]*?<\/div>/)[0];
+  ok(historyRow.includes('data-layout-visible="history"') && historyRow.includes('data-key="show_history"') && /checked/.test(historyRow), "history row starts visible and checked");
+  const selectOptions = historyRow.match(/<option /g) || [];
+  equal(selectOptions.length, 6, "position select offers all six positions");
+
+  editor.lastEvent = null;
+  editor._onLayoutVisibilityChange({ currentTarget: { dataset: { layoutVisible: "availability" }, checked: false } });
+  ok(editor.lastEvent && editor.lastEvent.type === "config-changed", "visibility change emits config-changed");
+  deepEqual(editor.lastEvent.detail.config.layout.hidden, ["availability"], "visibility change persists hidden element");
+  ok(editor.lastEvent.detail.config.layout.order.includes("availability"), "hidden element keeps saved order position");
+  ok(!editor.shadowRoot.innerHTML.match(/data-layout-visible="availability"[^>]*checked/), "hidden checkbox reflects unchecked state");
+
+  editor._onLayoutPositionChange({ currentTarget: { dataset: { layoutPosition: "statistics" }, value: "1" } });
+  deepEqual(editor.lastEvent.detail.config.layout.order, ["statistics", "power_source", "outage_status", "battery_runtime", "history", "availability"], "position change updates order deterministically");
+  deepEqual(editor.lastEvent.detail.config.layout.hidden, ["availability"], "position change preserves hidden list");
+  const statisticsRow = editor.shadowRoot.innerHTML.match(/<div class="po-layout-editor-row" data-layout-row="statistics">[\s\S]*?<\/div>/)[0];
+  ok(/<option value="1" selected>1<\/option>/.test(statisticsRow), "position select reflects moved element");
+
+  editor._onLayoutVisibilityChange({ currentTarget: { dataset: { layoutVisible: "availability" }, checked: true } });
+  deepEqual(editor.lastEvent.detail.config.layout.hidden, [], "re-enabling restores visibility at remembered position");
+  equal(editor.lastEvent.detail.config.layout.order.indexOf("availability"), 5, "hidden availability kept its remembered slot");
+  editor._onLayoutVisibilityChange({ currentTarget: { dataset: { layoutVisible: "history" }, checked: false } });
+  equal(editor.lastEvent.detail.config.show_history, false, "hiding history via layout syncs legacy flag");
+  deepEqual(editor.lastEvent.detail.config.layout.hidden, ["history"], "hiding history persisted in layout");
+  editor._onBaseChange({ currentTarget: { dataset: { key: "show_history" }, type: "checkbox", checked: true } });
+  equal(editor.lastEvent.detail.config.show_history, true, "legacy history checkbox still toggles show_history");
+  deepEqual(editor.lastEvent.detail.config.layout.hidden, [], "legacy checkbox re-enables history in layout");
+
+  const firstCard = new I.PowerOutagesCard();
+  const secondCard = new I.PowerOutagesCard();
+  firstCard.setConfig({ layout: { order: baseConfig.layout.order, hidden: ["statistics"] } });
+  secondCard.setConfig({ layout: { order: ["battery_runtime", "power_source", "outage_status", "history", "availability", "statistics"], hidden: [] } });
+  deepEqual(firstCard.getConfig().layout.hidden, ["statistics"], "layout persists on first card instance");
+  deepEqual(secondCard.getConfig().layout.hidden, [], "layout config is independent between card instances");
+  equal(secondCard.getConfig().layout.order[0], "battery_runtime", "second card keeps its own order");
+  firstCard.setConfig(firstCard.getConfig());
+  deepEqual(firstCard.getConfig().layout.hidden, ["statistics"], "layout survives config reload round-trip");
+
+  // Layout editor is responsive without horizontal scrolling.
+  ok(/\.po-layout-editor-row\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto\s+72px/.test(css), "editor layout row fits name, checkbox and select in one row");
+  ok(/@container po-editor \(max-width: 380px\)[\s\S]*?\.po-layout-editor-row/.test(css), "editor layout row tightens on mobile widths");
+  ok(/@container po-card \(max-width: 430px\)[\s\S]*?\.po-runtime-body\s*\{\s*grid-template-columns:\s*minmax\(0,\s*1fr\)/.test(css), "runtime tile stacks columns on narrow cards while preserving clock size");
 }
 
 console.log(`OK Power Outages Card ${I.VERSION}: ${assertions} functional assertions passed`);
