@@ -44,6 +44,7 @@ EXPECTED_SENSORS = {
     "uptime_today": "sensor.power_outages_uptime_today",
     "uptime_month": "sensor.power_outages_uptime_month",
     "uptime_year": "sensor.power_outages_uptime_year",
+    "battery_runtime": "sensor.power_outages_battery_runtime",
     "history": "sensor.power_outages_history",
 }
 EXPECTED_BINARY_SENSORS = {
@@ -82,6 +83,12 @@ async def test_user_flow_creates_entry_and_normalizes_notify(hass: HomeAssistant
         "grid_entity": "binary_sensor.example_grid",
         "backup_entity": "binary_sensor.example_backup",
         "notify_service": "mobile_app_example",
+        "runtime_entity": "",
+        "load_power_entity": "",
+        "battery_soc_entity": "",
+        "battery_capacity_kwh": None,
+        "battery_min_soc": None,
+        "battery_efficiency": None,
     }
     assert entry.unique_id == "binary_sensor.example_grid"
     await hass.async_block_till_done()
@@ -105,6 +112,12 @@ async def test_user_flow_allows_optional_fields(hass: HomeAssistant, freezer) ->
         "grid_entity": "binary_sensor.only_grid",
         "backup_entity": "",
         "notify_service": "",
+        "runtime_entity": "",
+        "load_power_entity": "",
+        "battery_soc_entity": "",
+        "battery_capacity_kwh": None,
+        "battery_min_soc": None,
+        "battery_efficiency": None,
     }
     await hass.async_block_till_done()
     assert hass.states.get("binary_sensor.power_outages_backup_power").state == "unavailable"
@@ -217,7 +230,7 @@ async def test_entity_ids_unique_ids_and_metadata(hass: HomeAssistant) -> None:
     for key, entity_id in EXPECTED_BINARY_SENSORS.items():
         expected[entity_id] = ("binary_sensor", key)
     assert set(entries) == set(expected)
-    assert len(entries) == 22
+    assert len(entries) == 23
     for entity_id, (platform, key) in expected.items():
         assert entries[entity_id].platform == "power_outages"
         assert entries[entity_id].unique_id == f"{entry.entry_id}_{key}"
@@ -305,6 +318,12 @@ async def test_options_flow_reconfigures_entities_and_preserves_history(
         "grid_entity": new_grid,
         "backup_entity": new_backup,
         "notify_service": "replacement_phone",
+        "runtime_entity": "",
+        "load_power_entity": "",
+        "battery_soc_entity": "",
+        "battery_capacity_kwh": None,
+        "battery_min_soc": None,
+        "battery_efficiency": None,
     }
     await hass.async_block_till_done()
     assert entry.state is config_entries.ConfigEntryState.LOADED

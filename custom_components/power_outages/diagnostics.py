@@ -39,6 +39,7 @@ async def async_get_config_entry_diagnostics(
                 "backup_active": manager.backup_active(),
                 "power_source": manager.power_source(),
                 "ongoing": manager.ongoing,
+                "battery_runtime": manager.battery_runtime(),
             },
             "config": payload["config"],
             "stats": payload["stats"],

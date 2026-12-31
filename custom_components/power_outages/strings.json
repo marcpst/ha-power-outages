@@ -22,24 +22,41 @@
     "step": {
       "user": {
         "title": "Power Outages",
-        "description": "Monitor an existing mains-availability binary sensor (on = grid power present, off = outage). Optionally pick a backup-power binary sensor (on = house running from battery) and a notification service. The integration only reads existing entities; it does not create source sensors.",
+        "description": "Monitor an existing mains-availability binary sensor (on = grid power present, off = outage). Optionally pick a backup-power binary sensor (on = house running from battery) and a notification service. You can also feed the hold-up time tile: point to an existing battery runtime sensor, or provide the home load power, battery state of charge and usable capacity so the integration estimates the remaining time. The integration only reads existing entities; it does not create source sensors.",
         "data": {
           "grid_entity": "Mains grid entity",
           "backup_entity": "Backup power entity (optional)",
+          "runtime_entity": "Battery runtime sensor (optional)",
+          "load_power_entity": "Home load power sensor (optional)",
+          "battery_soc_entity": "Battery state of charge sensor (optional)",
+          "battery_capacity_kwh": "Usable battery capacity (kWh, optional)",
+          "battery_min_soc": "Minimum SOC / reserve (%, optional)",
+          "battery_efficiency": "Conversion efficiency (%, optional)",
           "notify_service": "Notification service (optional)"
         },
         "data_description": {
           "grid_entity": "Existing binary sensor that is on while mains power is available and off during an outage.",
           "backup_entity": "Existing binary sensor that is on while the house runs from the battery or backup power. Together with the grid entity it determines the power source.",
+          "runtime_entity": "Existing sensor that already reports the hold-up time of the whole home. Units s, min, h and d are accepted. When set, it takes priority over the estimate.",
+          "load_power_entity": "Sensor with the current power drawn by the home in W or kW. Used only when no battery runtime sensor is configured.",
+          "battery_soc_entity": "Sensor with the battery state of charge in %. Used together with the load and usable capacity to estimate the hold-up time.",
+          "battery_capacity_kwh": "Usable energy capacity of the storage in kWh, as declared by its installer. The integration never guesses it.",
+          "battery_min_soc": "Lowest state of charge treated as reserve and excluded from the available energy. Leave empty for 0 %.",
+          "battery_efficiency": "Conversion efficiency in percent applied to the stored energy. Leave empty for 100 % (no conversion loss).",
           "notify_service": "Optional notify service name, for example notify.mobile_app_phone. Leave empty to disable push notifications from the integration."
         }
       }
     },
     "error": {
-      "invalid_entity": "Select an existing binary_sensor entity.",
+      "invalid_entity": "Select an existing Home Assistant entity.",
       "entity_not_found": "The selected entity does not exist in Home Assistant.",
       "invalid_entity_state": "The selected entity has an unsupported state. Use a binary sensor with on/off states.",
       "same_entity": "The backup power entity must be different from the mains grid entity.",
+      "invalid_unit": "The selected entity has an unsupported unit of measurement.",
+      "invalid_value": "The selected entity reports an invalid value.",
+      "invalid_capacity": "Enter a usable battery capacity greater than 0 and at most 1000 kWh.",
+      "invalid_min_soc": "Enter a minimum SOC between 0 and 100 %.",
+      "invalid_efficiency": "Enter a conversion efficiency greater than 0 and at most 100 %.",
       "invalid_notify_service": "Enter a valid notify service name such as notify.mobile_app_phone.",
       "already_configured": "This grid entity is already monitored by another Power Outages entry."
     },
@@ -51,24 +68,41 @@
     "step": {
       "init": {
         "title": "Power Outages options",
-        "description": "Change the monitored entities or the notification target. Saving reloads the integration and keeps the outage archive.",
+        "description": "Change the monitored entities, battery runtime inputs or notification target. Saving reloads the integration and keeps the outage archive.",
         "data": {
           "grid_entity": "Mains grid entity",
           "backup_entity": "Backup power entity (optional)",
+          "runtime_entity": "Battery runtime sensor (optional)",
+          "load_power_entity": "Home load power sensor (optional)",
+          "battery_soc_entity": "Battery state of charge sensor (optional)",
+          "battery_capacity_kwh": "Usable battery capacity (kWh, optional)",
+          "battery_min_soc": "Minimum SOC / reserve (%, optional)",
+          "battery_efficiency": "Conversion efficiency (%, optional)",
           "notify_service": "Notification service (optional)"
         },
         "data_description": {
           "grid_entity": "Existing binary sensor that is on while mains power is available and off during an outage.",
           "backup_entity": "Existing binary sensor that is on while the house runs from the battery or backup power.",
+          "runtime_entity": "Existing sensor that already reports the hold-up time of the whole home. Units s, min, h and d are accepted. When set, it takes priority over the estimate.",
+          "load_power_entity": "Sensor with the current power drawn by the home in W or kW. Used only when no battery runtime sensor is configured.",
+          "battery_soc_entity": "Sensor with the battery state of charge in %. Used together with the load and usable capacity to estimate the hold-up time.",
+          "battery_capacity_kwh": "Usable energy capacity of the storage in kWh, as declared by its installer. The integration never guesses it.",
+          "battery_min_soc": "Lowest state of charge treated as reserve and excluded from the available energy. Leave empty for 0 %.",
+          "battery_efficiency": "Conversion efficiency in percent applied to the stored energy. Leave empty for 100 % (no conversion loss).",
           "notify_service": "Optional notify service name, for example notify.mobile_app_phone. Leave empty to disable push notifications."
         }
       }
     },
     "error": {
-      "invalid_entity": "Select an existing binary_sensor entity.",
+      "invalid_entity": "Select an existing Home Assistant entity.",
       "entity_not_found": "The selected entity does not exist in Home Assistant.",
       "invalid_entity_state": "The selected entity has an unsupported state. Use a binary sensor with on/off states.",
       "same_entity": "The backup power entity must be different from the mains grid entity.",
+      "invalid_unit": "The selected entity has an unsupported unit of measurement.",
+      "invalid_value": "The selected entity reports an invalid value.",
+      "invalid_capacity": "Enter a usable battery capacity greater than 0 and at most 1000 kWh.",
+      "invalid_min_soc": "Enter a minimum SOC between 0 and 100 %.",
+      "invalid_efficiency": "Enter a conversion efficiency greater than 0 and at most 100 %.",
       "invalid_notify_service": "Enter a valid notify service name such as notify.mobile_app_phone.",
       "already_configured": "This grid entity is already monitored by another Power Outages entry."
     }
@@ -137,6 +171,9 @@
       },
       "uptime_year": {
         "name": "Uptime this year"
+      },
+      "battery_runtime": {
+        "name": "Battery runtime"
       },
       "history": {
         "name": "Outage history"

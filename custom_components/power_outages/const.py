@@ -4,11 +4,25 @@ from __future__ import annotations
 
 DOMAIN = "power_outages"
 NAME = "Power Outages"
-VERSION = "1.1.0"
+VERSION = "2.0.0"
 
 CONF_GRID_ENTITY = "grid_entity"
 CONF_BACKUP_ENTITY = "backup_entity"
 CONF_NOTIFY_SERVICE = "notify_service"
+CONF_RUNTIME_ENTITY = "runtime_entity"
+CONF_LOAD_POWER_ENTITY = "load_power_entity"
+CONF_BATTERY_SOC_ENTITY = "battery_soc_entity"
+CONF_BATTERY_CAPACITY_KWH = "battery_capacity_kwh"
+CONF_BATTERY_MIN_SOC = "battery_min_soc"
+CONF_BATTERY_EFFICIENCY = "battery_efficiency"
+
+# Optional battery runtime settings; absent keys in older entries use these defaults.
+MAX_BATTERY_CAPACITY_KWH = 1000.0
+DEFAULT_MIN_SOC_PERCENT = 0.0
+DEFAULT_EFFICIENCY_PERCENT = 100.0
+
+CONFIG_ENTRY_VERSION = 1
+CONFIG_ENTRY_MINOR_VERSION = 2
 
 # Detection timings (seconds) preserved from the reference implementation.
 START_CONFIRM_DELAY = 10

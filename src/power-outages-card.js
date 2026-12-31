@@ -1,7 +1,7 @@
 /* Power Outages Card — dedicated read-only Lovelace card for the Power Outages integration.
  * Visual layer follows Halcyon tokens when a theme provides them and keeps complete
  * Home Assistant / local fallbacks. No runtime dependencies, network calls or service calls. */
-const CARD_VERSION = "1.1.0";
+const CARD_VERSION = "2.0.0";
 const CARD_TYPE = "power-outages-card";
 const EDITOR_TYPE = "power-outages-card-editor";
 const STYLE = "__PO_STYLES__";
@@ -25,6 +25,7 @@ const ROLE_KEYS = {
   uptime_today: ["sensor", "uptime_today"],
   uptime_month: ["sensor", "uptime_month"],
   uptime_year: ["sensor", "uptime_year"],
+  battery_runtime: ["sensor", "battery_runtime"],
   history: ["sensor", "history"],
   ongoing: ["binary_sensor", "ongoing"],
   backup_power: ["binary_sensor", "backup_power"],
@@ -34,62 +35,59 @@ const ROLE_KEYS = {
 const STRINGS = {
   en: {
     card_title: "Power outages",
-    subtitle: "Outage history and supply availability",
+    power_pill_grid: "Running on grid",
+    power_pill_battery: "Running on battery",
+    power_pill_unknown: "Power source unknown",
     source_label: "Power source",
     source_grid: "Grid",
     source_battery: "Battery",
     source_unknown: "Unknown",
     source_grid_sub: "Mains power available",
-    source_battery_sub: "Running from backup power",
+    source_battery_sub: "Running from energy storage",
     source_unknown_sub: "Power source cannot be determined",
-    grid_status_label: "Grid availability",
-    grid_status_available: "Available",
-    grid_status_unavailable: "No mains power",
-    grid_status_unknown: "Unknown",
-    backup_status_label: "Backup power",
-    backup_status_active: "Active",
-    backup_status_inactive: "Inactive",
-    backup_status_unknown: "Unknown",
-    backup_status_not_configured: "Not configured",
-    status_strip_aria: "Grid and backup power status",
-    status_label: "Outage status",
+    status_label: "Power outage",
     status_none: "No outage",
     status_ongoing: "Ongoing",
     status_unknown: "Unavailable",
     status_none_sub: "No active outage event",
     status_ongoing_sub: "Duration: {duration}",
     status_ongoing_confirming: "Outage confirmation in progress",
-    stats_title: "Outage statistics",
-    last_outage: "Last outage",
-    avg_outage: "Average outage duration",
-    total_outages: "Total outages",
-    finished_basis: "Based on {count} finished outages",
-    no_finished: "No finished outages",
     no_outages: "No recorded outages",
-    total_time_sub: "Total time: {duration}",
+    runtime_label: "Backup runtime",
+    runtime_estimate_tag: "Estimate",
+    runtime_no_data: "No data",
+    runtime_no_load: "No load",
+    clock_h: "h",
+    clock_min: "min",
+    clock_s: "s",
+    stats_title: "Outage statistics",
+    stat_last: "Last",
+    stat_average: "Average",
+    stat_total: "Total",
+    outage_forms: ["outage", "outages"],
     availability_title: "Supply availability",
     period_today: "Today",
-    period_month: "This month",
-    period_year: "This year",
-    period_uptime: "Uptime",
+    months: [
+      "January", "February", "March", "April", "May", "June",
+      "July", "August", "September", "October", "November", "December",
+    ],
     period_summary: "Outages: {count} · {duration}",
     period_count: "Outages: {count}",
     availability_unavailable: "Unavailable",
     availability_error_prefix: "Availability data unavailable: {error}",
     history_title: "Recent outages",
     col_start: "Start",
-    col_end: "End",
-    col_duration: "Duration",
-    col_status: "Status",
+    col_stop: "Stop",
     history_empty: "No recorded outages",
     history_more: "Showing latest {shown} of {total} events",
     status_finished: "Finished",
     status_ongoing_badge: "Ongoing",
     ongoing_word: "Ongoing",
-    data_unavailable: "Data unavailable",
+    data_unavailable: "No data",
     no_integration_title: "Power Outages entities not found",
     no_integration_hint: "Add the Power Outages integration and point this card at its entities.",
     hero_aria: "Current power status",
+    runtime_aria: "Estimated battery runtime",
     editor_title: "Power Outages card",
     editor_language: "Language",
     editor_language_auto: "Automatic",
@@ -102,7 +100,9 @@ const STRINGS = {
   },
   pl: {
     card_title: "Awarie zasilania",
-    subtitle: "Historia awarii i dostępność zasilania",
+    power_pill_grid: "Praca z sieci",
+    power_pill_battery: "Praca z magazynu energii",
+    power_pill_unknown: "Brak danych o zasilaniu",
     source_label: "Źródło zasilania",
     source_grid: "Sieć",
     source_battery: "Magazyn energii",
@@ -110,16 +110,6 @@ const STRINGS = {
     source_grid_sub: "Zasilanie z sieci energetycznej",
     source_battery_sub: "Praca z magazynu energii",
     source_unknown_sub: "Nie można ustalić źródła zasilania",
-    grid_status_label: "Dostępność sieci",
-    grid_status_available: "Dostępna",
-    grid_status_unavailable: "Brak zasilania",
-    grid_status_unknown: "Nieznana",
-    backup_status_label: "Zasilanie zapasowe",
-    backup_status_active: "Aktywne",
-    backup_status_inactive: "Nieaktywne",
-    backup_status_unknown: "Nieznane",
-    backup_status_not_configured: "Nie skonfigurowano",
-    status_strip_aria: "Stan sieci i zasilania zapasowego",
     status_label: "Awaria zasilania",
     status_none: "Brak",
     status_ongoing: "Trwa",
@@ -127,28 +117,32 @@ const STRINGS = {
     status_none_sub: "Brak aktywnego zdarzenia awarii",
     status_ongoing_sub: "Czas trwania: {duration}",
     status_ongoing_confirming: "Trwa potwierdzanie początku awarii",
-    stats_title: "Statystyki awarii",
-    last_outage: "Ostatnia awaria",
-    avg_outage: "Średni czas awarii",
-    total_outages: "Łącznie awarii",
-    finished_basis: "Na podstawie {count} zakończonych awarii",
-    no_finished: "Brak zakończonych awarii",
     no_outages: "Brak zarejestrowanych awarii",
-    total_time_sub: "Łączny czas: {duration}",
+    runtime_label: "Czas podtrzymania",
+    runtime_estimate_tag: "Szacunek",
+    runtime_no_data: "Brak danych",
+    runtime_no_load: "Brak obciążenia",
+    clock_h: "h",
+    clock_min: "min",
+    clock_s: "s",
+    stats_title: "Statystyki awarii",
+    stat_last: "Ostatnio",
+    stat_average: "Średnio",
+    stat_total: "Łącznie",
+    outage_forms: ["awaria", "awarie", "awarii"],
     availability_title: "Dostępność zasilania",
     period_today: "Dzisiaj",
-    period_month: "Ten miesiąc",
-    period_year: "Ten rok",
-    period_uptime: "Dostępność",
+    months: [
+      "styczeń", "luty", "marzec", "kwiecień", "maj", "czerwiec",
+      "lipiec", "sierpień", "wrzesień", "październik", "listopad", "grudzień",
+    ],
     period_summary: "Awarie: {count} · {duration}",
     period_count: "Awarie: {count}",
     availability_unavailable: "Niedostępne",
     availability_error_prefix: "Dane dostępności niedostępne: {error}",
     history_title: "Ostatnie awarie",
-    col_start: "Początek",
-    col_end: "Koniec",
-    col_duration: "Czas",
-    col_status: "Status",
+    col_start: "Start",
+    col_stop: "Stop",
     history_empty: "Brak zarejestrowanych awarii",
     history_more: "Pokazano ostatnie {shown} z {total} zdarzeń",
     status_finished: "Zakończona",
@@ -158,6 +152,7 @@ const STRINGS = {
     no_integration_title: "Nie znaleziono encji integracji Power Outages",
     no_integration_hint: "Dodaj integrację Power Outages i wskaż jej encje w konfiguracji karty.",
     hero_aria: "Bieżący stan zasilania",
+    runtime_aria: "Szacowany czas podtrzymania magazynu energii",
     editor_title: "Karta Power Outages",
     editor_language: "Język",
     editor_language_auto: "Automatyczny",
@@ -176,6 +171,7 @@ const ICONS = {
   battery: '<rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 10v4M6 10v4M10 10v4M14 10v4"/>',
   shield: '<path d="M12 2 4 5v6c0 5 3.4 8.7 8 11 4.6-2.3 8-6 8-11V5l-8-3Z"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
   plugOff: '<path d="M3 3l18 18M9 2v6M15 2v6M7 8h10v4a5 5 0 0 1-7.5 4.3M7 12v1a5 5 0 0 0 2 4M12 17v5"/>',
+  timer: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>',
   help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 4.3 1.7c-.8.7-1.8 1.2-1.8 2.8"/><circle cx="12" cy="17" r=".6"/>',
   alert: '<path d="M12 3 2.5 20h19L12 3Z"/><path d="M12 9v5M12 17.5v.5"/>',
 };
@@ -318,6 +314,33 @@ function timestampStringFromState(state) {
   return raw;
 }
 
+function readRuntime(hass, entities) {
+  const state = stateOf(hass, entities, "battery_runtime");
+  if (!state) {
+    return { present: false, available: false, status: "missing", source: "none", seconds: null };
+  }
+  const attrs = state.attributes || {};
+  const status = typeof attrs.status === "string" ? attrs.status : "";
+  let source = typeof attrs.source === "string" ? attrs.source : "";
+  if (!source) source = attrs.estimate === true ? "estimate" : "none";
+  let seconds = numberFromState(state);
+  const usable = seconds !== null && seconds >= 0
+    && (status === "ok" || status === "")
+    && !(attrs.estimate === true && status !== "ok");
+  if (usable) {
+    seconds = Math.round(seconds);
+  } else {
+    seconds = null;
+  }
+  return {
+    present: true,
+    available: usable,
+    status: usable ? "ok" : (status || "unavailable"),
+    source: usable ? source : (source || "none"),
+    seconds,
+  };
+}
+
 function readMonitorState(hass, config) {
   const entities = discoverEntities(hass, config);
   const found = Object.values(entities).some((info) => info.available);
@@ -328,24 +351,6 @@ function readMonitorState(hass, config) {
   const powerSourceRaw = powerSourceState && typeof powerSourceState.state === "string" ? powerSourceState.state : "";
   const sourceKnown = ["grid", "battery", "unknown"].includes(powerSourceRaw);
   const source = sourceKnown ? powerSourceRaw : "unknown";
-
-  const gridSensor = stateOf(hass, entities, "grid_available");
-  const gridSensorValue = gridSensor && typeof gridSensor.state === "string" ? gridSensor.state : null;
-  let gridStatus = "unknown";
-  if (gridSensorValue === "on") gridStatus = "available";
-  else if (gridSensorValue === "off") gridStatus = "unavailable";
-  else if (psAttrs.grid_state === "on") gridStatus = "available";
-  else if (psAttrs.grid_state === "off") gridStatus = "unavailable";
-  else if (!gridSensor && powerSourceRaw === "grid") gridStatus = "available";
-
-  const backupSensor = stateOf(hass, entities, "backup_power");
-  const backupRaw = backupSensor && typeof backupSensor.state === "string" ? backupSensor.state : null;
-  const backupAttrs = backupSensor && backupSensor.attributes ? backupSensor.attributes : {};
-  let backupStatus = "unknown";
-  if (backupRaw === "on") backupStatus = "active";
-  else if (backupRaw === "off") backupStatus = "inactive";
-  else if (Object.prototype.hasOwnProperty.call(psAttrs, "backup_entity") && !psAttrs.backup_entity) backupStatus = "not_configured";
-  else if (Object.prototype.hasOwnProperty.call(backupAttrs, "entity_id") && !backupAttrs.entity_id) backupStatus = "not_configured";
 
   const historyState = stateOf(hass, entities, "history");
   const historyAvailable = Boolean(historyState && historyState.state !== "unavailable" && historyState.state !== "unknown");
@@ -440,8 +445,7 @@ function readMonitorState(hass, config) {
     entities,
     source,
     sourceKnown,
-    gridStatus,
-    backupStatus,
+    psAttrs,
     ongoing,
     ongoingKnown,
     currentSeconds,
@@ -461,6 +465,7 @@ function readMonitorState(hass, config) {
     historyStatePresent: Boolean(historyState),
     events: rawEvents.filter((event) => event && typeof event === "object"),
     totalEventsFromHistory,
+    runtime: readRuntime(hass, entities),
   };
 }
 
@@ -483,6 +488,35 @@ function formatDuration(seconds, lang) {
   return parts.join(" ");
 }
 
+function durationSeconds(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const number = Number(value);
+  if (!Number.isFinite(number) || number < 0) return null;
+  return Math.round(number);
+}
+
+function formatHms(seconds) {
+  const total = durationSeconds(seconds);
+  if (total === null) return "—";
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${pad(hours)}:${pad(minutes)}:${pad(secs)}`;
+}
+
+function clockParts(seconds, lang) {
+  const total = durationSeconds(seconds);
+  if (total === null) return null;
+  const s = STRINGS[lang] || STRINGS.en;
+  const [hours, minutes, secs] = formatHms(total).split(":");
+  return [
+    { digits: hours, label: s.clock_h },
+    { digits: minutes, label: s.clock_min },
+    { digits: secs, label: s.clock_s },
+  ];
+}
+
 function formatPercent(pct, lang) {
   const number = Number(pct);
   if (!Number.isFinite(number)) return "—";
@@ -491,7 +525,9 @@ function formatPercent(pct, lang) {
 }
 
 function toDate(value) {
-  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+  if (value instanceof Date || Object.prototype.toString.call(value) === "[object Date]") {
+    return Number.isNaN(value.getTime()) ? null : value;
+  }
   if (typeof value === "number" && Number.isFinite(value)) {
     const date = new Date(value < 1e12 ? value * 1000 : value);
     return Number.isNaN(date.getTime()) ? null : date;
@@ -503,23 +539,15 @@ function toDate(value) {
   return null;
 }
 
-function formatDateTime(value, lang, timeZone) {
+function formatDate(value, lang, timeZone) {
   const date = toDate(value);
   if (!date) return "";
   try {
-    const options = {
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hourCycle: "h23",
-    };
+    const options = { year: "numeric", month: "2-digit", day: "2-digit" };
     if (timeZone) options.timeZone = timeZone;
     return new Intl.DateTimeFormat(lang === "pl" ? "pl-PL" : "en-GB", options).format(date);
   } catch (error) {
-    return date.toISOString().replace("T", " ").slice(0, 19);
+    return date.toISOString().slice(0, 10);
   }
 }
 
@@ -535,33 +563,86 @@ function formatClock(value, lang, timeZone) {
   }
 }
 
+function formatDateTime(value, lang, timeZone) {
+  const date = formatDate(value, lang, timeZone);
+  const clock = formatClock(value, lang, timeZone);
+  if (date && clock) return `${date}, ${clock}`;
+  return date || clock || "";
+}
+
 function readTimeZone(hass) {
   if (hass && hass.config && typeof hass.config.time_zone === "string") return hass.config.time_zone;
   return undefined;
 }
 
-function buildViewModel(model, config, lang, timeZone) {
+function calendarFor(now, timeZone) {
+  const date = toDate(now) || new Date();
+  try {
+    const options = { year: "numeric", month: "numeric" };
+    if (timeZone) options.timeZone = timeZone;
+    const parts = new Intl.DateTimeFormat("en-US", options).formatToParts(date);
+    const values = {};
+    for (const part of parts) {
+      if (part.type === "year" || part.type === "month") values[part.type] = Number(part.value);
+    }
+    if (Number.isFinite(values.year) && Number.isFinite(values.month)) {
+      return { year: values.year, month: values.month };
+    }
+  } catch (error) {
+    // Fall through to browser local calendar.
+  }
+  return { year: date.getFullYear(), month: date.getMonth() + 1 };
+}
+
+function periodLabel(key, lang, calendar) {
+  const s = STRINGS[lang] || STRINGS.en;
+  if (key === "today") return s.period_today;
+  if (key === "month") {
+    const name = Array.isArray(s.months) ? s.months[(calendar.month || 1) - 1] : "";
+    return name ? name.charAt(0).toUpperCase() + name.slice(1) : "";
+  }
+  return String(calendar.year);
+}
+
+function formatOutageCount(count, lang) {
+  if (count === null || count === undefined || count === "") return { number: "—", unit: "" };
+  const number = Number(count);
+  if (!Number.isFinite(number) || number < 0) return { number: "—", unit: "" };
+  const value = Math.floor(number);
+  const s = STRINGS[lang] || STRINGS.en;
+  const forms = Array.isArray(s.outage_forms) && s.outage_forms.length ? s.outage_forms : STRINGS.en.outage_forms;
+  let unit;
+  if (lang === "pl") {
+    const tens = value % 100;
+    const last = value % 10;
+    if (value === 1) unit = forms[0];
+    else if (last >= 2 && last <= 4 && !(tens >= 12 && tens <= 14)) unit = forms[1];
+    else unit = forms[2] || forms[forms.length - 1];
+  } else {
+    unit = value === 1 ? forms[0] : forms[forms.length - 1];
+  }
+  return { number: String(value), unit };
+}
+
+function buildViewModel(model, config, lang, timeZone, now) {
   const s = STRINGS[lang] || STRINGS.en;
   const title = config.title || s.card_title;
   const base = {
     found: Boolean(model.found),
     language: lang,
     title,
-    subtitle: s.subtitle,
     compact: Boolean(config.compact),
   };
   if (!model.found) {
     return Object.assign(base, {
       noIntegration: { title: s.no_integration_title, hint: s.no_integration_hint },
-      headerPill: null,
+      pill: null,
       source: null,
       status: null,
-      gridStatus: null,
-      backupStatus: null,
+      runtime: null,
       stats: [],
-      periods: [],
-      notes: [],
-      history: { visible: false, rows: [], emptyText: "" },
+      availability: { periods: [], notes: [] },
+      history: { visible: false, rows: [], emptyText: "", moreText: "" },
     });
   }
 
@@ -571,42 +652,113 @@ function buildViewModel(model, config, lang, timeZone) {
     label: s[`source_${sourceKey}`],
     sub: s[`source_${sourceKey}_sub`],
     icon: sourceKey === "grid" ? "grid" : sourceKey === "battery" ? "battery" : "help",
-    tone: sourceKey === "grid" ? "grid" : sourceKey === "battery" ? "battery" : "neutral",
+    active: sourceKey === "battery",
   };
-  const headerPill = { label: source.label, tone: source.tone };
+  const pill = {
+    label: s[`power_pill_${sourceKey}`],
+    tone: sourceKey === "grid" ? "ok" : sourceKey === "battery" ? "battery" : "neutral",
+  };
 
   let status;
   if (!model.ongoingKnown) {
-    status = { key: "unknown", label: s.status_unknown, sub: s.data_unavailable, icon: "help", tone: "neutral" };
+    status = {
+      key: "unknown",
+      label: s.status_unknown,
+      sub: s.data_unavailable,
+      icon: "help",
+      active: false,
+    };
   } else if (model.ongoing) {
-    const duration = model.currentSeconds !== null ? formatDuration(model.currentSeconds, lang) : null;
+    const duration = model.currentSeconds !== null ? formatHms(model.currentSeconds) : null;
     status = {
       key: "ongoing",
       label: s.status_ongoing,
       sub: duration ? t(lang, "status_ongoing_sub", { duration }) : s.status_ongoing_confirming,
       icon: "plugOff",
-      tone: "outage",
-      live: true,
+      active: true,
     };
   } else {
-    status = { key: "none", label: s.status_none, sub: s.status_none_sub, icon: "shield", tone: "ok" };
+    status = {
+      key: "none",
+      label: s.status_none,
+      sub: s.status_none_sub,
+      icon: "shield",
+      active: false,
+    };
   }
 
-  const gridStatus = {
-    key: model.gridStatus,
-    label: s[`grid_status_${model.gridStatus}`] || s.grid_status_unknown,
-    tone: model.gridStatus === "available" ? "ok" : model.gridStatus === "unavailable" ? "outage" : "neutral",
-  };
-  const backupStatus = {
-    key: model.backupStatus,
-    label: s[`backup_status_${model.backupStatus}`] || s.backup_status_unknown,
-    tone: model.backupStatus === "active" ? "battery" : "neutral",
-  };
+  const runtimeData = model.runtime || { available: false, status: "missing", source: "none", seconds: null };
+  let runtime;
+  if (runtimeData.available) {
+    runtime = {
+      available: true,
+      state: "ok",
+      source: runtimeData.source || "none",
+      tag: runtimeData.source === "estimate" ? s.runtime_estimate_tag : "",
+      parts: clockParts(runtimeData.seconds, lang),
+      text: formatHms(runtimeData.seconds),
+      message: "",
+      seconds: runtimeData.seconds,
+    };
+  } else {
+    runtime = {
+      available: false,
+      state: runtimeData.status || "unavailable",
+      source: runtimeData.source || "none",
+      tag: "",
+      parts: null,
+      text: "—",
+      message: runtimeData.status === "no_load" ? s.runtime_no_load : s.runtime_no_data,
+      seconds: null,
+    };
+  }
 
-  const lastStartText = model.lastStart ? formatDateTime(model.lastStart, lang, timeZone) : "";
+  const calendar = calendarFor(now, timeZone);
+  const periods = ["today", "month", "year"].map((key) => {
+    const data = model.periods[key] || {};
+    const label = periodLabel(key, lang, calendar);
+    if (!data.available) {
+      const countPart = data.count !== null && data.count !== undefined
+        ? `${t(lang, "period_count", { count: data.count })} · `
+        : "";
+      return {
+        key,
+        label,
+        available: false,
+        pctText: "—",
+        tone: "neutral",
+        summary: `${countPart}${s.availability_unavailable}`,
+      };
+    }
+    const pct = Number(data.pct);
+    const pctText = data.pctText || formatPercent(pct, lang);
+    const tone = pct >= 99 ? "ok" : pct >= 95 ? "warn" : "bad";
+    const count = data.count !== null && data.count !== undefined ? data.count : 0;
+    const durationText = data.outageSeconds !== null && data.outageSeconds !== undefined
+      ? formatDuration(data.outageSeconds, lang)
+      : "—";
+    return {
+      key,
+      label,
+      available: true,
+      pctText,
+      tone,
+      summary: t(lang, "period_summary", { count, duration: durationText }),
+    };
+  });
+
+  const notes = [];
+  if (model.uptimeError) notes.push(t(lang, "availability_error_prefix", { error: model.uptimeError }));
+  for (const warning of model.warnings || []) {
+    if (!notes.includes(warning)) notes.push(warning);
+  }
+  if (!model.uptimePresent && !model.uptimeError) notes.push(s.availability_unavailable);
+
+  const lastDate = model.lastStart ? formatDate(model.lastStart, lang, timeZone) : "";
+  const lastTime = model.lastStart ? formatClock(model.lastStart, lang, timeZone) : "";
   let lastSub = model.totalCount === 0 && model.lastStart === null ? s.no_outages : s.data_unavailable;
-  if (lastStartText) {
-    const duration = model.lastSeconds !== null ? formatDuration(model.lastSeconds, lang) : null;
+  if (model.lastStart) {
+    const duration = model.lastSeconds !== null ? formatHms(model.lastSeconds) : null;
     if (model.lastStatus === "ongoing") {
       lastSub = duration ? t(lang, "status_ongoing_sub", { duration }) : s.status_ongoing_confirming;
     } else if (duration) {
@@ -617,83 +769,33 @@ function buildViewModel(model, config, lang, timeZone) {
       lastSub = s.data_unavailable;
     }
   }
+  const totalCount = formatOutageCount(model.totalCount, lang);
   const stats = [
     {
       key: "last",
-      label: s.last_outage,
-      value: lastStartText || "—",
+      label: s.stat_last,
+      date: lastDate,
+      time: lastTime,
+      empty: !lastDate,
       sub: lastSub,
-      variant: "datetime",
-      empty: !lastStartText,
     },
     {
       key: "average",
-      label: s.avg_outage,
-      value: model.avgSeconds !== null ? formatDuration(model.avgSeconds, lang) : "—",
-      sub: model.avgSample !== null && model.avgSample > 0
-        ? t(lang, "finished_basis", { count: model.avgSample })
-        : model.avgSeconds === null
-          ? s.data_unavailable
-          : s.no_finished,
-      variant: "duration",
+      label: s.stat_average,
+      parts: model.avgSeconds !== null ? clockParts(model.avgSeconds, lang) : null,
+      text: model.avgSeconds !== null ? formatHms(model.avgSeconds) : "—",
       empty: model.avgSeconds === null,
+      sub: model.avgSeconds === null ? s.data_unavailable : "",
     },
     {
       key: "total",
-      label: s.total_outages,
-      value: model.totalCount !== null ? String(model.totalCount) : "—",
-      sub: model.totalSeconds !== null
-        ? t(lang, "total_time_sub", { duration: formatDuration(model.totalSeconds, lang) })
-        : s.data_unavailable,
-      variant: "number",
+      label: s.stat_total,
+      count: totalCount,
+      totalText: model.totalSeconds !== null ? formatHms(model.totalSeconds) : "—",
       empty: model.totalCount === null,
+      sub: model.totalCount === null ? s.data_unavailable : "",
     },
   ];
-
-  const periodLabels = { today: s.period_today, month: s.period_month, year: s.period_year };
-  const periods = ["today", "month", "year"].map((key) => {
-    const data = model.periods[key] || {};
-    if (!data.available) {
-      const countPart = data.count !== null && data.count !== undefined
-        ? `${t(lang, "period_count", { count: data.count })} · `
-        : "";
-      return {
-        key,
-        label: periodLabels[key],
-        available: false,
-        pctText: "—",
-        tone: "neutral",
-        meterWidth: 0,
-        summary: `${countPart}${s.availability_unavailable}`,
-      };
-    }
-    const pct = Number(data.pct);
-    const pctText = data.pctText || formatPercent(pct, lang);
-    const tone = pct >= 99 ? "ok" : pct >= 95 ? "warn" : "bad";
-    const meterWidth = Math.max(0, Math.min(100, Number.isFinite(pct) ? pct : 0));
-    const count = data.count !== null && data.count !== undefined ? data.count : 0;
-    const durationText = data.outageSeconds !== null && data.outageSeconds !== undefined
-      ? formatDuration(data.outageSeconds, lang)
-      : "—";
-    return {
-      key,
-      label: periodLabels[key],
-      available: true,
-      pctText,
-      tone,
-      meterWidth,
-      summary: t(lang, "period_summary", { count, duration: durationText }),
-    };
-  });
-
-  const notes = [];
-  if (model.uptimeError) {
-    notes.push(t(lang, "availability_error_prefix", { error: model.uptimeError }));
-  }
-  for (const warning of model.warnings || []) {
-    if (!notes.includes(warning)) notes.push(warning);
-  }
-  if (!model.uptimePresent && !model.uptimeError) notes.push(s.availability_unavailable);
 
   const history = {
     visible: Boolean(config.show_history),
@@ -707,21 +809,20 @@ function buildViewModel(model, config, lang, timeZone) {
       const startText = event.start
         ? formatDateTime(event.start, lang, timeZone) || String(event.start_local || "—")
         : String(event.start_local || "—");
-      const endText = ongoingRow
+      const stopText = ongoingRow
         ? s.ongoing_word
         : event.end
           ? formatDateTime(event.end, lang, timeZone) || String(event.end_local || "—")
           : String(event.end_local || "—");
-      let durationSeconds = numberOrNull(event.duration_seconds);
-      if (ongoingRow && durationSeconds === null && model.currentSeconds !== null) durationSeconds = model.currentSeconds;
-      const durationText = durationSeconds !== null
-        ? formatDuration(durationSeconds, lang)
-        : String(event.duration_hms || "—");
+      let seconds = numberOrNull(event.duration_seconds);
+      if (ongoingRow && seconds === null && model.currentSeconds !== null) seconds = model.currentSeconds;
+      const hasDuration = seconds !== null && seconds >= 0;
       return {
         key: event.id ? String(event.id) : `event-${index}`,
         start: startText,
-        end: endText,
-        duration: durationText,
+        stop: stopText,
+        parts: hasDuration ? clockParts(seconds, lang) : null,
+        duration: hasDuration ? formatHms(seconds) : "—",
         statusLabel: ongoingRow ? s.status_ongoing_badge : s.status_finished,
         statusTone: ongoingRow ? "ongoing" : "finished",
         ongoing: ongoingRow,
@@ -734,13 +835,35 @@ function buildViewModel(model, config, lang, timeZone) {
     }
   }
 
-  return Object.assign(base, { headerPill, source, status, gridStatus, backupStatus, stats, periods, notes, history });
+  return Object.assign(base, {
+    pill,
+    source,
+    status,
+    runtime,
+    stats,
+    availability: { periods, notes },
+    history,
+  });
 }
 
 function iconSvg(name, className) {
   const body = ICONS[name] || ICONS.bolt;
   const cls = className ? ` class="${className}"` : "";
   return `<svg${cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${body}</svg>`;
+}
+
+function renderClock(parts, className, label) {
+  if (!Array.isArray(parts) || parts.length !== 3) return "";
+  const text = parts.map((part) => part.digits).join(":");
+  const classes = className ? ` ${className}` : "";
+  const aria = label || text;
+  return `<span class="po-clock${classes}" role="img" aria-label="${escapeHtml(aria)}">`
+    + `<span class="po-clock-part"><span class="po-clock-digits">${escapeHtml(parts[0].digits)}</span><span class="po-clock-label">${escapeHtml(parts[0].label)}</span></span>`
+    + '<span class="po-clock-sep" aria-hidden="true">:</span>'
+    + `<span class="po-clock-part"><span class="po-clock-digits">${escapeHtml(parts[1].digits)}</span><span class="po-clock-label">${escapeHtml(parts[1].label)}</span></span>`
+    + '<span class="po-clock-sep" aria-hidden="true">:</span>'
+    + `<span class="po-clock-part"><span class="po-clock-digits">${escapeHtml(parts[2].digits)}</span><span class="po-clock-label">${escapeHtml(parts[2].label)}</span></span>`
+    + "</span>";
 }
 
 function renderMarkup(vm, config) {
@@ -755,80 +878,109 @@ function renderMarkup(vm, config) {
       + `<p class="po-empty-hint">${escapeHtml(vm.noIntegration.hint)}</p>`
       + "</div></ha-card>";
   }
-  const header = `<header class="po-head">`
-    + `<div class="po-head-main"><span class="po-brand" aria-hidden="true">${iconSvg("bolt")}</span>`
-    + `<div class="po-head-text"><h2 class="po-title">${escapeHtml(vm.title)}</h2>`
-    + `<p class="po-subtitle">${escapeHtml(vm.subtitle)}</p></div></div>`
-    + `<span class="po-pill po-tone-${vm.headerPill.tone}" data-role="source-pill"><span class="po-dot" aria-hidden="true"></span>${escapeHtml(vm.headerPill.label)}</span>`
-    + "</header>";
+
+  const header = `<header class="po-head"><h2 class="po-title">${escapeHtml(vm.title)}</h2></header>`;
+  const topRow = `<div class="po-top-row"><span class="po-pill po-pill--${vm.pill.tone}" data-role="grid-pill" data-tone="${vm.pill.tone}" role="status">`
+    + `<span class="po-pill-dot" aria-hidden="true"></span><span class="po-pill-text">${escapeHtml(vm.pill.label)}</span></span></div>`;
 
   const hero = `<section class="po-hero" aria-label="${escapeHtml(s.hero_aria)}">`
-    + `<article class="po-tile po-tile--source" data-role="power-source">`
-    + `<span class="po-tile-label">${escapeHtml(s.source_label)}</span>`
-    + `<strong class="po-tile-value po-tone-${vm.source.tone}">${iconSvg(vm.source.icon, "po-tile-icon")}<span>${escapeHtml(vm.source.label)}</span></strong>`
+    + `<article class="po-tile po-tile--source${vm.source.active ? " po-tile--active" : ""}" data-role="power-source" data-state="${vm.source.key}" data-active="${vm.source.active ? "true" : "false"}">`
+    + `<span class="po-tile-head">${iconSvg(vm.source.icon, "po-tile-icon")}<span class="po-tile-name">${escapeHtml(s.source_label)}</span></span>`
+    + `<strong class="po-tile-value">${escapeHtml(vm.source.label)}</strong>`
     + `<span class="po-tile-sub">${escapeHtml(vm.source.sub)}</span></article>`
-    + `<article class="po-tile po-tile--status${vm.status.live ? " po-tile--live" : ""}" data-role="outage-status">`
-    + `<span class="po-tile-label">${escapeHtml(s.status_label)}</span>`
-    + `<strong class="po-tile-value po-tone-${vm.status.tone}">${iconSvg(vm.status.icon, "po-tile-icon")}<span>${escapeHtml(vm.status.label)}</span></strong>`
+    + `<article class="po-tile po-tile--status${vm.status.active ? " po-tile--active" : ""}" data-role="outage-status" data-state="${vm.status.key}" data-active="${vm.status.active ? "true" : "false"}">`
+    + `<span class="po-tile-head">${iconSvg(vm.status.icon, "po-tile-icon")}<span class="po-tile-name">${escapeHtml(s.status_label)}</span></span>`
+    + `<strong class="po-tile-value">${escapeHtml(vm.status.label)}</strong>`
     + `<span class="po-tile-sub">${escapeHtml(vm.status.sub)}</span></article>`
     + "</section>";
 
-  const statusStrip = `<section class="po-status-strip" aria-label="${escapeHtml(s.status_strip_aria)}">`
-    + `<div class="po-status-chip" data-role="grid-availability">`
-    + `<span class="po-chip-label">${escapeHtml(s.grid_status_label)}</span>`
-    + `<span class="po-chip-value po-tone-${vm.gridStatus.tone}"><span class="po-dot" aria-hidden="true"></span>${escapeHtml(vm.gridStatus.label)}</span></div>`
-    + `<div class="po-status-chip" data-role="backup-power">`
-    + `<span class="po-chip-label">${escapeHtml(s.backup_status_label)}</span>`
-    + `<span class="po-chip-value po-tone-${vm.backupStatus.tone}"><span class="po-dot" aria-hidden="true"></span>${escapeHtml(vm.backupStatus.label)}</span></div>`
-    + "</section>";
-
-  const stats = `<section class="po-section" aria-labelledby="po-stats-title">`
-    + `<h3 class="po-section-title" id="po-stats-title">${escapeHtml(s.stats_title)}</h3>`
-    + `<div class="po-stats">${vm.stats.map((stat) => `<article class="po-stat po-stat--${stat.key}" data-stat="${escapeHtml(stat.key)}">`
-      + `<span class="po-stat-label">${escapeHtml(stat.label)}</span>`
-      + `<strong class="po-stat-value po-stat-value--${stat.variant}${stat.empty ? " po-stat-value--empty" : ""}">${escapeHtml(stat.value)}</strong>`
-      + `<span class="po-stat-sub">${escapeHtml(stat.sub)}</span></article>`).join("")}</div>`
-    + "</section>";
-
-  const periods = `<section class="po-section" aria-labelledby="po-availability-title">`
-    + `<h3 class="po-section-title" id="po-availability-title">${escapeHtml(s.availability_title)}</h3>`
-    + `<div class="po-periods">${vm.periods.map((period) => `<article class="po-period" data-period="${escapeHtml(period.key)}">`
-      + `<div class="po-period-head"><span>${escapeHtml(period.label)}</span><span class="po-period-caption">${escapeHtml(s.period_uptime)}</span></div>`
-      + `<strong class="po-period-pct${period.available ? "" : " po-period-pct--empty"}">${escapeHtml(period.pctText)}</strong>`
-      + `<div class="po-meter${period.available ? "" : " po-meter--empty"}" role="img" aria-label="${escapeHtml(`${period.label}: ${period.pctText}`)}">`
-      + `<span class="po-meter-fill po-meter-fill--${period.tone}" style="width:${period.available ? period.meterWidth.toFixed(2) : "0"}%"></span></div>`
-      + `<span class="po-period-sub">${escapeHtml(period.summary)}</span></article>`).join("")}</div>`
-    + (vm.notes.length
-      ? `<ul class="po-notes" role="status">${vm.notes.map((note) => `<li>${iconSvg("alert", "po-note-icon")}<span>${escapeHtml(note)}</span></li>`).join("")}</ul>`
-      : "")
-    + "</section>";
+  const runtimeActive = vm.runtime.available;
+  const runtimeHead = `<span class="po-tile-head">${iconSvg("timer", "po-tile-icon")}<span class="po-tile-name">${escapeHtml(s.runtime_label)}</span>`
+    + (vm.runtime.tag ? `<span class="po-runtime-tag">${escapeHtml(vm.runtime.tag)}</span>` : "")
+    + "</span>";
+  const runtimeBody = runtimeActive
+    ? renderClock(vm.runtime.parts, "po-runtime-clock", vm.runtime.text)
+    : `<span class="po-runtime-empty">—</span><span class="po-runtime-message">${escapeHtml(vm.runtime.message)}</span>`;
+  const runtime = `<article class="po-tile po-runtime-tile${runtimeActive ? " po-tile--active" : ""}" data-role="battery-runtime" data-state="${escapeHtml(vm.runtime.state)}" data-active="${runtimeActive ? "true" : "false"}" data-source="${escapeHtml(vm.runtime.source)}" aria-label="${escapeHtml(s.runtime_aria)}: ${escapeHtml(runtimeActive ? vm.runtime.text : vm.runtime.message)}">`
+    + runtimeHead + runtimeBody + "</article>";
 
   let history = "";
   if (vm.history.visible) {
-    const columns = [
-      ["start", s.col_start],
-      ["end", s.col_end],
-      ["duration", s.col_duration],
-      ["status", s.col_status],
-    ];
-    const tableHead = `<div class="po-row po-row--head" role="row">${columns.map(([key, label]) => `<span class="po-cell po-cell--${key} po-cell--head" role="columnheader">${escapeHtml(label)}</span>`).join("")}</div>`;
-    const rows = vm.history.rows.map((row) => `<div class="po-row" role="row" data-event-id="${escapeHtml(row.key)}">`
-      + `<span class="po-cell po-cell--start" role="cell" data-label="${escapeHtml(s.col_start)}">${escapeHtml(row.start)}</span>`
-      + `<span class="po-cell po-cell--end" role="cell" data-label="${escapeHtml(s.col_end)}">${escapeHtml(row.end)}</span>`
-      + `<span class="po-cell po-cell--duration" role="cell" data-label="${escapeHtml(s.col_duration)}">${escapeHtml(row.duration)}</span>`
-      + `<span class="po-cell po-cell--status" role="cell" data-label="${escapeHtml(s.col_status)}"><span class="po-badge po-badge--${row.statusTone}">${row.ongoing ? '<span class="po-badge-dot" aria-hidden="true"></span>' : ""}${escapeHtml(row.statusLabel)}</span></span></div>`).join("");
+    const events = vm.history.rows.map((row) => {
+      const clock = row.parts
+        ? renderClock(row.parts, "po-event-duration", row.duration)
+        : '<span class="po-event-duration-empty">—</span>';
+      return `<div class="po-event" role="listitem" data-event-id="${escapeHtml(row.key)}" data-state="${row.ongoing ? "ongoing" : "finished"}">`
+        + '<div class="po-event-times">'
+        + `<span class="po-event-key">${escapeHtml(s.col_start)}</span><span class="po-event-value po-event-start">${escapeHtml(row.start)}</span>`
+        + `<span class="po-event-key">${escapeHtml(s.col_stop)}</span><span class="po-event-value po-event-stop">${escapeHtml(row.stop)}</span>`
+        + "</div>"
+        + `<div class="po-event-side">${clock}`
+        + `<span class="po-badge po-badge--${row.statusTone}">${row.ongoing ? '<span class="po-badge-dot" aria-hidden="true"></span>' : ""}${escapeHtml(row.statusLabel)}</span>`
+        + "</div></div>";
+    }).join("");
+    const body = vm.history.rows.length
+      ? `<div class="po-event-list" role="list" aria-label="${escapeHtml(s.history_title)}">${events}</div>`
+      : `<p class="po-empty">${escapeHtml(vm.history.emptyText)}</p>`;
     history = `<section class="po-section po-history" aria-labelledby="po-history-title">`
-      + `<h3 class="po-section-title" id="po-history-title">${escapeHtml(s.history_title)}</h3>`
-      + (vm.history.rows.length
-        ? `<div class="po-table" role="table" aria-label="${escapeHtml(s.history_title)}">${tableHead}${rows}</div>`
-        : `<div class="po-table po-table--empty"><p class="po-empty">${escapeHtml(vm.history.emptyText)}</p></div>`)
+      + '<div class="po-panel">'
+      + `<div class="po-panel-head"><span class="po-terminal-prompt" aria-hidden="true">&gt;_</span><h3 class="po-panel-title" id="po-history-title">${escapeHtml(s.history_title)}</h3></div>`
+      + `<div class="po-terminal">${body}</div>`
+      + "</div>"
       + (vm.history.moreText ? `<p class="po-more">${escapeHtml(vm.history.moreText)}</p>` : "")
       + "</section>";
   }
 
-  const statusColumn = `<div class="po-col po-col--status">${hero}${statusStrip}${stats}</div>`;
-  const detailsColumn = `<div class="po-col po-col--details">${periods}${history}</div>`;
-  return `<ha-card class="${cardClass}"><div class="po-shell" data-card-version="${CARD_VERSION}">${header}<div class="po-layout">${statusColumn}${detailsColumn}</div></div></ha-card>`;
+  const periods = `<section class="po-section po-availability-section" aria-labelledby="po-availability-title">`
+    + `<h3 class="po-section-title" id="po-availability-title">${escapeHtml(s.availability_title)}</h3>`
+    + `<div class="po-availability">${vm.availability.periods.map((period) => `<article class="po-period" data-period="${escapeHtml(period.key)}" data-tone="${period.tone}" data-state="${period.available ? "ok" : "unavailable"}">`
+      + `<span class="po-tile-head"><span class="po-tile-name">${escapeHtml(period.label)}</span></span>`
+      + `<span class="po-period-reading"><span class="po-period-value">${escapeHtml(period.pctText)}</span></span>`
+      + `<span class="po-period-summary"><span class="po-status-dot" aria-hidden="true"></span><span class="po-period-summary-text">${escapeHtml(period.summary)}</span></span>`
+      + "</article>").join("")}</div>`
+    + (vm.availability.notes.length
+      ? `<ul class="po-notes" role="status">${vm.availability.notes.map((note) => `<li>${iconSvg("alert", "po-note-icon")}<span>${escapeHtml(note)}</span></li>`).join("")}</ul>`
+      : "")
+    + "</section>";
+
+  const statTiles = vm.stats.map((stat) => {
+    if (stat.key === "last") {
+      const value = stat.empty
+        ? `<span class="po-stat-empty">—</span>`
+        : `<span class="po-stat-date">${escapeHtml(stat.date)}</span><span class="po-stat-time">${escapeHtml(stat.time)}</span>`;
+      return `<article class="po-stat po-stat--last" data-stat="last" data-state="${stat.empty ? "empty" : "ok"}">`
+        + `<span class="po-tile-head"><span class="po-tile-name">${escapeHtml(stat.label)}</span></span>`
+        + `<span class="po-stat-reading po-stat-reading--last">${value}</span>`
+        + (stat.sub ? `<span class="po-stat-sub">${escapeHtml(stat.sub)}</span>` : "")
+        + "</article>";
+    }
+    if (stat.key === "average") {
+      const value = stat.parts
+        ? renderClock(stat.parts, "po-stat-clock", stat.text)
+        : `<span class="po-stat-empty">—</span><span class="po-stat-sub">${escapeHtml(stat.sub)}</span>`;
+      return `<article class="po-stat po-stat--average" data-stat="average" data-state="${stat.empty ? "empty" : "ok"}">`
+        + `<span class="po-tile-head"><span class="po-tile-name">${escapeHtml(stat.label)}</span></span>`
+        + `<span class="po-stat-reading">${value}</span>`
+        + "</article>";
+    }
+    const reading = stat.count.number !== "—"
+      ? `<span class="po-stat-number">${escapeHtml(stat.count.number)}</span><span class="po-stat-unit">${escapeHtml(stat.count.unit)}</span>`
+      : `<span class="po-stat-empty">—</span>`;
+    const time = stat.empty
+      ? `<span class="po-stat-sub">${escapeHtml(stat.sub)}</span>`
+      : `<span class="po-stat-total-time">${escapeHtml(stat.totalText)}</span>`;
+    return `<article class="po-stat po-stat--total" data-stat="total" data-state="${stat.empty ? "empty" : "ok"}">`
+      + `<span class="po-tile-head"><span class="po-tile-name">${escapeHtml(stat.label)}</span></span>`
+      + `<span class="po-stat-reading po-stat-reading--total">${reading}</span>`
+      + time
+      + "</article>";
+  }).join("");
+  const stats = `<section class="po-section po-stats-section" aria-labelledby="po-stats-title">`
+    + `<h3 class="po-section-title" id="po-stats-title">${escapeHtml(s.stats_title)}</h3>`
+    + `<div class="po-stats">${statTiles}</div>`
+    + "</section>";
+
+  return `<ha-card class="${cardClass}"><div class="po-shell" data-card-version="${CARD_VERSION}">${header}${topRow}${hero}${runtime}<div class="po-content">${history}${periods}${stats}</div></div></ha-card>`;
 }
 
 function stateSignature(hass, config, lang) {
@@ -903,7 +1055,7 @@ class PowerOutagesCard extends HTMLElement {
     if (!this._viewModel || !this._viewModel.found) return 6;
     let rows = 0;
     if (this._viewModel.history.visible) rows = this._viewModel.history.rows.length;
-    return Math.max(6, 6 + Math.ceil(rows * 0.6));
+    return Math.max(8, 10 + Math.ceil(rows * 1.4));
   }
 
   getGridOptions() {
@@ -917,7 +1069,7 @@ class PowerOutagesCard extends HTMLElement {
     if (signature === this._signature && this._rendered) return;
     this._signature = signature;
     const model = readMonitorState(this._hass, this._config);
-    this._viewModel = buildViewModel(model, this._config, lang, readTimeZone(this._hass));
+    this._viewModel = buildViewModel(model, this._config, lang, readTimeZone(this._hass), new Date());
     this.shadowRoot.innerHTML = `<style>${STYLE}</style>${renderMarkup(this._viewModel, this._config)}`;
     this._rendered = true;
   }
@@ -1021,11 +1173,18 @@ const INTERNALS = {
   canonicalEntityId,
   discoverEntities,
   readMonitorState,
+  readRuntime,
   readTimeZone,
   formatDuration,
   formatPercent,
+  formatHms,
+  clockParts,
+  formatDate,
   formatDateTime,
   formatClock,
+  formatOutageCount,
+  calendarFor,
+  periodLabel,
   buildViewModel,
   renderMarkup,
   stateSignature,
@@ -1042,7 +1201,7 @@ if (typeof window !== "undefined" && window) {
     window.customCards.push({
       type: CARD_TYPE,
       name: "Power Outages Card",
-      description: "Outage history and supply availability for the Power Outages integration",
+      description: "Outage history, supply availability and battery hold-up time for the Power Outages integration",
       preview: true,
     });
   }

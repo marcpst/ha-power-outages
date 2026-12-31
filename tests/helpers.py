@@ -32,6 +32,8 @@ async def setup_monitor(
     register_service: bool = True,
     unique_id: str | None = None,
     extra_states: dict[str, str] | None = None,
+    extra_config: dict[str, Any] | None = None,
+    minor_version: int = 1,
 ) -> tuple[MockConfigEntry, list[Any]]:
     """Add entities, register a synthetic notify service and set up the entry."""
     hass.config.time_zone = "Europe/Warsaw"
@@ -51,11 +53,13 @@ async def setup_monitor(
         if notify_service_name is not None
         else (notify or ""),
     }
+    data.update(extra_config or {})
     entry = MockConfigEntry(
         domain=DOMAIN,
         title="Power Outages",
         data=data,
         unique_id=unique_id or grid,
+        minor_version=minor_version,
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)

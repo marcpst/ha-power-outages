@@ -22,24 +22,41 @@
     "step": {
       "user": {
         "title": "Power Outages",
-        "description": "Monitoruj istniejący binarny sensor dostępności sieci (on = sieć obecna, off = awaria). Opcjonalnie wskaż binarny sensor zasilania zapasowego (on = dom pracuje z magazynu) oraz usługę powiadomień. Integracja tylko odczytuje istniejące encje i nie tworzy sensorów źródłowych.",
+        "description": "Monitoruj istniejący binarny sensor dostępności sieci (on = sieć obecna, off = awaria). Opcjonalnie wskaż binarny sensor zasilania zapasowego (on = dom pracuje z magazynu) oraz usługę powiadomień. Możesz też zasilić kafelek czasu podtrzymania: wskaż istniejący sensor czasu podtrzymania albo podaj obciążenie domu, poziom naładowania magazynu i pojemność użytkową, aby integracja oszacowała pozostały czas. Integracja tylko odczytuje istniejące encje i nie tworzy sensorów źródłowych.",
         "data": {
           "grid_entity": "Encja sieci zasilającej",
           "backup_entity": "Encja zasilania zapasowego (opcjonalnie)",
+          "runtime_entity": "Sensor czasu podtrzymania (opcjonalnie)",
+          "load_power_entity": "Sensor obciążenia domu (opcjonalnie)",
+          "battery_soc_entity": "Sensor poziomu naładowania magazynu (opcjonalnie)",
+          "battery_capacity_kwh": "Pojemność użytkowa magazynu (kWh, opcjonalnie)",
+          "battery_min_soc": "Minimalny SOC / rezerwa (%, opcjonalnie)",
+          "battery_efficiency": "Sprawność konwersji (%, opcjonalnie)",
           "notify_service": "Usługa powiadomień (opcjonalnie)"
         },
         "data_description": {
           "grid_entity": "Istniejący binary_sensor, który ma stan on, gdy sieć jest dostępna, i off podczas awarii.",
           "backup_entity": "Istniejący binary_sensor, który ma stan on, gdy dom pracuje z baterii lub zasilania zapasowego. Razem z encją sieci określa źródło zasilania.",
+          "runtime_entity": "Istniejący sensor, który już podaje czas podtrzymania całego domu. Akceptowane jednostki: s, min, h i d. Jeśli jest ustawiony, ma pierwszeństwo przed szacowaniem.",
+          "load_power_entity": "Sensor bieżącej mocy pobieranej przez dom w W lub kW. Używany tylko wtedy, gdy nie wskazano sensora czasu podtrzymania.",
+          "battery_soc_entity": "Sensor poziomu naładowania magazynu w %. Używany razem z obciążeniem i pojemnością użytkową do oszacowania czasu podtrzymania.",
+          "battery_capacity_kwh": "Pojemność użytkowa magazynu w kWh podana przez instalatora. Integracja nigdy jej nie zgaduje.",
+          "battery_min_soc": "Najniższy poziom naładowania traktowany jako rezerwa i wyłączony z energii dostępnej. Pozostaw puste dla 0 %.",
+          "battery_efficiency": "Sprawność konwersji w procentach, stosowana do energii zmagazynowanej. Pozostaw puste dla 100 % (bez strat konwersji).",
           "notify_service": "Opcjonalna nazwa usługi notify, np. notify.mobile_app_phone. Pozostaw puste, aby wyłączyć powiadomienia push z integracji."
         }
       }
     },
     "error": {
-      "invalid_entity": "Wybierz istniejącą encję binary_sensor.",
+      "invalid_entity": "Wybierz istniejącą encję Home Assistant.",
       "entity_not_found": "Wybrana encja nie istnieje w Home Assistant.",
       "invalid_entity_state": "Wybrana encja ma nieobsługiwany stan. Użyj binary_sensor ze stanami on/off.",
       "same_entity": "Encja zasilania zapasowego musi być inna niż encja sieci zasilającej.",
+      "invalid_unit": "Wybrana encja ma nieobsługiwaną jednostkę miary.",
+      "invalid_value": "Wybrana encja podaje nieprawidłową wartość.",
+      "invalid_capacity": "Podaj pojemność użytkową magazynu większą od 0 i nie większą niż 1000 kWh.",
+      "invalid_min_soc": "Podaj minimalny SOC z zakresu od 0 do 100 %.",
+      "invalid_efficiency": "Podaj sprawność konwersji większą od 0 i nie większą niż 100 %.",
       "invalid_notify_service": "Podaj poprawną nazwę usługi notify, np. notify.mobile_app_phone.",
       "already_configured": "Ta encja sieci jest już monitorowana przez inny wpis Power Outages."
     },
@@ -51,24 +68,41 @@
     "step": {
       "init": {
         "title": "Opcje Power Outages",
-        "description": "Zmień monitorowane encje lub usługę powiadomień. Zapis przeładuje integrację i zachowa archiwum awarii.",
+        "description": "Zmień monitorowane encje, dane czasu podtrzymania lub usługę powiadomień. Zapis przeładuje integrację i zachowa archiwum awarii.",
         "data": {
           "grid_entity": "Encja sieci zasilającej",
           "backup_entity": "Encja zasilania zapasowego (opcjonalnie)",
+          "runtime_entity": "Sensor czasu podtrzymania (opcjonalnie)",
+          "load_power_entity": "Sensor obciążenia domu (opcjonalnie)",
+          "battery_soc_entity": "Sensor poziomu naładowania magazynu (opcjonalnie)",
+          "battery_capacity_kwh": "Pojemność użytkowa magazynu (kWh, opcjonalnie)",
+          "battery_min_soc": "Minimalny SOC / rezerwa (%, opcjonalnie)",
+          "battery_efficiency": "Sprawność konwersji (%, opcjonalnie)",
           "notify_service": "Usługa powiadomień (opcjonalnie)"
         },
         "data_description": {
           "grid_entity": "Istniejący binary_sensor, który ma stan on, gdy sieć jest dostępna, i off podczas awarii.",
           "backup_entity": "Istniejący binary_sensor, który ma stan on, gdy dom pracuje z baterii lub zasilania zapasowego.",
+          "runtime_entity": "Istniejący sensor, który już podaje czas podtrzymania całego domu. Akceptowane jednostki: s, min, h i d. Jeśli jest ustawiony, ma pierwszeństwo przed szacowaniem.",
+          "load_power_entity": "Sensor bieżącej mocy pobieranej przez dom w W lub kW. Używany tylko wtedy, gdy nie wskazano sensora czasu podtrzymania.",
+          "battery_soc_entity": "Sensor poziomu naładowania magazynu w %. Używany razem z obciążeniem i pojemnością użytkową do oszacowania czasu podtrzymania.",
+          "battery_capacity_kwh": "Pojemność użytkowa magazynu w kWh podana przez instalatora. Integracja nigdy jej nie zgaduje.",
+          "battery_min_soc": "Najniższy poziom naładowania traktowany jako rezerwa i wyłączony z energii dostępnej. Pozostaw puste dla 0 %.",
+          "battery_efficiency": "Sprawność konwersji w procentach, stosowana do energii zmagazynowanej. Pozostaw puste dla 100 % (bez strat konwersji).",
           "notify_service": "Opcjonalna nazwa usługi notify, np. notify.mobile_app_phone. Pozostaw puste, aby wyłączyć powiadomienia."
         }
       }
     },
     "error": {
-      "invalid_entity": "Wybierz istniejącą encję binary_sensor.",
+      "invalid_entity": "Wybierz istniejącą encję Home Assistant.",
       "entity_not_found": "Wybrana encja nie istnieje w Home Assistant.",
       "invalid_entity_state": "Wybrana encja ma nieobsługiwany stan. Użyj binary_sensor ze stanami on/off.",
       "same_entity": "Encja zasilania zapasowego musi być inna niż encja sieci zasilającej.",
+      "invalid_unit": "Wybrana encja ma nieobsługiwaną jednostkę miary.",
+      "invalid_value": "Wybrana encja podaje nieprawidłową wartość.",
+      "invalid_capacity": "Podaj pojemność użytkową magazynu większą od 0 i nie większą niż 1000 kWh.",
+      "invalid_min_soc": "Podaj minimalny SOC z zakresu od 0 do 100 %.",
+      "invalid_efficiency": "Podaj sprawność konwersji większą od 0 i nie większą niż 100 %.",
       "invalid_notify_service": "Podaj poprawną nazwę usługi notify, np. notify.mobile_app_phone.",
       "already_configured": "Ta encja sieci jest już monitorowana przez inny wpis Power Outages."
     }
@@ -137,6 +171,9 @@
       },
       "uptime_year": {
         "name": "Dostępność zasilania w tym roku"
+      },
+      "battery_runtime": {
+        "name": "Czas podtrzymania magazynu energii"
       },
       "history": {
         "name": "Historia awarii"

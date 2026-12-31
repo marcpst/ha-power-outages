@@ -1,7 +1,7 @@
 # Migrating from the legacy outage archive
 
 This short guide is for installations that used the earlier YAML/script outage solution. It
-maps that solution to the `power_outages` integration (current version **1.1.0**) and shows how
+maps that solution to the `power_outages` integration (current version **2.0.0**) and shows how
 to migrate without losing history or sending duplicate notifications. Examples use synthetic
 entity names; use your own entities in Home Assistant.
 
@@ -29,7 +29,8 @@ battery, UPS or relay and does not create template sensors or source sensors.
 | Legacy notification automations | Optional notification service configured in Power Outages; timing and messages are built in |
 
 Additional sensors added by the integration: `last_end`, `last_duration`, `count_today`,
-`time_today`, `count_total`, `time_total`, `uptime_today`, `uptime_month`, `uptime_year`.
+`time_today`, `count_total`, `time_total`, `uptime_today`, `uptime_month`, `uptime_year` and,
+since 2.0.0, `battery_runtime` (estimated hold-up time, see [TECHNICAL.md](TECHNICAL.md)).
 `sensor.power_outages_history` exposes `total_events`, `total_seconds`, `total_hms`, `ongoing`,
 `ongoing_start`, `ongoing_start_local`, `ongoing_seconds`, `ongoing_hms`, `last_start`,
 `last_end`, `last_seconds`, `last_hms`, `last_status`, `month_count`, `month_seconds`,
@@ -79,7 +80,7 @@ Import is explicit and never changes the legacy files.
 
 ## Cutover
 
-1. Install version 1.1.0. Do the initial import while mains power is stable so both archives
+1. Install version 2.0.0. Do the initial import while mains power is stable so both archives
    start from the same state.
 2. In the shadow period keep legacy automations running. Confirm power source, grid
    availability, backup status, history totals and statistics look correct, and check that the
@@ -111,3 +112,17 @@ Notification timing, conditions and recipients did not change in 1.1.0. Text now
 localized catalogs: exactly `pl` selects Polish, every other or missing configured language
 selects English. The immediate power-loss alert keeps the critical interruption level for
 Home Assistant Companion `mobile_app_*` services; all other messages remain non-critical.
+
+## Changes in 2.0.0
+
+- Existing entries and configurations keep working without changes; the config entry is
+  migrated automatically (minor version `1` → `2`) and the new runtime keys are backfilled with
+  empty defaults. History, entity IDs, unique IDs and notifications are unchanged.
+- A new sensor, `sensor.power_outages_battery_runtime`, is added to every entry. It shows
+  `unknown` until a runtime sensor or the estimation inputs are configured in **Configure**
+  (Options Flow) — no re-adding of the integration is required.
+- The card was rebuilt around the PowerWalker UPS visual patterns: title plus „Praca z sieci”
+  pill, highlighted source/outage tiles, a „Czas podtrzymania” tile, a diagnostics-style
+  „Ostatnie awarie” panel, three availability tiles without progress bars and renamed outage
+  statistics („Ostatnio”, „Średnio”, „Łącznie”). The backup-power pill, grid-availability section
+  and the old „Sieć” header label were removed.

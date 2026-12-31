@@ -1,6 +1,6 @@
 # Power Outages
 
-Power Outages watches the electricity supply to your home in Home Assistant. It keeps a history of outages, shows how reliable your supply is over time and can send a notification to your phone.
+Power Outages watches the electricity supply to your home in Home Assistant. It keeps a history of outages, shows how reliable your supply is over time, estimates how long your home energy storage can still carry the house and can send a notification to your phone.
 
 ![Power Outages card in the Halcyon theme](docs/images/power-outages-halcyon.png)
 
@@ -12,7 +12,8 @@ Power Outages watches the electricity supply to your home in Home Assistant. It 
 
 - Works with sensors you already have in Home Assistant — no new hardware or extra sensors.
 - Keeps a history of outages, including their start, end and duration.
-- Shows the current power source, grid availability and backup-power status.
+- Shows the current power source and whether an outage is active, with highlighted tiles when the house runs from storage or during an outage.
+- Shows a **Battery runtime** tile with the estimated hold-up time at the current load — taken from an existing runtime sensor or calculated from battery charge, usable capacity and home load.
 - Shows outage counts, total and average outage time, and supply availability for today, this month and this year.
 - Adds a ready-made **Power Outages** card to your dashboard.
 - Can send push notifications when power is lost, restored or briefly interrupted, and when power has returned during a Home Assistant restart.
@@ -26,11 +27,12 @@ Power Outages watches the electricity supply to your home in Home Assistant. It 
 - A binary sensor that shows whether mains power is present (`on` = power present, `off` = outage). A power or energy sensor in watts or kWh is not suitable.
 - Optional: a binary sensor that shows when your home is running from backup power or a battery.
 - Optional: a notification service for your phone, for example `notify.mobile_app_my_phone`.
+- Optional for the hold-up time tile: an existing battery runtime sensor, or a home load power sensor, a battery state-of-charge sensor and the usable battery capacity. See [Battery runtime](#battery-runtime).
 
 ### HACS or Home Assistant Marketplace
 
 1. Open **HACS → Integrations**, search for **Power Outages** (or add `https://github.com/marcpst/ha-power-outages` as a custom repository of type *Integration*).
-2. Install version **1.1.0**.
+2. Install version **2.0.0**.
 3. Restart Home Assistant when prompted.
 
 ### Manual installation
@@ -44,9 +46,27 @@ Copy the `custom_components/power_outages` folder into your Home Assistant `cust
 3. Choose your mains-power binary sensor.
 4. Optionally choose a backup-power binary sensor. It can be the same kind of sensor you already use to see when the house is running from a battery.
 5. Optionally enter a notification service, for example `notify.mobile_app_my_phone`. Leave it empty to disable notifications from Power Outages.
-6. Finish the setup. Your history and entities are ready immediately.
+6. Optionally fill in the battery runtime inputs described in [Battery runtime](#battery-runtime).
+7. Finish the setup. Your history and entities are ready immediately.
 
-To change these choices later, open **Settings → Devices & services → Power Outages → Configure**. Saving keeps your existing history.
+To change these choices later, open **Settings → Devices & services → Power Outages → Configure**. Saving keeps your existing history and does not require removing or re-adding the integration.
+
+## Battery runtime
+
+The **Battery runtime** tile (`Czas podtrzymania` in Polish) shows how long the home energy storage can carry the house at the current load. It is an estimate of the remaining time at the current load — not a guaranteed runtime. Real hold-up time depends on load changes, battery condition, temperature, reserve settings and inverter behaviour.
+
+The integration fills the tile in this order:
+
+1. **Existing runtime sensor.** If you select a sensor that already reports the hold-up time of the whole home (for example a battery or inverter runtime sensor with unit `s`, `min`, `h` or `d`), the integration uses it and does not run a second estimate. Choose it only when it really describes whole-home backup runtime, not a single device or a UPS.
+2. **Estimate from stored energy and load.** Without a runtime sensor, the integration estimates the time from the current home load in **W or kW**, the battery state of charge in **%**, the usable battery capacity in **kWh** (entered by you — it is never guessed), and optionally:
+   - **Minimum SOC / reserve (%)** — the part of the battery that should not be used; leave it empty for 0 %.
+   - **Conversion efficiency (%)** — applied to the stored energy; leave it empty for 100 % (no conversion loss).
+
+The estimate is `available energy [Wh] / current load [W]`, where available energy is `usable capacity × (SOC − reserve) × efficiency`. For example, 16 kWh usable capacity at 80 % SOC with a 10 % reserve leaves 11.2 kWh; at 2 kW load that is about 5.6 hours.
+
+When the inputs are missing or not trustworthy, the tile shows **—** with **No data** (`Brak danych`): for example when the load or battery sensor is unavailable or reports an unknown value, the unit is unsupported, the capacity is not set, or a value is out of range. When the home load is zero, the tile shows **No load** (`Brak obciążenia`) instead of an infinite time. The integration creates one additional sensor, `sensor.power_outages_battery_runtime`, which exposes the same value together with its source and status attributes; it does not duplicate your existing runtime sensor.
+
+Pick the sensors and enter the capacity in **Settings → Devices & services → Power Outages → Configure** (Options Flow). You do not need to re-add the integration.
 
 ## Add the card to your dashboard
 
@@ -72,7 +92,16 @@ If you run more than one Power Outages integration, see [docs/TECHNICAL.md](docs
 
 Halcyon is the primary look: the card uses Halcyon's own colours, surfaces, shadows, corners, spacing and typography, and follows theme changes immediately without reloading or reconfiguring the card.
 
-Halcyon is optional. Without Halcyon the card uses the standard Home Assistant theme, including its light and dark modes. Every Halcyon style has a Home Assistant fallback, so the card stays readable with any installed theme.
+The card is a single, clear stack in the style of the PowerWalker UPS card:
+
+- **Title and status pill.** The editable title is left-aligned without an icon or subtitle. Directly below it, a pill reads **Running on grid** (`Praca z sieci`) with a green dot while the house runs from the grid; it switches to battery operation during a battery supply.
+- **Power source and outage tiles.** Two tiles share one row. The source tile is highlighted when the house runs from the energy storage, and the outage tile is highlighted while an outage is active; both return to the standard look afterwards. The old backup-power pill and grid-availability strip were removed because these tiles carry that information.
+- **Battery runtime.** A full-width tile styled like the PowerWalker UPS runtime tile, with a large `HH:MM:SS` clock and `h / min / s` labels under the digits. It is highlighted while a value is available and shows **—** with a short message when data is missing.
+- **Recent outages.** A diagnostics-style panel. Every event has a **Start** row and a **Stop** row with the date and time left-aligned in the same column, the duration in `HH:MM:SS` with `h / min / s` labels right-aligned, and a status pill.
+- **Supply availability.** Three tiles for today, the current month and the current year (named dynamically) with an outage summary and a colour-coded status dot. Horizontal progress bars were removed.
+- **Outage statistics.** Three tiles: last outage (date and time on separate lines), average duration (`HH:MM:SS` with unit labels) and total outages with the total time underneath.
+
+Halcyon is optional. Without Halcyon the card uses the standard Home Assistant theme, including its light and dark modes. Every Halcyon style has a Home Assistant fallback, so the card stays readable with any installed theme. On narrow cards the availability and statistics tiles reflow to one column and history dates stay readable without overflow.
 
 ![Power Outages card in the standard Home Assistant light theme](docs/images/power-outages-home-assistant.png)
 
@@ -97,11 +126,23 @@ Restart Home Assistant after installing the integration, refresh your browser an
 
 **A sensor is not accepted during setup.**
 
-Choose an existing binary sensor that is `on` or `off` and reports whether mains power is available. Sensors that report watts, volts or kWh cannot be used as the grid sensor.
+Choose an existing binary sensor that is `on` or `off` and reports whether mains power is available. Sensors that report watts, volts or kWh cannot be used as the grid sensor. For the battery runtime inputs choose existing sensors with units `W`/`kW` (load), `%` (state of charge) or `s`/`min`/`h`/`d` (runtime).
 
-**The card shows "Unknown" or "Unavailable".**
+**The card shows "No data" or "—".**
 
-Check that the selected sensors are available in Home Assistant. If your history store cannot be read, the card shows an explanation instead of invented values.
+Check that the selected sensors are available in Home Assistant and report numeric values. For the runtime tile also make sure the usable battery capacity is entered when you rely on the estimate. If your history store cannot be read, the card shows an explanation instead of invented values.
+
+**The runtime tile shows "No data" instead of a time.**
+
+The integration never invents data. The load or battery sensor may be unavailable or unknown, its unit may be unsupported, the capacity may be missing, or a value may be out of range. Open **Configure** and check the selected entities and values.
+
+**The runtime tile shows "No load".**
+
+The home load sensor reports zero watts, so there is no current draw to divide by. The tile shows **—** instead of an infinite time.
+
+**Is the battery runtime guaranteed?**
+
+No. It is an estimate based on the current load and the configured or measured battery data. Load changes, battery ageing, temperature, reserve settings and inverter behaviour can change the real hold-up time.
 
 **I do not receive notifications.**
 
@@ -121,7 +162,7 @@ Automatically in Home Assistant storage. It is kept when you restart, reload or 
 
 ## Updating
 
-Update Power Outages through HACS or the Home Assistant Marketplace, or replace the integration folder for a manual installation. Restart Home Assistant if prompted. Existing history, settings and unique identifiers are preserved across updates.
+Update Power Outages through HACS or the Home Assistant Marketplace, or replace the integration folder for a manual installation. Restart Home Assistant if prompted. Existing history, settings and unique identifiers are preserved across updates. Your existing configuration keeps working after updating to 2.0.0; optional battery runtime inputs can be added at any time in **Configure**.
 
 ## Credits
 

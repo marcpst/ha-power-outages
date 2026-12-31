@@ -15,7 +15,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.power_outages.const import DOMAIN
+from custom_components.power_outages.const import DOMAIN, VERSION
 from custom_components.power_outages.diagnostics import (
     async_get_config_entry_diagnostics,
 )
@@ -349,16 +349,17 @@ async def test_imported_history_survives_reload_and_diagnostics(
 
     diagnostics = await async_get_config_entry_diagnostics(hass, entry)
     assert diagnostics["domain"] == DOMAIN
-    assert diagnostics["version"] == "1.1.0"
+    assert diagnostics["version"] == VERSION
     assert diagnostics["entry"]["entry_id"] == entry.entry_id
     assert diagnostics["runtime"]["loaded"] is True
     assert diagnostics["runtime"]["grid_state"] == "on"
     assert diagnostics["runtime"]["power_source"] == "grid"
-    assert diagnostics["config"] == {
-        "grid_entity": "binary_sensor.synthetic_grid",
-        "backup_entity": "binary_sensor.synthetic_backup",
-        "notify_service": "mobile_app_synthetic",
-    }
+    assert diagnostics["runtime"]["battery_runtime"]["status"] == "not_configured"
+    assert diagnostics["runtime"]["battery_runtime"]["value"] is None
+    assert diagnostics["config"]["grid_entity"] == "binary_sensor.synthetic_grid"
+    assert diagnostics["config"]["backup_entity"] == "binary_sensor.synthetic_backup"
+    assert diagnostics["config"]["notify_service"] == "mobile_app_synthetic"
+    assert diagnostics["config"]["battery_runtime"]["source"] == "none"
     assert [event["id"] for event in diagnostics["events"]] == ["mig-001", "mig-002"]
     assert diagnostics["stats"]["total_events"] == 2
     assert diagnostics["stats"]["total_seconds"] == 720

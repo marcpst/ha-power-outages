@@ -4,6 +4,72 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## 2.0.0 — 2026-12-31
+
+Card rebuilt around PowerWalker UPS visual patterns with a battery hold-up time tile, estimated
+from an existing runtime sensor or from battery state of charge, usable capacity and current
+home load. Existing outage detection, archive, notifications and statistics are unchanged.
+
+### Added
+
+- Optional battery runtime configuration (setup and Options Flow): existing whole-home runtime
+  sensor (units `s`, `min`, `h`, `d`), home load power sensor (`W`/`kW`), battery state-of-charge
+  sensor (`%`), usable battery capacity (`kWh`), optional minimum SOC / reserve and optional
+  conversion efficiency. Existing entries are migrated automatically (config entry minor version
+  `1` → `2`); no re-adding or history loss.
+- New `sensor.power_outages_battery_runtime` (device class `duration`, unit `s`, unique ID
+  `<entry_id>_battery_runtime`) with `source`, `status`, `estimate` and input attributes. It uses
+  the configured runtime sensor first and otherwise estimates the hold-up time
+  (`available energy [Wh] / current load [W]`), never invents data, reports `no_load` at zero
+  load, rejects invalid units and out-of-range/negative values, and updates through the existing
+  manager dispatcher (no polling, no duplicate runtime entity).
+- New card layout: editable title only plus a „Praca z sieci” pill with a green grid dot;
+  source and outage tiles in one row highlighted with the Halcyon active role when running from
+  the energy storage or during an outage; full-width „Czas podtrzymania” tile matching the
+  PowerWalker runtime tile (large `HH:MM:SS` clock, `h / min / s` labels, estimate tag, `—` with
+  „Brak danych” / „Brak obciążenia” when data is missing); „Ostatnie awarie” diagnostics-style
+  panel with Start/Stop rows, right-aligned duration clocks and status pills; three supply
+  availability tiles with dynamically named periods (today, current month, current year);
+  three statistics tiles „Ostatnio”, „Średnio”, „Łącznie”.
+- English and Polish labels, docs, release notes and translations for the new configuration
+  fields, error messages and the battery runtime entity.
+
+### Changed
+
+- Card visual layer now follows the PowerWalker UPS card: active role tokens (`--halcyon-on`,
+  `--halcyon-on-ink`, `--halcyon-on-shadow`, optional `--hx-g`) with `--primary-color` /
+  `--text-primary-color` Home Assistant fallbacks, label/number/display/code typography roles,
+  Halcyon density multipliers, well/tile/card shadows, semantic status dots and single-column
+  stack. Theme switching remains pure CSS with Home Assistant light/dark fallbacks.
+- History durations, average duration and total outage time are shown as `HH:MM:SS`; average and
+  history durations include `h / min / s` labels aligned under their digits. History Start/Stop
+  dates share one aligned column; statistics show „Ostatnio” as date and time on two lines,
+  „Średnio” as a clock and „Łącznie” as count (e.g. „6 awarii”) with total time underneath.
+- Availability periods are named dynamically („Dzisiaj”, current month name, current year).
+- Options Flow keeps all existing fields and preserves history; diagnostics include the current
+  `battery_runtime` evaluation.
+- Bumped integration and card versions to **2.0.0**.
+
+### Removed
+
+- Header icon, subtitle and the old „Sieć” pill label; header pill is now „Praca z sieci”.
+- „Zasilanie zapasowe” pill and the whole „Dostępność sieci” section.
+- Availability progress bars, the „Czas” history column label and the status column header.
+- „Na podstawie … zakończonych awarii” note and the „Łączny czas” label.
+
+### Tests
+
+- New `tests/test_battery_runtime.py` covers runtime sensor priority and unit conversion,
+  estimation from SOC/capacity/load, reserve and efficiency, W/kW, load/SOC changes, zero load,
+  missing capacity or SOC, invalid units, negative/out-of-range values, unknown/unavailable
+  states, Options Flow changes, migration and non-interference with detection/archive.
+- Rewritten `tests/card-functional.cjs` and `tests/test_card_browser_visual.py` cover the new
+  layout, labels, removed elements, active/inactive tiles, alignment of Start/Stop, durations
+  and `h / min / s` units, three-tile rows, dynamic period names and computed styles against all
+  23 Halcyon/Home Assistant token profiles at 1280, 820, 520 and 380 px.
+
+[2.0.0]: https://github.com/marcpst/ha-power-outages/releases/tag/v2.0.0
+
 ## 1.1.0 — 2026-12-30
 
 Localized notifications, native Halcyon card integration with Home Assistant fallbacks,

@@ -29,6 +29,32 @@ for (const member of ["static getStubConfig(", "static getConfigElement(", "setC
 check(source.includes("class PowerOutagesCardEditor extends HTMLElement"), "visual editor element present");
 check(source.includes("config-changed"), "editor dispatches config-changed");
 
+// Card structure: new layout elements and removal of retired components.
+for (const marker of [
+  'data-role="grid-pill"',
+  'data-role="power-source"',
+  'data-role="outage-status"',
+  'data-role="battery-runtime"',
+  'class="po-panel"',
+  'class="po-terminal"',
+  'class="po-event-times"',
+  'po-event-duration',
+  'class="po-availability"',
+  'class="po-stats"',
+  'class="po-clock',
+]) {
+  check(source.includes(marker), `card renders ${marker}`);
+}
+for (const retired of ["po-brand", "po-subtitle", "po-status-strip", "po-meter", "source-pill", "grid-availability", "backup-power", "Dostępność sieci", "Zasilanie zapasowe", "Początek", "Koniec"]) {
+  check(!source.includes(retired), `retired card element removed: ${retired}`);
+}
+check(source.includes('power_pill_grid: "Praca z sieci"') && source.includes('power_pill_grid: "Running on grid"'), "grid operation pill strings in both languages");
+check(source.includes('runtime_label: "Czas podtrzymania"') && source.includes('runtime_label: "Backup runtime"'), "battery runtime tile label in both languages");
+check(source.includes('stat_last: "Ostatnio"') && source.includes('stat_average: "Średnio"') && source.includes('stat_total: "Łącznie"'), "Polish statistics labels");
+check(source.includes('runtime_no_load: "Brak obciążenia"') && source.includes('runtime_no_data: "Brak danych"'), "runtime empty-state messages");
+check(source.includes("formatHms(") && source.includes("clockParts("), "HH:MM:SS clock formatting present");
+check(source.includes("calendarFor(") && source.includes("periodLabel(") && source.includes("Array.isArray(s.months)"), "dynamic month and year period labels");
+
 const expectedDist = source.replace('"__PO_STYLES__"', `\`${css}\``);
 check(dist === expectedDist, "dist is built from src JavaScript and CSS without drift");
 check(!dist.includes("__PO_STYLES__"), "style placeholder replaced in dist");
@@ -39,7 +65,7 @@ try {
 }
 
 const optionalUses = [...css.matchAll(/var\(\s*--(?:halcyon|hx)-[a-z0-9-]+/gi)];
-check(optionalUses.length >= 30, "Halcyon token integration is present");
+check(optionalUses.length >= 40, "Halcyon token integration is present");
 for (const match of optionalUses) {
   const after = css.slice(match.index + match[0].length);
   check(/^\s*,/.test(after), `optional token lacks fallback: ${match[0]}var(...)`);
@@ -49,16 +75,23 @@ for (const token of ["--halcyon-surface", "--halcyon-surface-2", "--halcyon-surf
 }
 check(/ha-card\.po-card[\s\S]*?container-type:\s*inline-size/.test(css), "card is a local query container");
 check(/container-name:\s*po-card/.test(css), "card container has a name");
+check(/container-name:\s*po-tile/.test(css), "data tiles are local query containers");
 check(/zoom:\s*var\(--halcyon-zoom,\s*1\)/.test(css), "Halcyon zoom token has a neutral fallback");
-check(/@container\s+po-card\b/.test(css) && /@container\s+po-editor\b/.test(css), "layout responds to local container queries");
-check(/@container\s+po-card\s+\(min-width:\s*760px\)/.test(css) && /\.po-layout\s*\{/.test(css) && /\.po-col\s*\{/.test(css), "desktop two-column layout is defined with local containers");
+check(/@container\s+po-card\b/.test(css) && /@container\s+po-tile\b/.test(css) && /@container\s+po-editor\b/.test(css), "layout responds to local container queries");
+check(/\.po-hero\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/.test(css), "status tiles share one row");
+check(/\.po-availability\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/.test(css), "three availability tiles form one row");
+check(/\.po-stats\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/.test(css), "three statistics tiles form one row");
+check(/\.po-tile--active\s*\{[^}]*background-color:\s*var\(--po-on\)[^}]*background-image:\s*var\(--po-active-gradient\)[^}]*box-shadow:\s*var\(--po-active-shadow\)[^}]*color:\s*var\(--po-on-ink\)/.test(css), "Halcyon active role drives highlighted tiles");
+check(/--po-on-ink:\s*var\(--halcyon-on-ink,\s*var\(--halcyon-ink,\s*var\(--text-primary-color,\s*var\(--po-ink\)\)\)\)/.test(css), "active ink falls back from Halcyon to HA text colour");
+check(/--po-live-dot:\s*var\(--halcyon-green,\s*var\(--success-color/.test(css), "green grid pill dot has a theme-aware fallback chain");
 check(/\.po-editor[^{]*:focus-visible|input:focus-visible|select:focus-visible|\.po-field input:focus-visible/.test(css), "theme-aware keyboard focus styles are defined");
-check(/\.po-card[^}]*:hover|:hover[^}]*var\(--po-surface-raised/.test(css), "theme-aware hover styles are defined");
+check(/\.po-tile:not\(\.po-tile--active\):hover|\.po-period:hover|--po-surface-raised/.test(css), "theme-aware hover styles are defined");
 check(/--po-fw-number:\s*calc\(var\(--halcyon-number-weight,\s*var\(--halcyon-num-weight/.test(css), "numeric weight reads Halcyon tokens with fallback");
 check(/--po-gap:\s*calc\(12px \* var\(--halcyon-gap,\s*1\)\)/.test(css) && /--po-pad:\s*calc\(16px \* var\(--halcyon-pad,\s*1\)\)/.test(css), "Halcyon density multipliers have neutral fallbacks");
 check(/--po-tone-grid:\s*var\(--halcyon-blue/.test(css) && /--po-tone-battery:\s*var\(--halcyon-yellow/.test(css) && /--po-tone-outage:\s*var\(--halcyon-red/.test(css) && /--po-tone-ok:\s*var\(--halcyon-green/.test(css), "semantic accents follow Halcyon tokens");
 check(css.includes("prefers-reduced-motion"), "reduced motion query present");
-check(!/--halcyon-(?:font|text|surface)/.test(source), "JavaScript does not detect or require Halcyon");
+check(css.includes("forced-colors: active"), "forced colours query present");
+check(!/--halcyon-(?:font|text|surface|on|grid|accent)/.test(source), "JavaScript does not detect or require Halcyon");
 
 // The card is strictly read-only: no network, no service calls, no external imports.
 check(!/\bfetch\s*\(|XMLHttpRequest|EventSource|new WebSocket|\.callService\s*\(|\.callWS\s*\(/.test(source), "no network or Home Assistant service calls in source");
@@ -83,10 +116,10 @@ for (const [name, file] of [["README.md", readme], ["README.pl.md", readmePl]]) 
   check(file.includes("[CREDITS.md](CREDITS.md)"), `${name} links CREDITS.md`);
   check(file.includes("(LICENSE)"), `${name} links the licence`);
 }
-for (const section of ["## What you get", "## Installation", "### Requirements", "### HACS or Home Assistant Marketplace", "### Manual installation", "## Configuration", "## Add the card to your dashboard", "## Appearance", "## Notifications", "## FAQ and troubleshooting", "## Updating", "## Credits", "## License"]) {
+for (const section of ["## What you get", "## Installation", "### Requirements", "### HACS or Home Assistant Marketplace", "### Manual installation", "## Configuration", "## Battery runtime", "## Add the card to your dashboard", "## Appearance", "## Notifications", "## FAQ and troubleshooting", "## Updating", "## Credits", "## License"]) {
   check(readme.includes(section), `README section ${section}`);
 }
-for (const section of ["## Najważniejsze funkcje", "## Instalacja", "### Wymagania", "### HACS lub Home Assistant Marketplace", "### Instalacja ręczna", "## Konfiguracja", "## Dodanie karty do dashboardu", "## Wygląd", "## Powiadomienia", "## Najczęstsze pytania i rozwiązywanie problemów", "## Aktualizacja", "## Podziękowania", "## Licencja"]) {
+for (const section of ["## Najważniejsze funkcje", "## Instalacja", "### Wymagania", "### HACS lub Home Assistant Marketplace", "### Instalacja ręczna", "## Konfiguracja", "## Czas podtrzymania", "## Dodanie karty do dashboardu", "## Wygląd", "## Powiadomienia", "## Najczęstsze pytania i rozwiązywanie problemów", "## Aktualizacja", "## Podziękowania", "## Licencja"]) {
   check(readmePl.includes(section), `Polish README section ${section}`);
 }
 const headings = (text) => [...text.matchAll(/^(#+) /gm)].map((match) => match[1].length);
@@ -98,7 +131,7 @@ for (const file of [readme, readmePl]) {
   check((file.match(/^```/gm) || []).length === 2, "README has one short optional YAML example");
 }
 check(credits.includes(halcyonRepo) && credits.includes("M1ck0") && credits.includes(mainShot), "CREDITS.md attributes Halcyon with author, repository and screenshot");
-check(read("docs/release-notes/1.1.0.en.md").includes(halcyonRepo) && read("docs/release-notes/1.1.0.pl.md").includes(halcyonRepo), "release notes credit Halcyon in both languages");
+check(read(`docs/release-notes/${pkg.version}.en.md`).includes(halcyonRepo) && read(`docs/release-notes/${pkg.version}.pl.md`).includes(halcyonRepo), "release notes credit Halcyon in both languages");
 check(changelog.includes(`## ${pkg.version} — `), "CHANGELOG contains the current version");
 check(read("LICENSE").includes("MIT License"), "LICENSE is MIT");
 
@@ -107,4 +140,4 @@ if (problems.length) {
   for (const problem of problems) console.error(` - ${problem}`);
   process.exit(1);
 }
-console.log(`OK Power Outages Card ${pkg.version}: source/dist integrity, Halcyon fallbacks, editor and read-only surface validated (${optionalUses.length} token uses)`);
+console.log(`OK Power Outages Card ${pkg.version}: source/dist integrity, Halcyon fallbacks, new layout, editor and read-only surface validated (${optionalUses.length} token uses)`);

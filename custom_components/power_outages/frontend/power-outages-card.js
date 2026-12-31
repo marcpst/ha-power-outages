@@ -1,7 +1,7 @@
 /* Power Outages Card — dedicated read-only Lovelace card for the Power Outages integration.
  * Visual layer follows Halcyon tokens when a theme provides them and keeps complete
  * Home Assistant / local fallbacks. No runtime dependencies, network calls or service calls. */
-const CARD_VERSION = "1.1.0";
+const CARD_VERSION = "2.0.0";
 const CARD_TYPE = "power-outages-card";
 const EDITOR_TYPE = "power-outages-card-editor";
 const STYLE = `/* Power Outages Card — semantic visual layer for Halcyon and plain Home Assistant themes.
@@ -11,18 +11,21 @@ const STYLE = `/* Power Outages Card — semantic visual layer for Halcyon and p
   /* Native type primitives: Home Assistant first, local fallback last. */
   --po-font-base: var(--ha-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
   --po-font-heading-base: var(--ha-font-family-heading, var(--po-font-base));
+  --po-font-code-base: var(--ha-font-family-code, ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace);
   --po-fs-xs: var(--ha-font-size-xs, 10px);
   --po-fs-s: var(--ha-font-size-s, 12px);
   --po-fs-m: var(--ha-font-size-m, 14px);
   --po-fs-l: var(--ha-font-size-l, 16px);
   --po-fs-xl: var(--ha-font-size-xl, 20px);
+  --po-fs-4xl: var(--ha-font-size-4xl, 32px);
   --po-lh-condensed: var(--ha-line-height-condensed, 1.2);
   --po-lh-normal: var(--ha-line-height-normal, 1.5);
 
   /* Typography roles: Halcyon font/shape/weight tokens -> Home Assistant -> local. */
   --po-font-role: var(--halcyon-font, var(--po-font-base));
   --po-font-heading-role: var(--halcyon-font-display, var(--po-font-heading-base));
-  --po-font-number-role: var(--halcyon-number-font, var(--halcyon-num-font, var(--po-font-heading-base)));
+  --po-font-number-role: var(--halcyon-number-font, var(--halcyon-num-font, var(--halcyon-font-display, var(--po-font-heading-base))));
+  --po-font-code-role: var(--halcyon-font-mono, var(--po-font-code-base));
   --po-label-font: var(--halcyon-label-font, var(--po-font-base));
   --po-fw-body: calc(var(--ha-font-weight-body, var(--ha-font-weight-normal, 400)) + var(--halcyon-weight-shift, 0));
   --po-fw-medium: calc(var(--ha-font-weight-medium, 500) + var(--halcyon-weight-shift, 0));
@@ -53,10 +56,15 @@ const STYLE = `/* Power Outages Card — semantic visual layer for Halcyon and p
   --po-accent-pressed: var(--halcyon-accent-3, var(--po-accent-hover));
   --po-accent-ink: var(--halcyon-accent-text, var(--primary-color, var(--po-accent)));
   --po-focus: var(--halcyon-accent-text, var(--primary-color, var(--po-accent)));
-  --po-on: var(--halcyon-on, var(--state-active-color, var(--primary-color, var(--po-accent))));
+
+  /* Active role shared by highlighted tiles: Halcyon "on" tokens with HA/primary fallback. */
+  --po-on: var(--halcyon-on, var(--primary-color, var(--po-accent)));
   --po-on-ink: var(--halcyon-on-ink, var(--halcyon-ink, var(--text-primary-color, var(--po-ink))));
   --po-active-gradient: var(--hx-g, none);
   --po-active-shadow: var(--halcyon-on-shadow, none);
+  --po-active-hover: color-mix(in srgb, var(--po-on) 90%, var(--po-ink));
+  --po-active-pressed: color-mix(in srgb, var(--po-on) 84%, var(--po-ink));
+  --po-surface-pressed: color-mix(in srgb, var(--po-on) 18%, var(--po-surface-raised));
 
   /* Semantic accents: Halcyon status tokens -> semantic Home Assistant colours -> local. */
   --po-tone-grid: var(--halcyon-blue, var(--info-color, var(--primary-color, #2f6fa8)));
@@ -69,18 +77,19 @@ const STYLE = `/* Power Outages Card — semantic visual layer for Halcyon and p
   --po-tone-outage-text: color-mix(in srgb, var(--po-tone-outage) 55%, var(--po-ink-strong));
   --po-tone-ok-text: color-mix(in srgb, var(--po-tone-ok) 55%, var(--po-ink-strong));
   --po-tone-neutral-text: color-mix(in srgb, var(--po-tone-neutral) 75%, var(--po-ink-strong));
-  --po-meter-track: var(--po-surface-well);
+  --po-live-dot: var(--halcyon-green, var(--success-color, #2b8a5f));
 
   /* Shape, depth and density. */
   --po-radius-card: var(--ha-card-border-radius, calc(22px * var(--halcyon-round, 1)));
   --po-radius-tile: calc(20px * var(--halcyon-round, 1));
   --po-radius-control: calc(12px * var(--halcyon-round, 1));
+  --po-radius-small: calc(var(--po-radius-tile) * 0.55);
   --po-radius-pill: calc(var(--halcyon-pill, 999px) * var(--halcyon-round, 1));
   --po-radius-badge: var(--ha-badge-border-radius, var(--po-radius-pill));
   --po-border-width: var(--halcyon-line-width, var(--ha-card-border-width, 1px));
   --po-card-shadow: var(--halcyon-card-shadow, var(--ha-card-box-shadow, none));
   --po-tile-shadow: var(--halcyon-tile-shadow, none);
-  --po-well-shadow: var(--halcyon-well-shadow, none);
+  --po-well-shadow: var(--halcyon-well-shadow, var(--halcyon-tile-shadow, none));
   --po-gap: calc(12px * var(--halcyon-gap, 1));
   --po-pad: calc(16px * var(--halcyon-pad, 1));
   --po-glass-depth: max(0, calc(var(--halcyon-blur, 1) - 1));
@@ -123,536 +132,779 @@ ha-card.po-card {
 .po-shell {
   display: flex;
   flex-direction: column;
-  gap: calc(var(--po-gap) * 1.1);
-  padding: var(--po-pad);
+  width: 100%;
   min-width: 0;
+  padding-block: calc(22px * var(--halcyon-pad, 1));
+  padding-inline: calc(clamp(10px, 5.64cqw, 22px) * var(--halcyon-pad, 1));
 }
 
-.po-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: calc(var(--po-gap) * 1.1);
-  align-items: start;
-  min-width: 0;
-}
-.po-col {
-  display: flex;
-  flex-direction: column;
-  gap: calc(var(--po-gap) * 1.1);
-  min-width: 0;
-  container-type: inline-size;
-  container-name: po-col;
-}
-@container po-card (min-width: 760px) {
-  .po-layout {
-    grid-template-columns: minmax(0, 0.86fr) minmax(0, 1.14fr);
-    gap: var(--po-gap);
-  }
-}
-
-/* Header */
+/* Header: title left, then a row of independent status pills underneath. */
 .po-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: calc(clamp(6px, 3.1cqw, 12px) * var(--halcyon-gap, 1));
   min-width: 0;
+  min-height: 48px;
+  margin: 0 0 calc(clamp(4px, 2.4cqw, 8px) * var(--halcyon-gap, 1));
 }
-.po-head-main {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-.po-head-text { min-width: 0; }
-.po-brand {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 auto;
-  width: 36px;
-  height: 36px;
-  border-radius: var(--po-radius-control);
-  color: var(--po-accent-ink);
-  background-color: color-mix(in srgb, var(--po-accent) 14%, transparent);
-  background-image: var(--po-active-gradient);
-  box-shadow: var(--po-active-shadow);
-}
-.po-brand svg { width: 20px; height: 20px; }
 .po-title {
   margin: 0;
+  min-width: 0;
+  flex: 1 1 0;
+  color: var(--po-ink);
   font-family: var(--po-font-heading-role);
-  font-size: var(--ha-font-size-xl, 20px);
+  font-size: var(--po-fs-xl);
   font-weight: var(--po-fw-title);
+  line-height: var(--po-lh-condensed);
   letter-spacing: var(--po-letter-title);
-  line-height: 1.2;
-  color: var(--po-ink-strong);
   overflow-wrap: anywhere;
 }
-.po-subtitle {
-  margin: 2px 0 0;
-  color: var(--po-ink-muted);
-  font-size: var(--ha-font-size-s, 12px);
+.po-top-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: calc(clamp(2px, 1.3cqw, 8px) * var(--halcyon-gap, 1));
+  flex-wrap: wrap;
+  min-width: 0;
+  margin: 0 0 calc(clamp(10px, 4.1cqw, 16px) * var(--halcyon-gap, 1));
+  font-size: calc(var(--po-fs-m) * 0.9285714286);
 }
 .po-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  flex: 0 0 auto;
-  padding: 5px 10px;
+  gap: calc(clamp(4px, 1.4cqw, 6px) * var(--halcyon-gap, 1));
+  min-height: 28px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0 calc(clamp(3px, 2.1cqw, 11px) * var(--halcyon-pad, 1));
+  border: 0;
   border-radius: var(--po-radius-pill);
-  border: 1px solid color-mix(in srgb, currentColor 26%, transparent);
-  background: color-mix(in srgb, currentColor 11%, transparent);
+  background: var(--po-surface-tile);
+  box-shadow: var(--po-well-shadow);
+  color: var(--po-ink-muted);
   font-family: var(--po-label-font);
-  font-size: var(--ha-font-size-s, 12px);
-  font-weight: var(--po-fw-semibold);
+  font-size: clamp(var(--po-fs-xs), 4.3cqw, calc(var(--po-fs-m) * 0.9285714286));
+  font-weight: var(--po-fw-medium);
+  line-height: var(--po-lh-condensed);
   letter-spacing: var(--po-letter-label);
   text-transform: var(--po-label-case);
   white-space: nowrap;
-  box-shadow: var(--po-tile-shadow);
 }
-.po-dot {
-  width: 7px;
-  height: 7px;
+.po-pill-text { min-width: 0; color: inherit; overflow-wrap: normal; }
+.po-pill-dot {
+  flex: none;
+  width: clamp(4px, 1.4cqw, 6px);
+  height: clamp(4px, 1.4cqw, 6px);
   border-radius: 50%;
-  background: currentColor;
-  box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 22%, transparent);
+  background: var(--po-ink-muted);
 }
-.po-tone-grid { color: var(--po-tone-grid-text); }
-.po-tone-battery { color: var(--po-tone-battery-text); }
-.po-tone-outage { color: var(--po-tone-outage-text); }
-.po-tone-ok { color: var(--po-tone-ok-text); }
-.po-tone-neutral { color: var(--po-tone-neutral-text); }
-.po-tone-grid .po-dot { background: var(--po-tone-grid); }
-.po-tone-battery .po-dot { background: var(--po-tone-battery); }
-.po-tone-outage .po-dot { background: var(--po-tone-outage); }
-.po-tone-ok .po-dot { background: var(--po-tone-ok); }
-.po-tone-neutral .po-dot { background: var(--po-tone-neutral); }
+.po-pill--ok .po-pill-dot { background: var(--po-live-dot); }
+.po-pill--battery { color: var(--po-ink-strong); font-weight: var(--po-fw-semibold); }
+.po-pill--battery .po-pill-dot { background: var(--po-tone-battery); }
+.po-pill--neutral .po-pill-dot { background: var(--po-ink-muted); }
 
-/* Hero tiles */
+/* Hero tiles: power source and outage state. */
 .po-hero {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--po-gap);
+  gap: calc(clamp(8px, 2.2cqw, 12px) * var(--halcyon-gap, 1));
+  min-width: 0;
 }
 .po-tile {
+  position: relative;
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
   gap: 5px;
   min-width: 0;
-  padding: calc(var(--po-pad) * 0.85);
+  min-height: 132px;
+  padding: calc(clamp(8px, 8cqw, 11px) * var(--halcyon-pad, 1)) calc(clamp(8px, 9cqw, 13px) * var(--halcyon-pad, 1));
+  border: 0;
   border-radius: var(--po-radius-tile);
-  border: 1px solid var(--po-line-soft);
-  background: var(--po-surface-tile);
+  background-color: var(--po-surface-tile);
+  background-image: none;
+  color: var(--po-ink);
   box-shadow: var(--po-tile-shadow);
+  container-type: inline-size;
+  container-name: po-tile;
+  overflow: hidden;
+  transition: background-color 0.25s ease, color 0.25s ease, box-shadow 0.25s ease;
 }
-.po-tile--live {
-  border-color: color-mix(in srgb, var(--po-tone-outage) 38%, var(--po-line-soft));
-  background: color-mix(in srgb, var(--po-tone-outage) 6%, var(--po-surface-tile));
-}
-.po-tile-label {
-  color: var(--po-ink-secondary);
+.po-tile-head {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(7px * var(--halcyon-gap, 1));
+  min-width: 0;
+  max-width: 100%;
+  color: var(--po-ink-muted);
   font-family: var(--po-label-font);
-  font-size: var(--ha-font-size-s, 12px);
+  font-size: var(--po-fs-m);
   font-weight: var(--po-fw-medium);
+  line-height: 1.25;
   letter-spacing: var(--po-letter-label);
   text-transform: var(--po-label-case);
 }
+.po-tile-icon { width: 18px; height: 18px; flex: none; }
+.po-tile-name { min-width: 0; overflow-wrap: anywhere; }
 .po-tile-value {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  color: inherit;
   font-family: var(--po-font-heading-role);
-  font-size: clamp(20px, 1.1cqw + 15px, 26px);
-  font-weight: var(--po-fw-title);
-  letter-spacing: var(--po-letter-title);
-  line-height: 1.15;
+  font-size: clamp(calc(var(--po-fs-xl) * 1.05), 20cqw, var(--po-fs-4xl, 32px));
+  font-weight: var(--po-fw-number);
+  line-height: 1;
+  letter-spacing: var(--po-letter-number);
   overflow-wrap: anywhere;
 }
-.po-tile-value > span { min-width: 0; }
-.po-tile-icon { width: 22px; height: 22px; flex: 0 0 auto; }
 .po-tile-sub {
   color: var(--po-ink-secondary);
-  font-size: var(--ha-font-size-s, 12px);
+  font-family: var(--po-font-role);
+  font-size: var(--po-fs-s);
+  font-weight: var(--po-fw-body);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 
-/* Secondary status strip: grid availability and backup power */
-.po-status-strip {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--po-gap);
+/* Active role: highlighted source/outage tiles and the available runtime tile. */
+.po-tile--active {
+  background-color: var(--po-on);
+  background-image: var(--po-active-gradient);
+  box-shadow: var(--po-active-shadow);
+  color: var(--po-on-ink);
 }
-.po-status-chip {
+.po-tile--active .po-tile-head,
+.po-tile--active .po-tile-value,
+.po-tile--active .po-tile-sub {
+  color: var(--po-on-ink);
+}
+
+/* Runtime tile: full-width digital clock with h / min / s under the digits. */
+.po-runtime-tile {
+  --po-runtime-ink: var(--po-ink);
+  margin-top: calc(clamp(8px, 2.2cqw, 12px) * var(--halcyon-gap, 1));
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  width: 100%;
+  min-height: 96px;
+  color: var(--po-runtime-ink);
+}
+.po-runtime-tile.po-tile--active { --po-runtime-ink: var(--po-on-ink); }
+.po-runtime-tile .po-tile-head,
+.po-runtime-tile .po-tile-name,
+.po-runtime-tag { color: var(--po-runtime-ink); }
+.po-runtime-tag {
+  margin-left: auto;
+  flex: none;
+  font-size: var(--po-fs-xs);
+  font-weight: var(--po-fw-medium);
+  letter-spacing: var(--po-letter-label);
+  text-transform: var(--po-label-case);
+  line-height: 1.25;
+}
+.po-runtime-clock {
+  --po-clock-size: clamp(calc(var(--po-fs-xl) * 1.55), 11cqw, calc(var(--po-fs-xl) * 2.1));
+  margin: auto 0;
+  width: 100%;
+}
+.po-runtime-empty {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-  padding: 8px calc(var(--po-pad) * 0.7);
-  border-radius: var(--po-radius-control);
-  border: 1px solid var(--po-line-soft);
-  background: var(--po-surface-tile);
-  box-shadow: var(--po-tile-shadow);
+  justify-content: center;
+  width: 100%;
+  min-height: calc(var(--po-fs-xl) * 1.55);
+  margin: auto 0 0;
+  color: var(--po-runtime-ink);
+  font-family: var(--po-font-number-role);
+  font-size: clamp(calc(var(--po-fs-xl) * 1.55), 11cqw, calc(var(--po-fs-xl) * 2.1));
+  font-weight: var(--po-fw-body);
+  line-height: 1;
 }
-.po-chip-label {
-  color: var(--po-ink-muted);
-  font-size: var(--ha-font-size-s, 12px);
-  overflow-wrap: anywhere;
+.po-runtime-message {
+  display: block;
+  width: 100%;
+  margin: 0 0 2px;
+  color: var(--po-runtime-ink);
+  font-family: var(--po-font-role);
+  font-size: var(--po-fs-s);
+  font-weight: var(--po-fw-medium);
+  line-height: 1.3;
+  text-align: center;
 }
-.po-chip-value {
-  display: inline-flex;
+
+/* Shared clock: HH : MM : SS with unit labels centred under each pair of digits. */
+.po-clock {
+  display: inline-grid;
+  grid-template-columns: max-content auto max-content auto max-content;
+  align-items: start;
+  justify-content: center;
+  column-gap: clamp(2px, 1.2cqw, 5px);
+  font-family: var(--po-font-number-role);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  color: inherit;
+}
+.po-clock-part {
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 6px;
-  font-size: var(--ha-font-size-s, 12px);
-  font-weight: var(--po-fw-semibold);
-  text-align: right;
-  overflow-wrap: anywhere;
+  gap: 2px;
+  min-width: 2ch;
 }
-.po-chip-value .po-dot { flex: 0 0 auto; width: 6px; height: 6px; }
+.po-clock-digits,
+.po-clock-sep {
+  font-family: var(--po-font-number-role);
+  font-size: var(--po-clock-size, var(--po-fs-xl));
+  font-weight: var(--po-fw-number);
+  line-height: 1;
+  letter-spacing: var(--po-letter-number);
+  color: inherit;
+  white-space: nowrap;
+}
+.po-clock-label {
+  color: inherit;
+  font-family: var(--po-label-font);
+  font-size: var(--po-fs-xs);
+  font-weight: var(--po-fw-medium);
+  line-height: 1;
+  letter-spacing: var(--po-letter-label);
+  text-align: center;
+  white-space: nowrap;
+}
 
 /* Sections */
+.po-content {
+  display: flex;
+  flex-direction: column;
+  gap: calc(16px * var(--halcyon-gap, 1));
+  min-width: 0;
+  margin-top: calc(clamp(10px, 4.1cqw, 16px) * var(--halcyon-gap, 1));
+}
 .po-section {
   display: flex;
   flex-direction: column;
-  gap: calc(var(--po-gap) * 0.65);
+  gap: calc(10px * var(--halcyon-gap, 1));
   min-width: 0;
 }
 .po-section-title {
   margin: 0;
   color: var(--po-ink-muted);
   font-family: var(--po-label-font);
-  font-size: var(--ha-font-size-xs, 11px);
+  font-size: var(--po-fs-xs);
   font-weight: var(--po-fw-semibold);
+  line-height: var(--po-lh-condensed);
   letter-spacing: var(--po-letter-label);
   text-transform: var(--po-label-case);
 }
-.po-stats {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--po-gap);
-}
-.po-stat {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-  padding: calc(var(--po-pad) * 0.75) calc(var(--po-pad) * 0.8);
-  border-radius: var(--po-radius-tile);
-  border: 1px solid var(--po-line-soft);
-  background: var(--po-surface-tile);
-  box-shadow: var(--po-tile-shadow);
-}
-.po-stat-label {
-  color: var(--po-ink-muted);
-  font-size: var(--ha-font-size-s, 12px);
-  overflow-wrap: anywhere;
-}
-.po-stat-value {
-  color: var(--po-ink-strong);
-  font-weight: var(--po-fw-semibold);
-  line-height: 1.25;
-  overflow-wrap: anywhere;
-}
-.po-stat-value--datetime {
-  font-family: var(--po-font-heading-role);
-  font-size: var(--ha-font-size-l, 16px);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: var(--po-letter-number);
-}
-.po-stat-value--duration {
-  font-family: var(--po-font-heading-role);
-  font-size: var(--ha-font-size-l, 16px);
-  letter-spacing: var(--po-letter-title);
-}
-.po-stat-value--number {
-  font-family: var(--po-font-number-role);
-  font-size: var(--ha-font-size-xl, 20px);
-  font-weight: var(--po-fw-number);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: var(--po-letter-number);
-}
-.po-stat-value--empty { color: var(--po-ink-muted); }
-.po-stat-sub {
-  color: var(--po-ink-secondary);
-  font-size: var(--ha-font-size-s, 12px);
-  overflow-wrap: anywhere;
-}
 
-/* Availability */
-.po-periods {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--po-gap);
-}
-.po-period {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+/* Recent outages: native diagnostics-style panel with a recessed terminal body. */
+.po-panel {
   min-width: 0;
-  padding: calc(var(--po-pad) * 0.75) calc(var(--po-pad) * 0.8);
   border-radius: var(--po-radius-tile);
-  border: 1px solid var(--po-line-soft);
   background: var(--po-surface-tile);
   box-shadow: var(--po-tile-shadow);
 }
-.po-period-head {
+.po-panel-head {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 6px;
-  color: var(--po-ink-muted);
-  font-size: var(--ha-font-size-s, 12px);
-  font-weight: var(--po-fw-medium);
-}
-.po-period-caption {
-  color: var(--po-ink-muted);
-  font-size: var(--ha-font-size-xs, 11px);
-  font-weight: var(--po-fw-body);
-  white-space: nowrap;
-}
-.po-period-pct {
-  color: var(--po-ink-strong);
-  font-family: var(--po-font-number-role);
-  font-size: clamp(22px, 1.4cqw + 16px, 28px);
-  font-weight: var(--po-fw-number);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: var(--po-letter-number);
-  line-height: 1.1;
-  white-space: nowrap;
-}
-.po-period-pct--empty { color: var(--po-ink-muted); }
-.po-meter {
-  display: block;
-  height: 6px;
-  border-radius: 999px;
-  background: var(--po-meter-track);
-  overflow: hidden;
-  box-shadow: var(--po-well-shadow);
-}
-.po-meter-fill {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--po-tone-ok);
-  transition: width 240ms ease;
-}
-.po-meter-fill--warn { background: var(--po-tone-battery); }
-.po-meter-fill--bad { background: var(--po-tone-outage); }
-.po-meter-fill--neutral { background: var(--po-tone-neutral); }
-.po-meter--empty .po-meter-fill { opacity: 0; }
-.po-period-sub {
-  color: var(--po-ink-secondary);
-  font-size: var(--ha-font-size-s, 12px);
-  overflow-wrap: anywhere;
-}
-.po-notes {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin: 0;
-  padding: 8px 10px;
-  list-style: none;
-  border-radius: var(--po-radius-control);
-  border: 1px solid color-mix(in srgb, var(--po-tone-battery) 26%, transparent);
-  background: color-mix(in srgb, var(--po-tone-battery) 9%, transparent);
-  color: var(--po-ink-secondary);
-  font-size: var(--ha-font-size-s, 12px);
-}
-.po-notes li { display: flex; align-items: flex-start; gap: 6px; }
-.po-note-icon { width: 15px; height: 15px; flex: 0 0 auto; margin-top: 1px; color: var(--po-tone-battery-text); }
-
-/* History */
-.po-table {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  border-radius: var(--po-radius-tile);
-  border: 1px solid var(--po-line-soft);
-  background: var(--po-surface-tile);
-  box-shadow: var(--po-tile-shadow);
-  overflow: hidden;
-}
-.po-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1.35fr) minmax(0, 0.9fr) auto;
-  gap: 10px;
   align-items: center;
-  padding: 9px calc(var(--po-pad) * 0.75);
-  font-size: var(--ha-font-size-s, 12px);
+  gap: calc(10px * var(--halcyon-gap, 1));
+  min-height: 56px;
+  padding: calc(10px * var(--halcyon-pad, 1)) calc(14px * var(--halcyon-pad, 1));
+  border-radius: var(--po-radius-tile) var(--po-radius-tile) 0 0;
+  color: var(--po-ink-strong);
+}
+.po-terminal-prompt {
+  flex: none;
+  color: var(--po-accent-ink);
+  font-family: var(--po-font-code-role);
+  font-size: var(--po-fs-m);
+  font-weight: var(--po-fw-bold);
+  letter-spacing: -0.04em;
+}
+.po-panel-title {
+  margin: 0;
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--po-ink-strong);
+  font-family: var(--po-font-heading-role);
+  font-size: var(--po-fs-m);
+  font-weight: var(--po-fw-title);
+  line-height: var(--po-lh-condensed);
+  letter-spacing: var(--po-letter-title);
+  overflow-wrap: anywhere;
+}
+.po-terminal {
+  min-width: 0;
+  padding: calc(13px * var(--halcyon-pad, 1)) calc(10px * var(--halcyon-pad, 1)) calc(11px * var(--halcyon-pad, 1));
+  border-top: var(--po-border-width) solid var(--po-line);
+  border-radius: 0 0 var(--po-radius-tile) var(--po-radius-tile);
+  background: var(--po-surface-well);
+  color: var(--po-ink-muted);
+  font-family: var(--po-font-role);
+  font-size: var(--po-fs-s);
+  line-height: 1.45;
+}
+.po-event-list { display: flex; flex-direction: column; min-width: 0; }
+.po-event {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: calc(12px * var(--halcyon-gap, 1));
+  min-width: 0;
+  margin: 0;
+  padding: calc(8px * var(--halcyon-pad, 1)) calc(6px * var(--halcyon-pad, 1));
+  border-radius: var(--po-radius-small);
+}
+.po-event + .po-event { border-top: 1px solid var(--po-line); }
+.po-event-times {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  column-gap: calc(10px * var(--halcyon-gap, 1));
+  row-gap: 2px;
   min-width: 0;
 }
-.po-row + .po-row { border-top: 1px solid var(--po-line-soft); }
-.po-row--head {
-  color: var(--po-ink-secondary);
-  background: color-mix(in srgb, var(--po-hi) 4%, transparent);
+.po-event-key {
+  min-width: 0;
+  color: var(--po-ink-muted);
   font-family: var(--po-label-font);
-  font-size: var(--ha-font-size-xs, 11px);
-  font-weight: var(--po-fw-semibold);
+  font-size: var(--po-fs-xs);
+  font-weight: var(--po-fw-medium);
+  line-height: 1.45;
   letter-spacing: var(--po-letter-label);
   text-transform: var(--po-label-case);
-}
-.po-cell { min-width: 0; overflow-wrap: anywhere; }
-.po-cell--start, .po-cell--end {
-  color: var(--po-ink-secondary);
-  font-variant-numeric: tabular-nums;
-}
-.po-cell--duration {
-  color: var(--po-ink-strong);
-  font-variant-numeric: tabular-nums;
-  font-weight: var(--po-fw-medium);
   white-space: nowrap;
 }
-.po-cell--status { text-align: right; }
+.po-event-value {
+  min-width: 0;
+  color: var(--po-ink);
+  font-family: var(--po-font-number-role);
+  font-size: var(--po-fs-s);
+  font-weight: var(--po-fw-number);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--po-letter-number);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.po-event-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: calc(6px * var(--halcyon-gap, 1));
+  min-width: 0;
+}
+.po-event-duration { --po-clock-size: var(--po-fs-l); color: var(--po-ink); }
+.po-event-duration-empty {
+  color: var(--po-ink-muted);
+  font-family: var(--po-font-number-role);
+  font-size: var(--po-fs-l);
+  line-height: 1;
+}
 .po-badge {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 3px 8px;
+  gap: calc(5px * var(--halcyon-gap, 1));
+  min-height: 22px;
+  max-width: 100%;
+  padding: 0 calc(clamp(3px, 2.1cqw, 9px) * var(--halcyon-pad, 1));
+  border: 0;
   border-radius: var(--po-radius-badge);
-  border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
-  background: color-mix(in srgb, currentColor 11%, transparent);
-  font-size: var(--ha-font-size-xs, 11px);
-  font-weight: var(--po-fw-semibold);
+  background: var(--po-surface-tile);
+  box-shadow: var(--po-well-shadow);
+  color: var(--po-ink-muted);
+  font-family: var(--po-label-font);
+  font-size: var(--po-fs-xs);
+  font-weight: var(--po-fw-medium);
+  line-height: var(--po-lh-condensed);
+  letter-spacing: var(--po-letter-label);
+  text-transform: var(--po-label-case);
   white-space: nowrap;
 }
-.po-badge--ongoing { color: var(--po-tone-outage-text); }
-.po-badge--finished { color: var(--po-tone-neutral-text); }
 .po-badge-dot {
+  flex: none;
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: currentColor;
 }
+.po-badge--ongoing { color: var(--po-ink-strong); font-weight: var(--po-fw-semibold); }
 .po-badge--ongoing .po-badge-dot { background: var(--po-tone-outage); }
-.po-table--empty { background: transparent; border-style: dashed; box-shadow: none; }
 .po-empty {
   margin: 0;
-  padding: 14px;
+  padding: 14px calc(8px * var(--halcyon-pad, 1));
+  color: var(--po-ink-secondary);
+  font-family: var(--po-font-role);
+  font-size: var(--po-fs-s);
   text-align: center;
-  color: var(--po-ink-muted);
-  font-size: var(--ha-font-size-s, 12px);
 }
 .po-more {
   margin: 0;
   color: var(--po-ink-muted);
-  font-size: var(--ha-font-size-s, 12px);
+  font-size: var(--po-fs-s);
   text-align: right;
+}
+
+/* Supply availability: three load-style tiles in one row on regular widths. */
+.po-availability {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: calc(10px * var(--halcyon-gap, 1));
+  align-items: stretch;
+  min-width: 0;
+}
+.po-period {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: calc(6px * var(--halcyon-gap, 1));
+  min-width: 0;
+  min-height: 132px;
+  padding: calc(clamp(8px, 8cqw, 11px) * var(--halcyon-pad, 1)) calc(clamp(8px, 9cqw, 13px) * var(--halcyon-pad, 1));
+  border: 0;
+  border-radius: var(--po-radius-tile);
+  background-color: var(--po-surface-tile);
+  background-image: none;
+  color: var(--po-ink);
+  box-shadow: var(--po-tile-shadow);
+  container-type: inline-size;
+  container-name: po-tile;
+  transition: background-color 0.25s ease, color 0.25s ease, box-shadow 0.25s ease;
+  overflow: hidden;
+}
+.po-period .po-tile-head {
+  color: var(--po-ink-muted);
+  font-family: var(--po-label-font);
+  font-size: var(--po-fs-m);
+  font-weight: var(--po-fw-medium);
+  line-height: var(--po-lh-condensed);
+  letter-spacing: var(--po-letter-label);
+  text-transform: var(--po-label-case);
+}
+.po-period .po-tile-name { overflow-wrap: normal; }
+.po-period-reading {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  min-width: 0;
+  max-width: 100%;
+  margin-top: auto;
+  color: inherit;
+  line-height: 1;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.po-period-value {
+  color: inherit;
+  font-family: var(--po-font-heading-role);
+  font-size: clamp(calc(var(--po-fs-xl) * 1.05), 20cqw, var(--po-fs-4xl, 32px));
+  font-weight: var(--po-fw-number);
+  line-height: 1;
+  letter-spacing: var(--po-letter-number);
+  font-variant-numeric: tabular-nums;
+}
+.po-period[data-state="unavailable"] .po-period-value {
+  color: var(--po-ink-muted);
+  font-weight: var(--po-fw-body);
+}
+.po-period-summary {
+  display: flex;
+  align-items: flex-start;
+  gap: calc(6px * var(--halcyon-gap, 1));
+  min-width: 0;
+  max-width: 100%;
+  color: var(--po-ink);
+  font-family: var(--po-font-role);
+  font-size: var(--po-fs-s);
+  font-weight: var(--po-fw-medium);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.po-period-summary-text { min-width: 0; overflow-wrap: anywhere; }
+.po-status-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-top: 0.36em;
+  border-radius: 50%;
+  background: var(--po-tone-neutral);
+}
+.po-period[data-tone="ok"] .po-status-dot { background: var(--po-tone-ok); }
+.po-period[data-tone="warn"] .po-status-dot { background: var(--po-tone-battery); }
+.po-period[data-tone="bad"] .po-status-dot { background: var(--po-tone-outage); }
+.po-period[data-state="unavailable"] .po-status-dot { background: var(--po-tone-neutral); }
+.po-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 8px calc(10px * var(--halcyon-pad, 1));
+  list-style: none;
+  border-radius: var(--po-radius-control);
+  border: 1px solid color-mix(in srgb, var(--po-tone-battery) 26%, transparent);
+  background: color-mix(in srgb, var(--po-tone-battery) 9%, transparent);
+  color: var(--po-ink-secondary);
+  font-size: var(--po-fs-s);
+}
+.po-notes li { display: flex; align-items: flex-start; gap: 6px; }
+.po-note-icon { width: 15px; height: 15px; flex: none; margin-top: 1px; color: var(--po-tone-battery-text); }
+
+/* Outage statistics: three compact metric tiles. */
+.po-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: calc(10px * var(--halcyon-gap, 1));
+  align-items: stretch;
+  min-width: 0;
+}
+.po-stat {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: calc(8px * var(--halcyon-gap, 1));
+  min-width: 0;
+  min-height: 96px;
+  padding: calc(10px * var(--halcyon-pad, 1)) calc(12px * var(--halcyon-pad, 1));
+  border: 0;
+  border-radius: var(--po-radius-tile);
+  background-color: var(--po-surface-tile);
+  background-image: none;
+  color: var(--po-ink);
+  box-shadow: var(--po-tile-shadow);
+  container-type: inline-size;
+  container-name: po-tile;
+  transition: background-color 0.25s ease, color 0.25s ease, box-shadow 0.25s ease;
+  overflow: hidden;
+}
+.po-stat .po-tile-head {
+  color: var(--po-ink-muted);
+  font-family: var(--po-label-font);
+  font-size: var(--po-fs-m);
+  font-weight: var(--po-fw-medium);
+  line-height: 1.25;
+  letter-spacing: var(--po-letter-label);
+  text-transform: var(--po-label-case);
+}
+.po-stat-reading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 3px;
+  min-width: 0;
+  max-width: 100%;
+  color: inherit;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+.po-stat-reading--last {
+  flex-direction: column;
+  align-items: flex-start;
+  flex-wrap: nowrap;
+  gap: 3px;
+}
+.po-stat-date {
+  color: inherit;
+  font-family: var(--po-font-number-role);
+  font-size: clamp(var(--po-fs-l), 9.5cqw, calc(var(--po-fs-xl) * 1.1));
+  font-weight: var(--po-fw-number);
+  line-height: 1.05;
+  letter-spacing: var(--po-letter-number);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.po-stat-time {
+  color: inherit;
+  font-family: var(--po-font-number-role);
+  font-size: var(--po-fs-l);
+  font-weight: var(--po-fw-number);
+  line-height: 1.05;
+  letter-spacing: var(--po-letter-number);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.po-stat-clock {
+  --po-clock-size: clamp(calc(var(--po-fs-xl) * 1), 12cqw, calc(var(--po-fs-xl) * 1.5));
+}
+.po-stat-number {
+  min-width: 0;
+  color: inherit;
+  font-family: var(--po-font-number-role);
+  font-size: clamp(calc(var(--po-fs-xl) * 0.95), 11cqw, calc(var(--po-fs-xl) * 1.4));
+  font-weight: var(--po-fw-number);
+  line-height: 1.05;
+  letter-spacing: var(--po-letter-number);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.po-stat-unit {
+  flex: none;
+  color: var(--po-ink-muted);
+  font-family: var(--po-label-font);
+  font-size: var(--po-fs-m);
+  font-weight: var(--po-fw-semibold);
+  line-height: 1.1;
+  letter-spacing: var(--po-letter-label);
+}
+.po-stat-total-time {
+  color: var(--po-ink);
+  font-family: var(--po-font-number-role);
+  font-size: var(--po-fs-l);
+  font-weight: var(--po-fw-number);
+  line-height: 1.05;
+  letter-spacing: var(--po-letter-number);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.po-stat-sub {
+  color: var(--po-ink-secondary);
+  font-family: var(--po-font-role);
+  font-size: var(--po-fs-s);
+  font-weight: var(--po-fw-body);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.po-stat-empty {
+  color: var(--po-ink-muted);
+  font-family: var(--po-font-number-role);
+  font-size: clamp(calc(var(--po-fs-xl) * 0.95), 11cqw, calc(var(--po-fs-xl) * 1.4));
+  font-weight: var(--po-fw-body);
+  line-height: 1.05;
 }
 
 /* Empty integration state */
 .po-unavailable {
   align-items: center;
   text-align: center;
-  gap: 8px;
+  gap: calc(8px * var(--halcyon-gap, 1));
   padding: calc(var(--po-pad) * 1.6) var(--po-pad);
 }
 .po-empty-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
-  border-radius: var(--po-radius-control);
-  color: var(--po-ink-faint);
-  background: var(--po-surface-tile);
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  color: var(--po-ink-secondary);
+  background: var(--po-surface-well);
+  box-shadow: var(--po-well-shadow);
 }
-.po-empty-icon svg { width: 24px; height: 24px; }
-.po-empty-title { margin: 4px 0 0; color: var(--po-ink-strong); font-weight: var(--po-fw-semibold); }
-.po-empty-hint { margin: 0; color: var(--po-ink-muted); font-size: var(--ha-font-size-s, 12px); max-width: 46ch; }
+.po-empty-icon svg { width: 23px; height: 23px; }
+.po-empty-title {
+  margin: 4px 0 0;
+  color: var(--po-ink-strong);
+  font-family: var(--po-font-heading-role);
+  font-size: var(--po-fs-l);
+  font-weight: var(--po-fw-semibold);
+  line-height: var(--po-lh-condensed);
+  letter-spacing: var(--po-letter-title);
+}
+.po-empty-hint { margin: 0; color: var(--po-ink-muted); font-size: var(--po-fs-s); line-height: var(--po-lh-normal); max-width: 46ch; }
 
 /* Compact configuration */
 .po-card--compact .po-shell {
-  padding: calc(var(--po-pad) * 0.75);
-  gap: calc(var(--po-gap) * 0.85);
+  padding-block: calc(14px * var(--halcyon-pad, 1));
+  padding-inline: calc(clamp(8px, 4.5cqw, 16px) * var(--halcyon-pad, 1));
 }
-.po-card--compact .po-layout,
-.po-card--compact .po-col {
-  gap: calc(var(--po-gap) * 0.85);
-}
+.po-card--compact .po-head { min-height: 40px; }
+.po-card--compact .po-title { font-size: var(--po-fs-l); }
 .po-card--compact .po-tile,
-.po-card--compact .po-stat,
 .po-card--compact .po-period {
-  padding: calc(var(--po-pad) * 0.6) calc(var(--po-pad) * 0.65);
+  min-height: 108px;
+  padding: calc(clamp(6px, 6cqw, 9px) * var(--halcyon-pad, 1)) calc(clamp(6px, 7cqw, 10px) * var(--halcyon-pad, 1));
 }
-.po-card--compact .po-status-chip { padding: 6px calc(var(--po-pad) * 0.65); }
-.po-card--compact .po-title { font-size: var(--ha-font-size-l, 16px); }
-.po-card--compact .po-section { gap: calc(var(--po-gap) * 0.5); }
-.po-card--compact .po-row { padding: 7px calc(var(--po-pad) * 0.65); }
+.po-card--compact .po-stat { min-height: 84px; padding: calc(8px * var(--halcyon-pad, 1)) calc(10px * var(--halcyon-pad, 1)); }
+.po-card--compact .po-runtime-tile { min-height: 84px; }
+.po-card--compact .po-content { gap: calc(12px * var(--halcyon-gap, 1)); }
+.po-card--compact .po-section { gap: calc(8px * var(--halcyon-gap, 1)); }
+.po-card--compact .po-event { padding: calc(6px * var(--halcyon-pad, 1)) calc(4px * var(--halcyon-pad, 1)); }
 
 /* Theme-driven hover feedback for read-only surfaces. */
 @media (hover: hover) {
-  .po-tile:hover,
-  .po-stat:hover,
+  .po-tile:not(.po-tile--active):hover,
   .po-period:hover,
-  .po-status-chip:hover { background-color: var(--po-surface-raised); }
-  .po-tile--live:hover {
-    background-color: color-mix(in srgb, var(--po-tone-outage) 6%, var(--po-surface-raised));
-  }
-  .po-row:not(.po-row--head):hover {
-    background-color: color-mix(in srgb, var(--po-hi) 5%, var(--po-surface-raised));
-  }
+  .po-stat:hover { background-color: var(--po-surface-raised); }
+  .po-tile--active:hover { background-color: var(--po-active-hover); }
+  .po-event:hover { background-color: color-mix(in srgb, var(--po-hi) 5%, transparent); }
   .po-field input:hover,
   .po-field select:hover { border-color: var(--po-accent-hover); }
 }
 
-/* Local responsive layout driven by the card's own width and by each column. */
-@container po-card (max-width: 420px) {
-  .po-shell { gap: var(--po-gap); }
-  .po-head { flex-wrap: wrap; }
+/* Local responsive layout driven only by the card's own width. */
+@container po-card (max-width: 460px) {
+  .po-availability { grid-template-columns: minmax(0, 1fr); }
 }
-@container po-col (max-width: 560px) {
-  .po-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .po-stat--last { grid-column: 1 / -1; }
-  .po-periods { gap: calc(var(--po-gap) * 0.75); }
-  .po-period { padding: calc(var(--po-pad) * 0.65); }
-  .po-period-caption { display: none; }
-  .po-row--head { display: none; }
-  .po-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas:
-      "start start"
-      "end duration"
-      "status status";
-    gap: 3px 10px;
-    padding: 10px calc(var(--po-pad) * 0.75);
-    align-items: baseline;
+@container po-card (max-width: 430px) {
+  .po-stats { grid-template-columns: minmax(0, 1fr); }
+  .po-event { grid-template-columns: minmax(0, 1fr); row-gap: calc(8px * var(--halcyon-gap, 1)); }
+  .po-event-side {
+    flex-direction: row-reverse;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
   }
-  .po-cell--start { grid-area: start; }
-  .po-cell--end { grid-area: end; }
-  .po-cell--duration { grid-area: duration; text-align: right; white-space: normal; }
-  .po-cell--status { grid-area: status; text-align: left; margin-top: 3px; }
-  .po-cell--start::before,
-  .po-cell--end::before,
-  .po-cell--duration::before,
-  .po-cell--status::before {
-    content: attr(data-label) ": ";
-    color: var(--po-ink-muted);
-    font-weight: var(--po-fw-medium);
+}
+@container po-card (max-width: 300px) {
+  .po-hero { grid-template-columns: minmax(0, 1fr); }
+  .po-top-row { margin-bottom: calc(10px * var(--halcyon-gap, 1)); }
+  .po-tile { min-height: 112px; }
+}
+@container po-tile (max-width: 150px) {
+  .po-period .po-tile-head,
+  .po-stat .po-tile-head {
+    font-size: clamp(var(--po-fs-s), 11cqw, var(--po-fs-m));
+    line-height: var(--po-lh-condensed);
   }
-  .po-cell--status::before { content: none; }
+  .po-period .po-tile-name,
+  .po-stat .po-tile-name { overflow-wrap: anywhere; }
 }
 
-@container po-col (max-width: 420px) {
-  .po-hero { grid-template-columns: 1fr; }
-  .po-status-strip { grid-template-columns: 1fr; }
-  .po-stats { grid-template-columns: 1fr; }
-  .po-stat--last { grid-column: auto; }
-  .po-periods { grid-template-columns: 1fr; }
-  .po-period-caption { display: inline; }
-  .po-tile-value { font-size: clamp(19px, 5.4cqw, 24px); }
+@media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
+  .po-card { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+  .po-tile--active { background-image: none !important; }
 }
-
+@media (forced-colors: active) {
+  .po-card { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; box-shadow: none !important; }
+  .po-tile--active {
+    background-color: Highlight !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    color: HighlightText !important;
+  }
+  .po-tile--active .po-tile-head,
+  .po-tile--active .po-tile-value,
+  .po-tile--active .po-tile-sub,
+  .po-tile--active .po-runtime-clock,
+  .po-tile--active .po-clock-digits,
+  .po-tile--active .po-clock-sep,
+  .po-tile--active .po-clock-label { color: HighlightText !important; }
+  .po-pill--ok .po-pill-dot { background: Highlight !important; }
+}
 @media (prefers-reduced-motion: no-preference) {
   .po-tile,
-  .po-stat,
   .po-period,
-  .po-status-chip,
-  .po-row,
+  .po-stat,
+  .po-event,
   .po-field input,
   .po-field select {
     transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
   }
   .po-badge--ongoing .po-badge-dot { animation: po-pulse 1.8s ease-in-out infinite; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .po-tile,
+  .po-period,
+  .po-stat,
+  .po-event,
+  .po-field input,
+  .po-field select { transition: none !important; }
+  .po-badge--ongoing .po-badge-dot { animation: none !important; }
 }
 @keyframes po-pulse {
   0%, 100% { opacity: 1; transform: scale(1); }
@@ -746,6 +998,7 @@ const ROLE_KEYS = {
   uptime_today: ["sensor", "uptime_today"],
   uptime_month: ["sensor", "uptime_month"],
   uptime_year: ["sensor", "uptime_year"],
+  battery_runtime: ["sensor", "battery_runtime"],
   history: ["sensor", "history"],
   ongoing: ["binary_sensor", "ongoing"],
   backup_power: ["binary_sensor", "backup_power"],
@@ -755,62 +1008,59 @@ const ROLE_KEYS = {
 const STRINGS = {
   en: {
     card_title: "Power outages",
-    subtitle: "Outage history and supply availability",
+    power_pill_grid: "Running on grid",
+    power_pill_battery: "Running on battery",
+    power_pill_unknown: "Power source unknown",
     source_label: "Power source",
     source_grid: "Grid",
     source_battery: "Battery",
     source_unknown: "Unknown",
     source_grid_sub: "Mains power available",
-    source_battery_sub: "Running from backup power",
+    source_battery_sub: "Running from energy storage",
     source_unknown_sub: "Power source cannot be determined",
-    grid_status_label: "Grid availability",
-    grid_status_available: "Available",
-    grid_status_unavailable: "No mains power",
-    grid_status_unknown: "Unknown",
-    backup_status_label: "Backup power",
-    backup_status_active: "Active",
-    backup_status_inactive: "Inactive",
-    backup_status_unknown: "Unknown",
-    backup_status_not_configured: "Not configured",
-    status_strip_aria: "Grid and backup power status",
-    status_label: "Outage status",
+    status_label: "Power outage",
     status_none: "No outage",
     status_ongoing: "Ongoing",
     status_unknown: "Unavailable",
     status_none_sub: "No active outage event",
     status_ongoing_sub: "Duration: {duration}",
     status_ongoing_confirming: "Outage confirmation in progress",
-    stats_title: "Outage statistics",
-    last_outage: "Last outage",
-    avg_outage: "Average outage duration",
-    total_outages: "Total outages",
-    finished_basis: "Based on {count} finished outages",
-    no_finished: "No finished outages",
     no_outages: "No recorded outages",
-    total_time_sub: "Total time: {duration}",
+    runtime_label: "Backup runtime",
+    runtime_estimate_tag: "Estimate",
+    runtime_no_data: "No data",
+    runtime_no_load: "No load",
+    clock_h: "h",
+    clock_min: "min",
+    clock_s: "s",
+    stats_title: "Outage statistics",
+    stat_last: "Last",
+    stat_average: "Average",
+    stat_total: "Total",
+    outage_forms: ["outage", "outages"],
     availability_title: "Supply availability",
     period_today: "Today",
-    period_month: "This month",
-    period_year: "This year",
-    period_uptime: "Uptime",
+    months: [
+      "January", "February", "March", "April", "May", "June",
+      "July", "August", "September", "October", "November", "December",
+    ],
     period_summary: "Outages: {count} · {duration}",
     period_count: "Outages: {count}",
     availability_unavailable: "Unavailable",
     availability_error_prefix: "Availability data unavailable: {error}",
     history_title: "Recent outages",
     col_start: "Start",
-    col_end: "End",
-    col_duration: "Duration",
-    col_status: "Status",
+    col_stop: "Stop",
     history_empty: "No recorded outages",
     history_more: "Showing latest {shown} of {total} events",
     status_finished: "Finished",
     status_ongoing_badge: "Ongoing",
     ongoing_word: "Ongoing",
-    data_unavailable: "Data unavailable",
+    data_unavailable: "No data",
     no_integration_title: "Power Outages entities not found",
     no_integration_hint: "Add the Power Outages integration and point this card at its entities.",
     hero_aria: "Current power status",
+    runtime_aria: "Estimated battery runtime",
     editor_title: "Power Outages card",
     editor_language: "Language",
     editor_language_auto: "Automatic",
@@ -823,7 +1073,9 @@ const STRINGS = {
   },
   pl: {
     card_title: "Awarie zasilania",
-    subtitle: "Historia awarii i dostępność zasilania",
+    power_pill_grid: "Praca z sieci",
+    power_pill_battery: "Praca z magazynu energii",
+    power_pill_unknown: "Brak danych o zasilaniu",
     source_label: "Źródło zasilania",
     source_grid: "Sieć",
     source_battery: "Magazyn energii",
@@ -831,16 +1083,6 @@ const STRINGS = {
     source_grid_sub: "Zasilanie z sieci energetycznej",
     source_battery_sub: "Praca z magazynu energii",
     source_unknown_sub: "Nie można ustalić źródła zasilania",
-    grid_status_label: "Dostępność sieci",
-    grid_status_available: "Dostępna",
-    grid_status_unavailable: "Brak zasilania",
-    grid_status_unknown: "Nieznana",
-    backup_status_label: "Zasilanie zapasowe",
-    backup_status_active: "Aktywne",
-    backup_status_inactive: "Nieaktywne",
-    backup_status_unknown: "Nieznane",
-    backup_status_not_configured: "Nie skonfigurowano",
-    status_strip_aria: "Stan sieci i zasilania zapasowego",
     status_label: "Awaria zasilania",
     status_none: "Brak",
     status_ongoing: "Trwa",
@@ -848,28 +1090,32 @@ const STRINGS = {
     status_none_sub: "Brak aktywnego zdarzenia awarii",
     status_ongoing_sub: "Czas trwania: {duration}",
     status_ongoing_confirming: "Trwa potwierdzanie początku awarii",
-    stats_title: "Statystyki awarii",
-    last_outage: "Ostatnia awaria",
-    avg_outage: "Średni czas awarii",
-    total_outages: "Łącznie awarii",
-    finished_basis: "Na podstawie {count} zakończonych awarii",
-    no_finished: "Brak zakończonych awarii",
     no_outages: "Brak zarejestrowanych awarii",
-    total_time_sub: "Łączny czas: {duration}",
+    runtime_label: "Czas podtrzymania",
+    runtime_estimate_tag: "Szacunek",
+    runtime_no_data: "Brak danych",
+    runtime_no_load: "Brak obciążenia",
+    clock_h: "h",
+    clock_min: "min",
+    clock_s: "s",
+    stats_title: "Statystyki awarii",
+    stat_last: "Ostatnio",
+    stat_average: "Średnio",
+    stat_total: "Łącznie",
+    outage_forms: ["awaria", "awarie", "awarii"],
     availability_title: "Dostępność zasilania",
     period_today: "Dzisiaj",
-    period_month: "Ten miesiąc",
-    period_year: "Ten rok",
-    period_uptime: "Dostępność",
+    months: [
+      "styczeń", "luty", "marzec", "kwiecień", "maj", "czerwiec",
+      "lipiec", "sierpień", "wrzesień", "październik", "listopad", "grudzień",
+    ],
     period_summary: "Awarie: {count} · {duration}",
     period_count: "Awarie: {count}",
     availability_unavailable: "Niedostępne",
     availability_error_prefix: "Dane dostępności niedostępne: {error}",
     history_title: "Ostatnie awarie",
-    col_start: "Początek",
-    col_end: "Koniec",
-    col_duration: "Czas",
-    col_status: "Status",
+    col_start: "Start",
+    col_stop: "Stop",
     history_empty: "Brak zarejestrowanych awarii",
     history_more: "Pokazano ostatnie {shown} z {total} zdarzeń",
     status_finished: "Zakończona",
@@ -879,6 +1125,7 @@ const STRINGS = {
     no_integration_title: "Nie znaleziono encji integracji Power Outages",
     no_integration_hint: "Dodaj integrację Power Outages i wskaż jej encje w konfiguracji karty.",
     hero_aria: "Bieżący stan zasilania",
+    runtime_aria: "Szacowany czas podtrzymania magazynu energii",
     editor_title: "Karta Power Outages",
     editor_language: "Język",
     editor_language_auto: "Automatyczny",
@@ -897,6 +1144,7 @@ const ICONS = {
   battery: '<rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 10v4M6 10v4M10 10v4M14 10v4"/>',
   shield: '<path d="M12 2 4 5v6c0 5 3.4 8.7 8 11 4.6-2.3 8-6 8-11V5l-8-3Z"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
   plugOff: '<path d="M3 3l18 18M9 2v6M15 2v6M7 8h10v4a5 5 0 0 1-7.5 4.3M7 12v1a5 5 0 0 0 2 4M12 17v5"/>',
+  timer: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>',
   help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 4.3 1.7c-.8.7-1.8 1.2-1.8 2.8"/><circle cx="12" cy="17" r=".6"/>',
   alert: '<path d="M12 3 2.5 20h19L12 3Z"/><path d="M12 9v5M12 17.5v.5"/>',
 };
@@ -1039,6 +1287,33 @@ function timestampStringFromState(state) {
   return raw;
 }
 
+function readRuntime(hass, entities) {
+  const state = stateOf(hass, entities, "battery_runtime");
+  if (!state) {
+    return { present: false, available: false, status: "missing", source: "none", seconds: null };
+  }
+  const attrs = state.attributes || {};
+  const status = typeof attrs.status === "string" ? attrs.status : "";
+  let source = typeof attrs.source === "string" ? attrs.source : "";
+  if (!source) source = attrs.estimate === true ? "estimate" : "none";
+  let seconds = numberFromState(state);
+  const usable = seconds !== null && seconds >= 0
+    && (status === "ok" || status === "")
+    && !(attrs.estimate === true && status !== "ok");
+  if (usable) {
+    seconds = Math.round(seconds);
+  } else {
+    seconds = null;
+  }
+  return {
+    present: true,
+    available: usable,
+    status: usable ? "ok" : (status || "unavailable"),
+    source: usable ? source : (source || "none"),
+    seconds,
+  };
+}
+
 function readMonitorState(hass, config) {
   const entities = discoverEntities(hass, config);
   const found = Object.values(entities).some((info) => info.available);
@@ -1049,24 +1324,6 @@ function readMonitorState(hass, config) {
   const powerSourceRaw = powerSourceState && typeof powerSourceState.state === "string" ? powerSourceState.state : "";
   const sourceKnown = ["grid", "battery", "unknown"].includes(powerSourceRaw);
   const source = sourceKnown ? powerSourceRaw : "unknown";
-
-  const gridSensor = stateOf(hass, entities, "grid_available");
-  const gridSensorValue = gridSensor && typeof gridSensor.state === "string" ? gridSensor.state : null;
-  let gridStatus = "unknown";
-  if (gridSensorValue === "on") gridStatus = "available";
-  else if (gridSensorValue === "off") gridStatus = "unavailable";
-  else if (psAttrs.grid_state === "on") gridStatus = "available";
-  else if (psAttrs.grid_state === "off") gridStatus = "unavailable";
-  else if (!gridSensor && powerSourceRaw === "grid") gridStatus = "available";
-
-  const backupSensor = stateOf(hass, entities, "backup_power");
-  const backupRaw = backupSensor && typeof backupSensor.state === "string" ? backupSensor.state : null;
-  const backupAttrs = backupSensor && backupSensor.attributes ? backupSensor.attributes : {};
-  let backupStatus = "unknown";
-  if (backupRaw === "on") backupStatus = "active";
-  else if (backupRaw === "off") backupStatus = "inactive";
-  else if (Object.prototype.hasOwnProperty.call(psAttrs, "backup_entity") && !psAttrs.backup_entity) backupStatus = "not_configured";
-  else if (Object.prototype.hasOwnProperty.call(backupAttrs, "entity_id") && !backupAttrs.entity_id) backupStatus = "not_configured";
 
   const historyState = stateOf(hass, entities, "history");
   const historyAvailable = Boolean(historyState && historyState.state !== "unavailable" && historyState.state !== "unknown");
@@ -1161,8 +1418,7 @@ function readMonitorState(hass, config) {
     entities,
     source,
     sourceKnown,
-    gridStatus,
-    backupStatus,
+    psAttrs,
     ongoing,
     ongoingKnown,
     currentSeconds,
@@ -1182,6 +1438,7 @@ function readMonitorState(hass, config) {
     historyStatePresent: Boolean(historyState),
     events: rawEvents.filter((event) => event && typeof event === "object"),
     totalEventsFromHistory,
+    runtime: readRuntime(hass, entities),
   };
 }
 
@@ -1204,6 +1461,35 @@ function formatDuration(seconds, lang) {
   return parts.join(" ");
 }
 
+function durationSeconds(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const number = Number(value);
+  if (!Number.isFinite(number) || number < 0) return null;
+  return Math.round(number);
+}
+
+function formatHms(seconds) {
+  const total = durationSeconds(seconds);
+  if (total === null) return "—";
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  const pad = (value) => String(value).padStart(2, "0");
+  return `${pad(hours)}:${pad(minutes)}:${pad(secs)}`;
+}
+
+function clockParts(seconds, lang) {
+  const total = durationSeconds(seconds);
+  if (total === null) return null;
+  const s = STRINGS[lang] || STRINGS.en;
+  const [hours, minutes, secs] = formatHms(total).split(":");
+  return [
+    { digits: hours, label: s.clock_h },
+    { digits: minutes, label: s.clock_min },
+    { digits: secs, label: s.clock_s },
+  ];
+}
+
 function formatPercent(pct, lang) {
   const number = Number(pct);
   if (!Number.isFinite(number)) return "—";
@@ -1212,7 +1498,9 @@ function formatPercent(pct, lang) {
 }
 
 function toDate(value) {
-  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+  if (value instanceof Date || Object.prototype.toString.call(value) === "[object Date]") {
+    return Number.isNaN(value.getTime()) ? null : value;
+  }
   if (typeof value === "number" && Number.isFinite(value)) {
     const date = new Date(value < 1e12 ? value * 1000 : value);
     return Number.isNaN(date.getTime()) ? null : date;
@@ -1224,23 +1512,15 @@ function toDate(value) {
   return null;
 }
 
-function formatDateTime(value, lang, timeZone) {
+function formatDate(value, lang, timeZone) {
   const date = toDate(value);
   if (!date) return "";
   try {
-    const options = {
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hourCycle: "h23",
-    };
+    const options = { year: "numeric", month: "2-digit", day: "2-digit" };
     if (timeZone) options.timeZone = timeZone;
     return new Intl.DateTimeFormat(lang === "pl" ? "pl-PL" : "en-GB", options).format(date);
   } catch (error) {
-    return date.toISOString().replace("T", " ").slice(0, 19);
+    return date.toISOString().slice(0, 10);
   }
 }
 
@@ -1256,33 +1536,86 @@ function formatClock(value, lang, timeZone) {
   }
 }
 
+function formatDateTime(value, lang, timeZone) {
+  const date = formatDate(value, lang, timeZone);
+  const clock = formatClock(value, lang, timeZone);
+  if (date && clock) return `${date}, ${clock}`;
+  return date || clock || "";
+}
+
 function readTimeZone(hass) {
   if (hass && hass.config && typeof hass.config.time_zone === "string") return hass.config.time_zone;
   return undefined;
 }
 
-function buildViewModel(model, config, lang, timeZone) {
+function calendarFor(now, timeZone) {
+  const date = toDate(now) || new Date();
+  try {
+    const options = { year: "numeric", month: "numeric" };
+    if (timeZone) options.timeZone = timeZone;
+    const parts = new Intl.DateTimeFormat("en-US", options).formatToParts(date);
+    const values = {};
+    for (const part of parts) {
+      if (part.type === "year" || part.type === "month") values[part.type] = Number(part.value);
+    }
+    if (Number.isFinite(values.year) && Number.isFinite(values.month)) {
+      return { year: values.year, month: values.month };
+    }
+  } catch (error) {
+    // Fall through to browser local calendar.
+  }
+  return { year: date.getFullYear(), month: date.getMonth() + 1 };
+}
+
+function periodLabel(key, lang, calendar) {
+  const s = STRINGS[lang] || STRINGS.en;
+  if (key === "today") return s.period_today;
+  if (key === "month") {
+    const name = Array.isArray(s.months) ? s.months[(calendar.month || 1) - 1] : "";
+    return name ? name.charAt(0).toUpperCase() + name.slice(1) : "";
+  }
+  return String(calendar.year);
+}
+
+function formatOutageCount(count, lang) {
+  if (count === null || count === undefined || count === "") return { number: "—", unit: "" };
+  const number = Number(count);
+  if (!Number.isFinite(number) || number < 0) return { number: "—", unit: "" };
+  const value = Math.floor(number);
+  const s = STRINGS[lang] || STRINGS.en;
+  const forms = Array.isArray(s.outage_forms) && s.outage_forms.length ? s.outage_forms : STRINGS.en.outage_forms;
+  let unit;
+  if (lang === "pl") {
+    const tens = value % 100;
+    const last = value % 10;
+    if (value === 1) unit = forms[0];
+    else if (last >= 2 && last <= 4 && !(tens >= 12 && tens <= 14)) unit = forms[1];
+    else unit = forms[2] || forms[forms.length - 1];
+  } else {
+    unit = value === 1 ? forms[0] : forms[forms.length - 1];
+  }
+  return { number: String(value), unit };
+}
+
+function buildViewModel(model, config, lang, timeZone, now) {
   const s = STRINGS[lang] || STRINGS.en;
   const title = config.title || s.card_title;
   const base = {
     found: Boolean(model.found),
     language: lang,
     title,
-    subtitle: s.subtitle,
     compact: Boolean(config.compact),
   };
   if (!model.found) {
     return Object.assign(base, {
       noIntegration: { title: s.no_integration_title, hint: s.no_integration_hint },
-      headerPill: null,
+      pill: null,
       source: null,
       status: null,
-      gridStatus: null,
-      backupStatus: null,
+      runtime: null,
       stats: [],
-      periods: [],
-      notes: [],
-      history: { visible: false, rows: [], emptyText: "" },
+      availability: { periods: [], notes: [] },
+      history: { visible: false, rows: [], emptyText: "", moreText: "" },
     });
   }
 
@@ -1292,42 +1625,113 @@ function buildViewModel(model, config, lang, timeZone) {
     label: s[`source_${sourceKey}`],
     sub: s[`source_${sourceKey}_sub`],
     icon: sourceKey === "grid" ? "grid" : sourceKey === "battery" ? "battery" : "help",
-    tone: sourceKey === "grid" ? "grid" : sourceKey === "battery" ? "battery" : "neutral",
+    active: sourceKey === "battery",
   };
-  const headerPill = { label: source.label, tone: source.tone };
+  const pill = {
+    label: s[`power_pill_${sourceKey}`],
+    tone: sourceKey === "grid" ? "ok" : sourceKey === "battery" ? "battery" : "neutral",
+  };
 
   let status;
   if (!model.ongoingKnown) {
-    status = { key: "unknown", label: s.status_unknown, sub: s.data_unavailable, icon: "help", tone: "neutral" };
+    status = {
+      key: "unknown",
+      label: s.status_unknown,
+      sub: s.data_unavailable,
+      icon: "help",
+      active: false,
+    };
   } else if (model.ongoing) {
-    const duration = model.currentSeconds !== null ? formatDuration(model.currentSeconds, lang) : null;
+    const duration = model.currentSeconds !== null ? formatHms(model.currentSeconds) : null;
     status = {
       key: "ongoing",
       label: s.status_ongoing,
       sub: duration ? t(lang, "status_ongoing_sub", { duration }) : s.status_ongoing_confirming,
       icon: "plugOff",
-      tone: "outage",
-      live: true,
+      active: true,
     };
   } else {
-    status = { key: "none", label: s.status_none, sub: s.status_none_sub, icon: "shield", tone: "ok" };
+    status = {
+      key: "none",
+      label: s.status_none,
+      sub: s.status_none_sub,
+      icon: "shield",
+      active: false,
+    };
   }
 
-  const gridStatus = {
-    key: model.gridStatus,
-    label: s[`grid_status_${model.gridStatus}`] || s.grid_status_unknown,
-    tone: model.gridStatus === "available" ? "ok" : model.gridStatus === "unavailable" ? "outage" : "neutral",
-  };
-  const backupStatus = {
-    key: model.backupStatus,
-    label: s[`backup_status_${model.backupStatus}`] || s.backup_status_unknown,
-    tone: model.backupStatus === "active" ? "battery" : "neutral",
-  };
+  const runtimeData = model.runtime || { available: false, status: "missing", source: "none", seconds: null };
+  let runtime;
+  if (runtimeData.available) {
+    runtime = {
+      available: true,
+      state: "ok",
+      source: runtimeData.source || "none",
+      tag: runtimeData.source === "estimate" ? s.runtime_estimate_tag : "",
+      parts: clockParts(runtimeData.seconds, lang),
+      text: formatHms(runtimeData.seconds),
+      message: "",
+      seconds: runtimeData.seconds,
+    };
+  } else {
+    runtime = {
+      available: false,
+      state: runtimeData.status || "unavailable",
+      source: runtimeData.source || "none",
+      tag: "",
+      parts: null,
+      text: "—",
+      message: runtimeData.status === "no_load" ? s.runtime_no_load : s.runtime_no_data,
+      seconds: null,
+    };
+  }
 
-  const lastStartText = model.lastStart ? formatDateTime(model.lastStart, lang, timeZone) : "";
+  const calendar = calendarFor(now, timeZone);
+  const periods = ["today", "month", "year"].map((key) => {
+    const data = model.periods[key] || {};
+    const label = periodLabel(key, lang, calendar);
+    if (!data.available) {
+      const countPart = data.count !== null && data.count !== undefined
+        ? `${t(lang, "period_count", { count: data.count })} · `
+        : "";
+      return {
+        key,
+        label,
+        available: false,
+        pctText: "—",
+        tone: "neutral",
+        summary: `${countPart}${s.availability_unavailable}`,
+      };
+    }
+    const pct = Number(data.pct);
+    const pctText = data.pctText || formatPercent(pct, lang);
+    const tone = pct >= 99 ? "ok" : pct >= 95 ? "warn" : "bad";
+    const count = data.count !== null && data.count !== undefined ? data.count : 0;
+    const durationText = data.outageSeconds !== null && data.outageSeconds !== undefined
+      ? formatDuration(data.outageSeconds, lang)
+      : "—";
+    return {
+      key,
+      label,
+      available: true,
+      pctText,
+      tone,
+      summary: t(lang, "period_summary", { count, duration: durationText }),
+    };
+  });
+
+  const notes = [];
+  if (model.uptimeError) notes.push(t(lang, "availability_error_prefix", { error: model.uptimeError }));
+  for (const warning of model.warnings || []) {
+    if (!notes.includes(warning)) notes.push(warning);
+  }
+  if (!model.uptimePresent && !model.uptimeError) notes.push(s.availability_unavailable);
+
+  const lastDate = model.lastStart ? formatDate(model.lastStart, lang, timeZone) : "";
+  const lastTime = model.lastStart ? formatClock(model.lastStart, lang, timeZone) : "";
   let lastSub = model.totalCount === 0 && model.lastStart === null ? s.no_outages : s.data_unavailable;
-  if (lastStartText) {
-    const duration = model.lastSeconds !== null ? formatDuration(model.lastSeconds, lang) : null;
+  if (model.lastStart) {
+    const duration = model.lastSeconds !== null ? formatHms(model.lastSeconds) : null;
     if (model.lastStatus === "ongoing") {
       lastSub = duration ? t(lang, "status_ongoing_sub", { duration }) : s.status_ongoing_confirming;
     } else if (duration) {
@@ -1338,83 +1742,33 @@ function buildViewModel(model, config, lang, timeZone) {
       lastSub = s.data_unavailable;
     }
   }
+  const totalCount = formatOutageCount(model.totalCount, lang);
   const stats = [
     {
       key: "last",
-      label: s.last_outage,
-      value: lastStartText || "—",
+      label: s.stat_last,
+      date: lastDate,
+      time: lastTime,
+      empty: !lastDate,
       sub: lastSub,
-      variant: "datetime",
-      empty: !lastStartText,
     },
     {
       key: "average",
-      label: s.avg_outage,
-      value: model.avgSeconds !== null ? formatDuration(model.avgSeconds, lang) : "—",
-      sub: model.avgSample !== null && model.avgSample > 0
-        ? t(lang, "finished_basis", { count: model.avgSample })
-        : model.avgSeconds === null
-          ? s.data_unavailable
-          : s.no_finished,
-      variant: "duration",
+      label: s.stat_average,
+      parts: model.avgSeconds !== null ? clockParts(model.avgSeconds, lang) : null,
+      text: model.avgSeconds !== null ? formatHms(model.avgSeconds) : "—",
       empty: model.avgSeconds === null,
+      sub: model.avgSeconds === null ? s.data_unavailable : "",
     },
     {
       key: "total",
-      label: s.total_outages,
-      value: model.totalCount !== null ? String(model.totalCount) : "—",
-      sub: model.totalSeconds !== null
-        ? t(lang, "total_time_sub", { duration: formatDuration(model.totalSeconds, lang) })
-        : s.data_unavailable,
-      variant: "number",
+      label: s.stat_total,
+      count: totalCount,
+      totalText: model.totalSeconds !== null ? formatHms(model.totalSeconds) : "—",
       empty: model.totalCount === null,
+      sub: model.totalCount === null ? s.data_unavailable : "",
     },
   ];
-
-  const periodLabels = { today: s.period_today, month: s.period_month, year: s.period_year };
-  const periods = ["today", "month", "year"].map((key) => {
-    const data = model.periods[key] || {};
-    if (!data.available) {
-      const countPart = data.count !== null && data.count !== undefined
-        ? `${t(lang, "period_count", { count: data.count })} · `
-        : "";
-      return {
-        key,
-        label: periodLabels[key],
-        available: false,
-        pctText: "—",
-        tone: "neutral",
-        meterWidth: 0,
-        summary: `${countPart}${s.availability_unavailable}`,
-      };
-    }
-    const pct = Number(data.pct);
-    const pctText = data.pctText || formatPercent(pct, lang);
-    const tone = pct >= 99 ? "ok" : pct >= 95 ? "warn" : "bad";
-    const meterWidth = Math.max(0, Math.min(100, Number.isFinite(pct) ? pct : 0));
-    const count = data.count !== null && data.count !== undefined ? data.count : 0;
-    const durationText = data.outageSeconds !== null && data.outageSeconds !== undefined
-      ? formatDuration(data.outageSeconds, lang)
-      : "—";
-    return {
-      key,
-      label: periodLabels[key],
-      available: true,
-      pctText,
-      tone,
-      meterWidth,
-      summary: t(lang, "period_summary", { count, duration: durationText }),
-    };
-  });
-
-  const notes = [];
-  if (model.uptimeError) {
-    notes.push(t(lang, "availability_error_prefix", { error: model.uptimeError }));
-  }
-  for (const warning of model.warnings || []) {
-    if (!notes.includes(warning)) notes.push(warning);
-  }
-  if (!model.uptimePresent && !model.uptimeError) notes.push(s.availability_unavailable);
 
   const history = {
     visible: Boolean(config.show_history),
@@ -1428,21 +1782,20 @@ function buildViewModel(model, config, lang, timeZone) {
       const startText = event.start
         ? formatDateTime(event.start, lang, timeZone) || String(event.start_local || "—")
         : String(event.start_local || "—");
-      const endText = ongoingRow
+      const stopText = ongoingRow
         ? s.ongoing_word
         : event.end
           ? formatDateTime(event.end, lang, timeZone) || String(event.end_local || "—")
           : String(event.end_local || "—");
-      let durationSeconds = numberOrNull(event.duration_seconds);
-      if (ongoingRow && durationSeconds === null && model.currentSeconds !== null) durationSeconds = model.currentSeconds;
-      const durationText = durationSeconds !== null
-        ? formatDuration(durationSeconds, lang)
-        : String(event.duration_hms || "—");
+      let seconds = numberOrNull(event.duration_seconds);
+      if (ongoingRow && seconds === null && model.currentSeconds !== null) seconds = model.currentSeconds;
+      const hasDuration = seconds !== null && seconds >= 0;
       return {
         key: event.id ? String(event.id) : `event-${index}`,
         start: startText,
-        end: endText,
-        duration: durationText,
+        stop: stopText,
+        parts: hasDuration ? clockParts(seconds, lang) : null,
+        duration: hasDuration ? formatHms(seconds) : "—",
         statusLabel: ongoingRow ? s.status_ongoing_badge : s.status_finished,
         statusTone: ongoingRow ? "ongoing" : "finished",
         ongoing: ongoingRow,
@@ -1455,13 +1808,35 @@ function buildViewModel(model, config, lang, timeZone) {
     }
   }
 
-  return Object.assign(base, { headerPill, source, status, gridStatus, backupStatus, stats, periods, notes, history });
+  return Object.assign(base, {
+    pill,
+    source,
+    status,
+    runtime,
+    stats,
+    availability: { periods, notes },
+    history,
+  });
 }
 
 function iconSvg(name, className) {
   const body = ICONS[name] || ICONS.bolt;
   const cls = className ? ` class="${className}"` : "";
   return `<svg${cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${body}</svg>`;
+}
+
+function renderClock(parts, className, label) {
+  if (!Array.isArray(parts) || parts.length !== 3) return "";
+  const text = parts.map((part) => part.digits).join(":");
+  const classes = className ? ` ${className}` : "";
+  const aria = label || text;
+  return `<span class="po-clock${classes}" role="img" aria-label="${escapeHtml(aria)}">`
+    + `<span class="po-clock-part"><span class="po-clock-digits">${escapeHtml(parts[0].digits)}</span><span class="po-clock-label">${escapeHtml(parts[0].label)}</span></span>`
+    + '<span class="po-clock-sep" aria-hidden="true">:</span>'
+    + `<span class="po-clock-part"><span class="po-clock-digits">${escapeHtml(parts[1].digits)}</span><span class="po-clock-label">${escapeHtml(parts[1].label)}</span></span>`
+    + '<span class="po-clock-sep" aria-hidden="true">:</span>'
+    + `<span class="po-clock-part"><span class="po-clock-digits">${escapeHtml(parts[2].digits)}</span><span class="po-clock-label">${escapeHtml(parts[2].label)}</span></span>`
+    + "</span>";
 }
 
 function renderMarkup(vm, config) {
@@ -1476,80 +1851,109 @@ function renderMarkup(vm, config) {
       + `<p class="po-empty-hint">${escapeHtml(vm.noIntegration.hint)}</p>`
       + "</div></ha-card>";
   }
-  const header = `<header class="po-head">`
-    + `<div class="po-head-main"><span class="po-brand" aria-hidden="true">${iconSvg("bolt")}</span>`
-    + `<div class="po-head-text"><h2 class="po-title">${escapeHtml(vm.title)}</h2>`
-    + `<p class="po-subtitle">${escapeHtml(vm.subtitle)}</p></div></div>`
-    + `<span class="po-pill po-tone-${vm.headerPill.tone}" data-role="source-pill"><span class="po-dot" aria-hidden="true"></span>${escapeHtml(vm.headerPill.label)}</span>`
-    + "</header>";
+
+  const header = `<header class="po-head"><h2 class="po-title">${escapeHtml(vm.title)}</h2></header>`;
+  const topRow = `<div class="po-top-row"><span class="po-pill po-pill--${vm.pill.tone}" data-role="grid-pill" data-tone="${vm.pill.tone}" role="status">`
+    + `<span class="po-pill-dot" aria-hidden="true"></span><span class="po-pill-text">${escapeHtml(vm.pill.label)}</span></span></div>`;
 
   const hero = `<section class="po-hero" aria-label="${escapeHtml(s.hero_aria)}">`
-    + `<article class="po-tile po-tile--source" data-role="power-source">`
-    + `<span class="po-tile-label">${escapeHtml(s.source_label)}</span>`
-    + `<strong class="po-tile-value po-tone-${vm.source.tone}">${iconSvg(vm.source.icon, "po-tile-icon")}<span>${escapeHtml(vm.source.label)}</span></strong>`
+    + `<article class="po-tile po-tile--source${vm.source.active ? " po-tile--active" : ""}" data-role="power-source" data-state="${vm.source.key}" data-active="${vm.source.active ? "true" : "false"}">`
+    + `<span class="po-tile-head">${iconSvg(vm.source.icon, "po-tile-icon")}<span class="po-tile-name">${escapeHtml(s.source_label)}</span></span>`
+    + `<strong class="po-tile-value">${escapeHtml(vm.source.label)}</strong>`
     + `<span class="po-tile-sub">${escapeHtml(vm.source.sub)}</span></article>`
-    + `<article class="po-tile po-tile--status${vm.status.live ? " po-tile--live" : ""}" data-role="outage-status">`
-    + `<span class="po-tile-label">${escapeHtml(s.status_label)}</span>`
-    + `<strong class="po-tile-value po-tone-${vm.status.tone}">${iconSvg(vm.status.icon, "po-tile-icon")}<span>${escapeHtml(vm.status.label)}</span></strong>`
+    + `<article class="po-tile po-tile--status${vm.status.active ? " po-tile--active" : ""}" data-role="outage-status" data-state="${vm.status.key}" data-active="${vm.status.active ? "true" : "false"}">`
+    + `<span class="po-tile-head">${iconSvg(vm.status.icon, "po-tile-icon")}<span class="po-tile-name">${escapeHtml(s.status_label)}</span></span>`
+    + `<strong class="po-tile-value">${escapeHtml(vm.status.label)}</strong>`
     + `<span class="po-tile-sub">${escapeHtml(vm.status.sub)}</span></article>`
     + "</section>";
 
-  const statusStrip = `<section class="po-status-strip" aria-label="${escapeHtml(s.status_strip_aria)}">`
-    + `<div class="po-status-chip" data-role="grid-availability">`
-    + `<span class="po-chip-label">${escapeHtml(s.grid_status_label)}</span>`
-    + `<span class="po-chip-value po-tone-${vm.gridStatus.tone}"><span class="po-dot" aria-hidden="true"></span>${escapeHtml(vm.gridStatus.label)}</span></div>`
-    + `<div class="po-status-chip" data-role="backup-power">`
-    + `<span class="po-chip-label">${escapeHtml(s.backup_status_label)}</span>`
-    + `<span class="po-chip-value po-tone-${vm.backupStatus.tone}"><span class="po-dot" aria-hidden="true"></span>${escapeHtml(vm.backupStatus.label)}</span></div>`
-    + "</section>";
-
-  const stats = `<section class="po-section" aria-labelledby="po-stats-title">`
-    + `<h3 class="po-section-title" id="po-stats-title">${escapeHtml(s.stats_title)}</h3>`
-    + `<div class="po-stats">${vm.stats.map((stat) => `<article class="po-stat po-stat--${stat.key}" data-stat="${escapeHtml(stat.key)}">`
-      + `<span class="po-stat-label">${escapeHtml(stat.label)}</span>`
-      + `<strong class="po-stat-value po-stat-value--${stat.variant}${stat.empty ? " po-stat-value--empty" : ""}">${escapeHtml(stat.value)}</strong>`
-      + `<span class="po-stat-sub">${escapeHtml(stat.sub)}</span></article>`).join("")}</div>`
-    + "</section>";
-
-  const periods = `<section class="po-section" aria-labelledby="po-availability-title">`
-    + `<h3 class="po-section-title" id="po-availability-title">${escapeHtml(s.availability_title)}</h3>`
-    + `<div class="po-periods">${vm.periods.map((period) => `<article class="po-period" data-period="${escapeHtml(period.key)}">`
-      + `<div class="po-period-head"><span>${escapeHtml(period.label)}</span><span class="po-period-caption">${escapeHtml(s.period_uptime)}</span></div>`
-      + `<strong class="po-period-pct${period.available ? "" : " po-period-pct--empty"}">${escapeHtml(period.pctText)}</strong>`
-      + `<div class="po-meter${period.available ? "" : " po-meter--empty"}" role="img" aria-label="${escapeHtml(`${period.label}: ${period.pctText}`)}">`
-      + `<span class="po-meter-fill po-meter-fill--${period.tone}" style="width:${period.available ? period.meterWidth.toFixed(2) : "0"}%"></span></div>`
-      + `<span class="po-period-sub">${escapeHtml(period.summary)}</span></article>`).join("")}</div>`
-    + (vm.notes.length
-      ? `<ul class="po-notes" role="status">${vm.notes.map((note) => `<li>${iconSvg("alert", "po-note-icon")}<span>${escapeHtml(note)}</span></li>`).join("")}</ul>`
-      : "")
-    + "</section>";
+  const runtimeActive = vm.runtime.available;
+  const runtimeHead = `<span class="po-tile-head">${iconSvg("timer", "po-tile-icon")}<span class="po-tile-name">${escapeHtml(s.runtime_label)}</span>`
+    + (vm.runtime.tag ? `<span class="po-runtime-tag">${escapeHtml(vm.runtime.tag)}</span>` : "")
+    + "</span>";
+  const runtimeBody = runtimeActive
+    ? renderClock(vm.runtime.parts, "po-runtime-clock", vm.runtime.text)
+    : `<span class="po-runtime-empty">—</span><span class="po-runtime-message">${escapeHtml(vm.runtime.message)}</span>`;
+  const runtime = `<article class="po-tile po-runtime-tile${runtimeActive ? " po-tile--active" : ""}" data-role="battery-runtime" data-state="${escapeHtml(vm.runtime.state)}" data-active="${runtimeActive ? "true" : "false"}" data-source="${escapeHtml(vm.runtime.source)}" aria-label="${escapeHtml(s.runtime_aria)}: ${escapeHtml(runtimeActive ? vm.runtime.text : vm.runtime.message)}">`
+    + runtimeHead + runtimeBody + "</article>";
 
   let history = "";
   if (vm.history.visible) {
-    const columns = [
-      ["start", s.col_start],
-      ["end", s.col_end],
-      ["duration", s.col_duration],
-      ["status", s.col_status],
-    ];
-    const tableHead = `<div class="po-row po-row--head" role="row">${columns.map(([key, label]) => `<span class="po-cell po-cell--${key} po-cell--head" role="columnheader">${escapeHtml(label)}</span>`).join("")}</div>`;
-    const rows = vm.history.rows.map((row) => `<div class="po-row" role="row" data-event-id="${escapeHtml(row.key)}">`
-      + `<span class="po-cell po-cell--start" role="cell" data-label="${escapeHtml(s.col_start)}">${escapeHtml(row.start)}</span>`
-      + `<span class="po-cell po-cell--end" role="cell" data-label="${escapeHtml(s.col_end)}">${escapeHtml(row.end)}</span>`
-      + `<span class="po-cell po-cell--duration" role="cell" data-label="${escapeHtml(s.col_duration)}">${escapeHtml(row.duration)}</span>`
-      + `<span class="po-cell po-cell--status" role="cell" data-label="${escapeHtml(s.col_status)}"><span class="po-badge po-badge--${row.statusTone}">${row.ongoing ? '<span class="po-badge-dot" aria-hidden="true"></span>' : ""}${escapeHtml(row.statusLabel)}</span></span></div>`).join("");
+    const events = vm.history.rows.map((row) => {
+      const clock = row.parts
+        ? renderClock(row.parts, "po-event-duration", row.duration)
+        : '<span class="po-event-duration-empty">—</span>';
+      return `<div class="po-event" role="listitem" data-event-id="${escapeHtml(row.key)}" data-state="${row.ongoing ? "ongoing" : "finished"}">`
+        + '<div class="po-event-times">'
+        + `<span class="po-event-key">${escapeHtml(s.col_start)}</span><span class="po-event-value po-event-start">${escapeHtml(row.start)}</span>`
+        + `<span class="po-event-key">${escapeHtml(s.col_stop)}</span><span class="po-event-value po-event-stop">${escapeHtml(row.stop)}</span>`
+        + "</div>"
+        + `<div class="po-event-side">${clock}`
+        + `<span class="po-badge po-badge--${row.statusTone}">${row.ongoing ? '<span class="po-badge-dot" aria-hidden="true"></span>' : ""}${escapeHtml(row.statusLabel)}</span>`
+        + "</div></div>";
+    }).join("");
+    const body = vm.history.rows.length
+      ? `<div class="po-event-list" role="list" aria-label="${escapeHtml(s.history_title)}">${events}</div>`
+      : `<p class="po-empty">${escapeHtml(vm.history.emptyText)}</p>`;
     history = `<section class="po-section po-history" aria-labelledby="po-history-title">`
-      + `<h3 class="po-section-title" id="po-history-title">${escapeHtml(s.history_title)}</h3>`
-      + (vm.history.rows.length
-        ? `<div class="po-table" role="table" aria-label="${escapeHtml(s.history_title)}">${tableHead}${rows}</div>`
-        : `<div class="po-table po-table--empty"><p class="po-empty">${escapeHtml(vm.history.emptyText)}</p></div>`)
+      + '<div class="po-panel">'
+      + `<div class="po-panel-head"><span class="po-terminal-prompt" aria-hidden="true">&gt;_</span><h3 class="po-panel-title" id="po-history-title">${escapeHtml(s.history_title)}</h3></div>`
+      + `<div class="po-terminal">${body}</div>`
+      + "</div>"
       + (vm.history.moreText ? `<p class="po-more">${escapeHtml(vm.history.moreText)}</p>` : "")
       + "</section>";
   }
 
-  const statusColumn = `<div class="po-col po-col--status">${hero}${statusStrip}${stats}</div>`;
-  const detailsColumn = `<div class="po-col po-col--details">${periods}${history}</div>`;
-  return `<ha-card class="${cardClass}"><div class="po-shell" data-card-version="${CARD_VERSION}">${header}<div class="po-layout">${statusColumn}${detailsColumn}</div></div></ha-card>`;
+  const periods = `<section class="po-section po-availability-section" aria-labelledby="po-availability-title">`
+    + `<h3 class="po-section-title" id="po-availability-title">${escapeHtml(s.availability_title)}</h3>`
+    + `<div class="po-availability">${vm.availability.periods.map((period) => `<article class="po-period" data-period="${escapeHtml(period.key)}" data-tone="${period.tone}" data-state="${period.available ? "ok" : "unavailable"}">`
+      + `<span class="po-tile-head"><span class="po-tile-name">${escapeHtml(period.label)}</span></span>`
+      + `<span class="po-period-reading"><span class="po-period-value">${escapeHtml(period.pctText)}</span></span>`
+      + `<span class="po-period-summary"><span class="po-status-dot" aria-hidden="true"></span><span class="po-period-summary-text">${escapeHtml(period.summary)}</span></span>`
+      + "</article>").join("")}</div>`
+    + (vm.availability.notes.length
+      ? `<ul class="po-notes" role="status">${vm.availability.notes.map((note) => `<li>${iconSvg("alert", "po-note-icon")}<span>${escapeHtml(note)}</span></li>`).join("")}</ul>`
+      : "")
+    + "</section>";
+
+  const statTiles = vm.stats.map((stat) => {
+    if (stat.key === "last") {
+      const value = stat.empty
+        ? `<span class="po-stat-empty">—</span>`
+        : `<span class="po-stat-date">${escapeHtml(stat.date)}</span><span class="po-stat-time">${escapeHtml(stat.time)}</span>`;
+      return `<article class="po-stat po-stat--last" data-stat="last" data-state="${stat.empty ? "empty" : "ok"}">`
+        + `<span class="po-tile-head"><span class="po-tile-name">${escapeHtml(stat.label)}</span></span>`
+        + `<span class="po-stat-reading po-stat-reading--last">${value}</span>`
+        + (stat.sub ? `<span class="po-stat-sub">${escapeHtml(stat.sub)}</span>` : "")
+        + "</article>";
+    }
+    if (stat.key === "average") {
+      const value = stat.parts
+        ? renderClock(stat.parts, "po-stat-clock", stat.text)
+        : `<span class="po-stat-empty">—</span><span class="po-stat-sub">${escapeHtml(stat.sub)}</span>`;
+      return `<article class="po-stat po-stat--average" data-stat="average" data-state="${stat.empty ? "empty" : "ok"}">`
+        + `<span class="po-tile-head"><span class="po-tile-name">${escapeHtml(stat.label)}</span></span>`
+        + `<span class="po-stat-reading">${value}</span>`
+        + "</article>";
+    }
+    const reading = stat.count.number !== "—"
+      ? `<span class="po-stat-number">${escapeHtml(stat.count.number)}</span><span class="po-stat-unit">${escapeHtml(stat.count.unit)}</span>`
+      : `<span class="po-stat-empty">—</span>`;
+    const time = stat.empty
+      ? `<span class="po-stat-sub">${escapeHtml(stat.sub)}</span>`
+      : `<span class="po-stat-total-time">${escapeHtml(stat.totalText)}</span>`;
+    return `<article class="po-stat po-stat--total" data-stat="total" data-state="${stat.empty ? "empty" : "ok"}">`
+      + `<span class="po-tile-head"><span class="po-tile-name">${escapeHtml(stat.label)}</span></span>`
+      + `<span class="po-stat-reading po-stat-reading--total">${reading}</span>`
+      + time
+      + "</article>";
+  }).join("");
+  const stats = `<section class="po-section po-stats-section" aria-labelledby="po-stats-title">`
+    + `<h3 class="po-section-title" id="po-stats-title">${escapeHtml(s.stats_title)}</h3>`
+    + `<div class="po-stats">${statTiles}</div>`
+    + "</section>";
+
+  return `<ha-card class="${cardClass}"><div class="po-shell" data-card-version="${CARD_VERSION}">${header}${topRow}${hero}${runtime}<div class="po-content">${history}${periods}${stats}</div></div></ha-card>`;
 }
 
 function stateSignature(hass, config, lang) {
@@ -1624,7 +2028,7 @@ class PowerOutagesCard extends HTMLElement {
     if (!this._viewModel || !this._viewModel.found) return 6;
     let rows = 0;
     if (this._viewModel.history.visible) rows = this._viewModel.history.rows.length;
-    return Math.max(6, 6 + Math.ceil(rows * 0.6));
+    return Math.max(8, 10 + Math.ceil(rows * 1.4));
   }
 
   getGridOptions() {
@@ -1638,7 +2042,7 @@ class PowerOutagesCard extends HTMLElement {
     if (signature === this._signature && this._rendered) return;
     this._signature = signature;
     const model = readMonitorState(this._hass, this._config);
-    this._viewModel = buildViewModel(model, this._config, lang, readTimeZone(this._hass));
+    this._viewModel = buildViewModel(model, this._config, lang, readTimeZone(this._hass), new Date());
     this.shadowRoot.innerHTML = `<style>${STYLE}</style>${renderMarkup(this._viewModel, this._config)}`;
     this._rendered = true;
   }
@@ -1742,11 +2146,18 @@ const INTERNALS = {
   canonicalEntityId,
   discoverEntities,
   readMonitorState,
+  readRuntime,
   readTimeZone,
   formatDuration,
   formatPercent,
+  formatHms,
+  clockParts,
+  formatDate,
   formatDateTime,
   formatClock,
+  formatOutageCount,
+  calendarFor,
+  periodLabel,
   buildViewModel,
   renderMarkup,
   stateSignature,
@@ -1763,7 +2174,7 @@ if (typeof window !== "undefined" && window) {
     window.customCards.push({
       type: CARD_TYPE,
       name: "Power Outages Card",
-      description: "Outage history and supply availability for the Power Outages integration",
+      description: "Outage history, supply availability and battery hold-up time for the Power Outages integration",
       preview: true,
     });
   }

@@ -150,6 +150,7 @@ async def async_setup_entry(
         PowerOutagesUptimeSensor(manager, entry, "today"),
         PowerOutagesUptimeSensor(manager, entry, "month"),
         PowerOutagesUptimeSensor(manager, entry, "year"),
+        PowerOutagesBatteryRuntimeSensor(manager, entry),
         PowerOutagesHistorySensor(manager, entry),
     ]
     async_add_entities(entities)
@@ -393,6 +394,55 @@ class PowerOutagesUptimeSensor(PowerOutagesEntity, SensorEntity):
                 "end": data.get("end"),
             }
         )
+        return attrs
+
+
+class PowerOutagesBatteryRuntimeSensor(PowerOutagesEntity, SensorEntity):
+    """Estimated hold-up time of the home energy storage.
+
+    Uses an existing runtime sensor when one is configured; otherwise it
+    estimates the remaining time from state of charge, usable capacity,
+    optional reserve/efficiency and the current load.
+    """
+
+    _attr_device_class = SensorDeviceClass.DURATION
+    _attr_native_unit_of_measurement = UnitOfTime.SECONDS
+    _attr_suggested_display_precision = 0
+    _attr_icon = "mdi:timer-sand"
+
+    def __init__(self, manager: OutageManager, entry: ConfigEntry) -> None:
+        super().__init__(manager, entry, "battery_runtime", "sensor")
+
+    @property
+    def native_value(self) -> int | None:
+        runtime = self._manager.battery_runtime()
+        if runtime["status"] != "ok":
+            return None
+        value = runtime["value"]
+        return None if value is None else int(value)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        runtime = self._manager.battery_runtime()
+        attrs: dict[str, Any] = {
+            "source": runtime["source"],
+            "status": runtime["status"],
+            "estimate": runtime["source"] == "estimate",
+        }
+        for key in (
+            "runtime_entity",
+            "load_power_entity",
+            "battery_soc_entity",
+            "capacity_kwh",
+            "min_soc_percent",
+            "efficiency_percent",
+            "load_power_w",
+            "soc_percent",
+            "available_energy_wh",
+        ):
+            value = runtime.get(key)
+            if value is not None:
+                attrs[key] = value
         return attrs
 
 

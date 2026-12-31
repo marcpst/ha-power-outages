@@ -27,22 +27,12 @@ class FakeElement {
     this.lastEvent = null;
   }
   attachShadow() {
-    this._shadow = {
-      innerHTML: "",
-      querySelectorAll: () => [],
-    };
+    this._shadow = { innerHTML: "", querySelectorAll: () => [] };
     return this._shadow;
   }
-  get shadowRoot() {
-    return this._shadow;
-  }
-  get isConnected() {
-    return false;
-  }
-  dispatchEvent(event) {
-    this.lastEvent = event;
-    return true;
-  }
+  get shadowRoot() { return this._shadow; }
+  get isConnected() { return false; }
+  dispatchEvent(event) { this.lastEvent = event; return true; }
   setAttribute() {}
 }
 
@@ -51,10 +41,7 @@ const context = {
   HTMLElement: FakeElement,
   CustomEvent: FakeEvent,
   window: { customCards: [] },
-  customElements: {
-    get: () => undefined,
-    define: (name, constructor) => definedElements.push([name, constructor]),
-  },
+  customElements: { get: () => undefined, define: (name, constructor) => definedElements.push([name, constructor]) },
   console,
 };
 vm.createContext(context);
@@ -77,17 +64,21 @@ function throws(fn, pattern, message) {
   try { fn(); } catch (error) { thrown = error; }
   ok(Boolean(thrown && pattern.test(thrown.message)), message);
 }
+function count(haystack, needle) {
+  return haystack.split(needle).length - 1;
+}
 
 // ---------------------------------------------------------------------------
 // Registration & metadata
 // ---------------------------------------------------------------------------
-ok(I.VERSION === pkg.version && pkg.version === "1.1.0", "runtime version matches package.json");
+ok(I.VERSION === pkg.version && pkg.version === "2.0.0", "runtime version matches package.json");
 ok(I.CARD_TYPE === "power-outages-card" && I.EDITOR_TYPE === "power-outages-card-editor", "custom element names");
 equal(definedElements.map(([name]) => name), ["power-outages-card", "power-outages-card-editor"], "custom elements registered");
 ok(context.window.customCards.length === 1, "customCards entry registered");
 ok(context.window.customCards[0].type === "power-outages-card" && context.window.customCards[0].preview === true, "customCards metadata");
 equal(Object.keys(I.STRINGS.en).sort(), Object.keys(I.STRINGS.pl).sort(), "translation keys match between languages");
-equal(Object.keys(I.ROLE_KEYS).length, 22, "22 integration roles mapped");
+equal(Object.keys(I.ROLE_KEYS).length, 23, "23 integration roles mapped");
+ok(I.ROLE_KEYS.battery_runtime[0] === "sensor" && I.ROLE_KEYS.battery_runtime[1] === "battery_runtime", "battery runtime role mapped");
 ok(!source.includes("PGE") && !source.includes("Deye"), "no vendor-specific references in the card");
 
 // ---------------------------------------------------------------------------
@@ -100,23 +91,48 @@ ok(I.resolveLanguage({ language: "auto" }, { locale: { language: "pl" } }) === "
 ok(I.resolveLanguage({ language: "auto" }, { language: "de" }) === "en", "fallback to English");
 ok(I.resolveLanguage({ language: "auto" }, {}) === "en", "empty hass falls back to English");
 
-equal(I.formatDuration(0, "pl"), "0 sek.", "PL zero duration");
-equal(I.formatDuration(45, "pl"), "45 sek.", "PL seconds");
-equal(I.formatDuration(90, "pl"), "1 min 30 sek.", "PL minutes and seconds");
-equal(I.formatDuration(3600, "pl"), "1 godz. 0 min 0 sek.", "PL full hour");
-equal(I.formatDuration(3661, "pl"), "1 godz. 1 min 1 sek.", "PL hours minutes seconds");
-equal(I.formatDuration(15, "en"), "15 s", "EN seconds");
-equal(I.formatDuration(90, "en"), "1 min 30 s", "EN minutes and seconds");
-equal(I.formatDuration(3661, "en"), "1 h 1 min 1 s", "EN hours minutes seconds");
-equal(I.formatDuration(-5, "pl"), "0 sek.", "negative durations clamp to zero");
+equal(I.formatHms(0), "00:00:00", "zero duration as HH:MM:SS");
+equal(I.formatHms(15), "00:00:15", "seconds padded");
+equal(I.formatHms(90), "00:01:30", "minutes and seconds");
+equal(I.formatHms(3600), "01:00:00", "full hour");
+equal(I.formatHms(4072), "01:07:52", "hours minutes seconds");
+equal(I.formatHms(45296), "12:34:56", "long duration");
+equal(I.formatHms(360000), "100:00:00", "hours above 99 keep all digits");
+equal(I.formatHms(-5), "—", "negative duration is not displayed");
+equal(I.formatHms("unknown"), "—", "missing duration is not invented");
+equal(I.formatHms("12.6"), "00:00:13", "duration rounds to whole seconds");
+equal(I.clockParts(16520, "pl").map((part) => `${part.digits}${part.label}`), ["04h", "35min", "20s"], "clock parts PL");
+equal(I.clockParts(16520, "en").map((part) => `${part.digits}${part.label}`), ["04h", "35min", "20s"], "clock parts EN");
+equal(I.clockParts(null, "pl"), null, "no clock parts without data");
+equal(I.formatDuration(90, "pl"), "1 min 30 sek.", "PL verbose duration for availability summaries");
+equal(I.formatDuration(90, "en"), "1 min 30 s", "EN verbose duration for availability summaries");
 ok(I.formatPercent(99.98, "pl") === "99,98%" && I.formatPercent(99.98, "en") === "99.98%" && I.formatPercent("bad", "en") === "—", "percentage formatting");
 ok(I.formatClock("2026-12-30T13:00:05+01:00", "pl", "Europe/Warsaw") === "13:00:05", "clock formatting");
-ok(I.formatDateTime("2026-12-30T13:00:05+01:00", "pl", "Europe/Warsaw").includes("30.12.2026"), "PL date formatting");
-ok(I.formatDateTime("2026-12-30T13:00:05+01:00", "pl", "Europe/Warsaw").includes("13:00:05"), "date contains clock");
-ok(I.formatDateTime("2026-12-30T13:00:05+01:00", "en", "Europe/Warsaw").includes("30/12/2026"), "EN date formatting");
+ok(I.formatDate("2026-12-30T13:00:05+01:00", "pl", "Europe/Warsaw") === "30.12.2026", "PL date formatting");
+ok(I.formatDate("2026-12-30T13:00:05+01:00", "en", "Europe/Warsaw") === "30/12/2026", "EN date formatting");
+ok(I.formatDateTime("2026-12-30T13:00:05+01:00", "pl", "Europe/Warsaw") === "30.12.2026, 13:00:05", "PL date and time separated");
 ok(I.formatDateTime("not-a-date", "en") === "" && I.formatClock("", "pl") === "", "invalid timestamps yield empty strings");
+equal(I.formatOutageCount(0, "pl"), { number: "0", unit: "awarii" }, "PL zero outages form");
+equal(I.formatOutageCount(1, "pl"), { number: "1", unit: "awaria" }, "PL one outage form");
+equal(I.formatOutageCount(2, "pl"), { number: "2", unit: "awarie" }, "PL two outages form");
+equal(I.formatOutageCount(4, "pl"), { number: "4", unit: "awarie" }, "PL four outages form");
+equal(I.formatOutageCount(5, "pl"), { number: "5", unit: "awarii" }, "PL five outages form");
+equal(I.formatOutageCount(6, "pl"), { number: "6", unit: "awarii" }, "PL six outages form");
+equal(I.formatOutageCount(12, "pl"), { number: "12", unit: "awarii" }, "PL twelve outages form");
+equal(I.formatOutageCount(22, "pl"), { number: "22", unit: "awarie" }, "PL twenty-two outages form");
+equal(I.formatOutageCount(1, "en"), { number: "1", unit: "outage" }, "EN one outage form");
+equal(I.formatOutageCount(6, "en"), { number: "6", unit: "outages" }, "EN many outages form");
+equal(I.formatOutageCount(null, "en"), { number: "—", unit: "" }, "missing count is not invented");
+equal(I.periodLabel("today", "pl", { year: 2026, month: 12 }), "Dzisiaj", "today period label");
+equal(I.periodLabel("month", "pl", { year: 2026, month: 12 }), "Grudzień", "PL month label from calendar");
+equal(I.periodLabel("month", "pl", { year: 2026, month: 3 }), "Marzec", "PL month label is dynamic");
+equal(I.periodLabel("year", "pl", { year: 2026, month: 12 }), "2026", "year label from calendar");
+equal(I.periodLabel("today", "en", { year: 2027, month: 1 }), "Today", "today period label EN");
+equal(I.periodLabel("month", "en", { year: 2027, month: 1 }), "January", "EN month label from calendar");
+equal(I.periodLabel("year", "en", { year: 2027, month: 1 }), "2027", "EN year label from calendar");
+equal(I.calendarFor("2026-12-31T23:30:00Z", "Europe/Warsaw"), { year: 2027, month: 1 }, "calendar honours time zone");
 ok(I.escapeHtml('<a href="x">&\'') === "&lt;a href=&quot;x&quot;&gt;&amp;&#39;", "HTML escaping");
-ok(I.t("pl", "total_outages") === "Łącznie awarii" && I.t("en", "period_summary", { count: 2, duration: "1 min" }) === "Outages: 2 · 1 min", "translation interpolation");
+ok(I.t("pl", "period_summary", { count: 2, duration: "1 min" }) === "Awarie: 2 · 1 min", "translation interpolation");
 ok(I.t("pl", "missing_key") === "missing_key", "missing translation falls back to key");
 ok(I.clampInt("999", 1, 25, 5) === 25 && I.clampInt("x", 1, 25, 5) === 5 && I.clampInt(0, 1, 25, 5) === 1, "integer clamping");
 
@@ -138,7 +154,7 @@ const custom = I.normalizeConfig({
   history_limit: 999,
   show_history: false,
   compact: true,
-  entities: { power_source: " sensor.custom_source ", bogus: "sensor.ignored", status: "" },
+  entities: { power_source: " sensor.custom_source ", battery_runtime: "sensor.custom_runtime", bogus: "sensor.ignored", status: "" },
   unknown_key: "ignored",
 });
 equal(custom.title, "My energy", "title trimmed");
@@ -146,7 +162,7 @@ equal(custom.language, "pl", "language normalized lowercase");
 equal(custom.history_limit, 25, "history limit clamped up");
 equal(custom.show_history, false, "history hidden flag");
 equal(custom.compact, true, "compact flag");
-equal(custom.entities, { power_source: "sensor.custom_source" }, "only known non-empty entity overrides kept");
+equal(custom.entities, { power_source: "sensor.custom_source", battery_runtime: "sensor.custom_runtime" }, "only known non-empty entity overrides kept");
 ok(!("unknown_key" in custom), "unknown configuration keys dropped");
 equal(I.normalizeConfig({ language: "de", history_limit: -4 }).language, "auto", "unsupported language falls back to auto");
 equal(I.normalizeConfig({ language: "de", history_limit: -4 }).history_limit, 1, "history limit clamped low");
@@ -154,52 +170,28 @@ equal(I.normalizeConfig({ language: "de", history_limit: -4 }).history_limit, 1,
 // ---------------------------------------------------------------------------
 // Synthetic Home Assistant state fixture (no real installation data)
 // ---------------------------------------------------------------------------
-const NOW = "2026-12-30T12:00:00.000Z";
+const NOW = "2026-12-31T10:00:00.000Z";
 function state(value, attributes = {}) {
   return { state: String(value), attributes, last_changed: NOW, last_updated: NOW };
 }
+function runtimeState(seconds, attributes = {}) {
+  return state(seconds, { source: "estimate", status: "ok", estimate: true, ...attributes });
+}
 const EVENTS = [
   {
-    id: "evt-0001",
-    start: "2026-12-30T13:00:05+01:00",
-    end: "2026-12-30T13:00:20+01:00",
-    start_local: "2026-12-30 13:00:05",
-    end_local: "2026-12-30 13:00:20",
-    duration_seconds: 15,
-    duration_hms: "15 sek.",
-    status: "finished",
-    status_label: "zakończona",
-    start_source: "live",
-    end_source: "live",
-    note: "synthetic note",
+    id: "evt-0001", start: "2026-12-30T13:00:05+01:00", end: "2026-12-30T13:00:20+01:00",
+    start_local: "2026-12-30 13:00:05", end_local: "2026-12-30 13:00:20", duration_seconds: 15,
+    duration_hms: "15 sek.", status: "finished", status_label: "zakończona", start_source: "live", end_source: "live", note: "",
   },
   {
-    id: "evt-0002",
-    start: "2026-12-29T23:55:00+01:00",
-    end: "2026-12-30T00:05:00+01:00",
-    start_local: "2026-12-29 23:55:00",
-    end_local: "2026-12-30 00:05:00",
-    duration_seconds: 600,
-    duration_hms: "10 min 0 sek.",
-    status: "finished",
-    status_label: "zakończona",
-    start_source: "recovered",
-    end_source: "recovered",
-    note: "",
+    id: "evt-0002", start: "2026-12-29T23:55:00+01:00", end: "2026-12-30T00:05:00+01:00",
+    start_local: "2026-12-29 23:55:00", end_local: "2026-12-30 00:05:00", duration_seconds: 600,
+    duration_hms: "10 min 0 sek.", status: "finished", status_label: "zakończona", start_source: "recovered", end_source: "recovered", note: "",
   },
   {
-    id: "evt-0003",
-    start: "2026-12-28T10:00:00+01:00",
-    end: "2026-12-28T10:02:00+01:00",
-    start_local: "2026-12-28 10:00:00",
-    end_local: "2026-12-28 10:02:00",
-    duration_seconds: 120,
-    duration_hms: "2 min 0 sek.",
-    status: "finished",
-    status_label: "zakończona",
-    start_source: "live",
-    end_source: "live",
-    note: "",
+    id: "evt-0003", start: "2026-12-28T10:00:00+01:00", end: "2026-12-28T10:02:00+01:00",
+    start_local: "2026-12-28 10:00:00", end_local: "2026-12-28 10:02:00", duration_seconds: 120,
+    duration_hms: "2 min 0 sek.", status: "finished", status_label: "zakończona", start_source: "live", end_source: "live", note: "",
   },
 ];
 
@@ -219,11 +211,11 @@ function baseStates() {
     "sensor.power_outages_last_end": state("2026-12-30T13:00:20+01:00", { local: "2026-12-30 13:00:20" }),
     "sensor.power_outages_last_duration": state("15", { hms: "15 sek.", status: "finished" }),
     "sensor.power_outages_count_today": state("1"),
-    "sensor.power_outages_count_month": state("5"),
+    "sensor.power_outages_count_month": state("3"),
     "sensor.power_outages_count_year": state("6"),
     "sensor.power_outages_count_total": state("6"),
     "sensor.power_outages_time_today": state("15", { hms: "15 sek." }),
-    "sensor.power_outages_time_month": state("3888", { hms: "1 godz. 4 min 48 sek." }),
+    "sensor.power_outages_time_month": state("400", { hms: "6 min 40 sek." }),
     "sensor.power_outages_time_year": state("4072", { hms: "1 godz. 7 min 52 sek." }),
     "sensor.power_outages_time_total": state("4072", { hms: "1 godz. 7 min 52 sek." }),
     "sensor.power_outages_average_duration": state("678", { hms: "11 min 18 sek.", sample_size: 5 }),
@@ -231,26 +223,21 @@ function baseStates() {
       uptime_text: "99,98%", outage_seconds: 15, outage_hms: "15 s", count: 1, period_seconds: 64800, warnings: [],
     }),
     "sensor.power_outages_uptime_month": state("99.91", {
-      uptime_text: "99,91%", outage_seconds: 3888, outage_hms: "1 godz. 4 min 48 s", count: 5, period_seconds: 2592000, warnings: [],
+      uptime_text: "99,91%", outage_seconds: 400, outage_hms: "6 min 40 s", count: 3, period_seconds: 2592000, warnings: [],
     }),
     "sensor.power_outages_uptime_year": state("99.87", {
       uptime_text: "99,87%", outage_seconds: 4072, outage_hms: "1 godz. 7 min 52 s", count: 6, period_seconds: 31363200, warnings: [],
     }),
+    "sensor.power_outages_battery_runtime": runtimeState("16520", {
+      load_power_w: 2000, soc_percent: 80, available_energy_wh: 11200, capacity_kwh: 16,
+      min_soc_percent: 10, efficiency_percent: 100, load_power_entity: "sensor.synthetic_house_load",
+      battery_soc_entity: "sensor.synthetic_battery_soc",
+    }),
     "sensor.power_outages_history": state("6", {
-      total_events: 6,
-      events: EVENTS,
-      last_events: EVENTS,
-      ongoing: false,
-      last_start: "2026-12-30T13:00:05+01:00",
-      last_end: "2026-12-30T13:00:20+01:00",
-      last_seconds: 15,
-      last_status: "zakończona",
-      last_status_code: "finished",
-      total_seconds: 4072,
-      avg_seconds: 678,
-      finished_count: 5,
-      uptime: { available: true, warnings: [] },
-      generated_at: "2026-12-30T12:00:00+00:00",
+      total_events: 6, events: EVENTS, last_events: EVENTS, ongoing: false,
+      last_start: "2026-12-30T13:00:05+01:00", last_end: "2026-12-30T13:00:20+01:00", last_seconds: 15,
+      last_status: "zakończona", last_status_code: "finished", total_seconds: 4072, avg_seconds: 678,
+      finished_count: 5, uptime: { available: true, warnings: [] }, generated_at: "2026-12-31T09:00:00+00:00",
     }),
   };
 }
@@ -258,25 +245,19 @@ function baseStates() {
 function makeHass(stateOverrides = {}, extra = {}) {
   const base = baseStates();
   const states = {};
-  for (const [entityId, entry] of Object.entries(base)) {
-    states[entityId] = entry;
-  }
+  for (const [entityId, entry] of Object.entries(base)) states[entityId] = entry;
   for (const [entityId, entry] of Object.entries(stateOverrides)) {
     if (entry === null) delete states[entityId];
     else states[entityId] = entry;
   }
-  return Object.assign({
-    language: "pl",
-    config: { time_zone: "Europe/Warsaw" },
-    states,
-  }, extra);
+  return Object.assign({ language: "pl", config: { time_zone: "Europe/Warsaw" }, states }, extra);
 }
 
-function viewFor(hass, configOverride = {}) {
+function viewFor(hass, configOverride = {}, now = NOW) {
   const config = I.normalizeConfig(configOverride);
   const lang = I.resolveLanguage(config, hass);
   const model = I.readMonitorState(hass, config);
-  const vmModel = I.buildViewModel(model, config, lang, I.readTimeZone(hass));
+  const vmModel = I.buildViewModel(model, config, lang, I.readTimeZone(hass), new Date(now));
   const html = I.renderMarkup(vmModel, config);
   return { config, model, vm: vmModel, html };
 }
@@ -286,25 +267,29 @@ function viewFor(hass, configOverride = {}) {
 // ---------------------------------------------------------------------------
 equal(I.canonicalEntityId("power_source"), "sensor.power_outages_power_source", "canonical sensor id");
 equal(I.canonicalEntityId("ongoing"), "binary_sensor.power_outages_ongoing", "canonical binary sensor id");
+equal(I.canonicalEntityId("battery_runtime"), "sensor.power_outages_battery_runtime", "canonical runtime sensor id");
 const discovered = I.discoverEntities(makeHass(), I.normalizeConfig({}));
 equal(discovered.power_source.entityId, "sensor.power_outages_power_source", "canonical discovery");
 ok(discovered.power_source.available && !discovered.power_source.override, "canonical entity marked available");
+ok(discovered.battery_runtime.available, "runtime entity discovered automatically");
 
-const renamedStates = {
-  "sensor.monitor_power_source": state("battery"),
-  "sensor.power_outages_history": state("0", { events: [], total_events: 0 }),
-};
 const renamedHass = {
   language: "en",
-  states: renamedStates,
+  states: {
+    "sensor.monitor_power_source": state("battery"),
+    "sensor.monitor_runtime": state("1800"),
+    "sensor.power_outages_history": state("0", { events: [], total_events: 0 }),
+  },
   entities: {
     "sensor.monitor_power_source": { entity_id: "sensor.monitor_power_source", platform: "power_outages" },
+    "sensor.monitor_runtime": { entity_id: "sensor.monitor_runtime", platform: "power_outages", translation_key: "battery_runtime" },
     "sensor.legacy_key": { entity_id: "sensor.legacy_key", platform: "power_outages", translation_key: "average_duration" },
     "sensor.other_platform": { entity_id: "sensor.other_platform", platform: "other" },
   },
 };
 const renamed = I.discoverEntities(renamedHass, I.normalizeConfig({}));
 equal(renamed.power_source.entityId, "sensor.monitor_power_source", "registry discovery by platform and suffix");
+equal(renamed.battery_runtime.entityId, "sensor.monitor_runtime", "runtime registry discovery by translation key");
 equal(renamed.average_duration.entityId, "sensor.legacy_key", "registry discovery by translation key");
 ok(renamed.power_source.available, "registry entity detected");
 ok(renamed.current_duration.available === false, "missing entities stay unavailable");
@@ -314,71 +299,121 @@ equal(overridden.power_source.entityId, "sensor.my_override", "override takes pr
 ok(overridden.power_source.override && !overridden.power_source.available, "unavailable override reported");
 
 // ---------------------------------------------------------------------------
-// Scenario: normal state, Polish automatic language, history limit
+// Scenario: healthy grid operation in Polish (default auto language)
 // ---------------------------------------------------------------------------
 {
   const { vm: model, html } = viewFor(makeHass(), { title: "Energia domowa", history_limit: 2 });
   ok(model.found, "integration detected");
-  equal(model.title, "Energia domowa", "custom title kept");
-  equal(model.source.label, "Sieć", "grid label PL");
-  equal(model.source.tone, "grid", "grid tone");
-  equal(model.headerPill.label, "Sieć", "header pill uses source label");
-  equal(model.gridStatus.key, "available", "grid availability key");
-  equal(model.gridStatus.label, "Dostępna", "grid availability label PL");
-  equal(model.gridStatus.tone, "ok", "grid availability tone");
-  equal(model.backupStatus.key, "inactive", "backup status key");
-  equal(model.backupStatus.label, "Nieaktywne", "backup status label PL");
-  equal(model.backupStatus.tone, "neutral", "inactive backup stays neutral");
+  equal(model.title, "Energia domowa", "title editable through card configuration");
+  equal(model.pill, { label: "Praca z sieci", tone: "ok" }, "grid pill label and tone");
+  equal(model.source.label, "Sieć", "grid source label PL");
+  equal(model.source.active, false, "grid source tile is not highlighted");
   equal(model.status.key, "none", "no active outage");
   equal(model.status.label, "Brak", "status label PL");
-  equal(model.status.tone, "ok", "status tone ok");
-  equal(model.stats[0].label, "Ostatnia awaria", "last outage label");
-  ok(model.stats[0].value.includes("30.12.2026") && model.stats[0].value.includes("13:00:05"), "last start formatted");
-  equal(model.stats[0].sub, "15 sek.", "last duration sub");
-  equal(model.stats[1].value, "11 min 18 sek.", "average duration");
-  equal(model.stats[1].sub, "Na podstawie 5 zakończonych awarii", "average basis");
-  equal(model.stats[2].value, "6", "total count");
-  equal(model.stats[2].sub, "Łączny czas: 1 godz. 7 min 52 sek.", "total time");
-  equal(model.periods.map((p) => p.label), ["Dzisiaj", "Ten miesiąc", "Ten rok"], "period labels");
-  equal(model.periods[0].pctText, "99,98%", "today uptime text from attributes");
-  equal(model.periods[0].tone, "ok", "high uptime tone");
-  equal(model.periods[0].meterWidth, 99.98, "meter width equals uptime");
-  equal(model.periods[0].summary, "Awarie: 1 · 15 sek.", "today summary");
-  equal(model.periods[1].summary, "Awarie: 5 · 1 godz. 4 min 48 sek.", "month summary");
-  equal(model.notes, [], "no warnings in healthy state");
+  equal(model.status.active, false, "outage tile is not highlighted in normal state");
+  equal(model.runtime.available, true, "runtime available from existing sensor value");
+  equal(model.runtime.state, "ok", "runtime state ok");
+  equal(model.runtime.tag, "Szacunek", "estimate is clearly tagged");
+  equal(model.runtime.text, "04:35:20", "runtime clock text HH:MM:SS");
+  equal(model.runtime.parts.map((part) => `${part.digits}${part.label}`), ["04h", "35min", "20s"], "runtime clock parts and units");
+  equal(model.stats.map((stat) => stat.label), ["Ostatnio", "Średnio", "Łącznie"], "statistics labels");
+  equal(model.stats[0].date, "30.12.2026", "last outage date on first line");
+  equal(model.stats[0].time, "13:00:05", "last outage time on second line");
+  equal(model.stats[0].sub, "00:00:15", "last outage duration HH:MM:SS");
+  equal(model.stats[0].empty, false, "last outage present");
+  equal(model.stats[1].parts.map((part) => `${part.digits}${part.label}`), ["00h", "11min", "18s"], "average clock parts");
+  equal(model.stats[1].text, "00:11:18", "average HH:MM:SS");
+  equal(model.stats[1].sub, "", "finished-outage basis text removed");
+  equal(model.stats[2].count, { number: "6", unit: "awarii" }, "total count with Polish plural form");
+  equal(model.stats[2].totalText, "01:07:52", "total time HH:MM:SS under the count");
+  equal(model.stats[2].sub, "", "no total-time text label");
+  equal(model.availability.periods.map((p) => p.label), ["Dzisiaj", "Grudzień", "2026"], "dynamic period names PL");
+  equal(model.availability.periods[0].pctText, "99,98%", "today uptime text from attributes");
+  equal(model.availability.periods[0].tone, "ok", "high uptime tone");
+  equal(model.availability.periods[0].summary, "Awarie: 1 · 15 sek.", "today summary");
+  equal(model.availability.periods[1].summary, "Awarie: 3 · 6 min 40 sek.", "month summary");
+  ok(!("meterWidth" in model.availability.periods[0]), "progress bar width removed from view model");
+  equal(model.availability.notes, [], "no warnings in healthy state");
   equal(model.history.rows.length, 2, "history limit applied");
   equal(model.history.rows[0].statusLabel, "Zakończona", "finished badge");
-  equal(model.history.rows[0].duration, "15 sek.", "history duration");
-  ok(model.history.rows[0].start.includes("13:00:05"), "history start formatted");
+  equal(model.history.rows[0].duration, "00:00:15", "history duration HH:MM:SS");
+  equal(model.history.rows[0].parts.map((part) => `${part.digits}${part.label}`), ["00h", "00min", "15s"], "history clock parts");
+  ok(model.history.rows[0].start.includes("30.12.2026, 13:00:05"), "history start formatted");
   equal(model.history.moreText, "Pokazano ostatnie 2 z 6 zdarzeń", "history truncation note");
+
+  // Header: title left, no icon, no subtitle, no old "Sieć" pill.
   ok(html.includes('<ha-card class="po-card">'), "card root rendered");
-  ok(html.includes('data-role="power-source"') && html.includes('data-role="outage-status"'), "hero tiles rendered");
-  ok(html.includes('data-role="grid-availability"') && html.includes('data-role="backup-power"'), "grid and backup status rendered");
-  ok(html.includes("Dostępność sieci") && html.includes("Zasilanie zapasowe"), "status strip labels rendered");
-  ok(html.includes('aria-label="Stan sieci i zasilania zapasowego"'), "status strip has accessible label");
-  ok(html.includes("Energia domowa") && html.includes("Statystyki awarii") && html.includes("Dostępność zasilania"), "section titles rendered");
-  ok(html.includes("Ostatnie awarie") && html.includes("Początek") && html.includes("Status"), "history table rendered");
+  ok(html.includes('<header class="po-head"><h2 class="po-title">Energia domowa</h2></header>'), "header contains only the title");
+  ok(!html.includes("po-brand") && !html.includes("po-subtitle"), "header icon and subtitle removed");
+  ok(!html.includes('data-role="source-pill"'), "old source pill removed");
+  ok(html.includes('data-role="grid-pill" data-tone="ok"'), "grid operation pill rendered under the title");
+  ok(html.includes(">Praca z sieci<"), "grid pill text");
+  ok(!html.includes(">Sieć<span") && count(html, ">Sieć<") === 1, "old Sieć pill label not repeated in header");
+
+  // Status tiles: one row of two; active state only where expected.
+  equal(count(html, 'class="po-tile po-tile--source'), 1, "source tile rendered");
+  equal(count(html, 'class="po-tile po-tile--status'), 1, "outage tile rendered");
+  ok(html.includes('data-role="power-source" data-state="grid" data-active="false"'), "grid source tile stays standard");
+  ok(html.includes('data-role="outage-status" data-state="none" data-active="false"'), "outage tile stays standard without outage");
+  ok(html.includes('data-role="battery-runtime" data-state="ok" data-active="true" data-source="estimate"'), "runtime tile active when data available");
+  ok(html.includes("po-runtime-tile po-tile--active"), "runtime tile uses the active role");
+  equal(count(html, "po-tile--active"), 1, "only the runtime tile is highlighted in normal grid operation");
+  ok(html.includes("Czas podtrzymania"), "runtime tile label rendered");
+  ok(html.includes(">Szacunek<"), "estimate tag rendered");
+  ok(html.includes('aria-label="Szacowany czas podtrzymania magazynu energii: 04:35:20"'), "runtime tile accessible label");
+
+  // Removed legacy sections and pills.
+  ok(!html.includes("Zasilanie zapasowe"), "backup power pill removed");
+  ok(!html.includes("Dostępność sieci"), "grid availability section removed");
+  ok(!html.includes('data-role="grid-availability"') && !html.includes('data-role="backup-power"'), "legacy status strip not rendered");
+  ok(!html.includes("po-status-strip") && !html.includes("po-meter"), "legacy status strip and progress bars removed");
+
+  // History: diagnostics-style panel with Start/Stop rows and duration clock.
+  ok(html.includes("po-panel") && html.includes("po-terminal"), "history uses the diagnostics panel structure");
+  ok(html.includes('class="po-terminal-prompt" aria-hidden="true">&gt;_</span>'), "terminal prompt rendered");
+  ok(html.includes("Ostatnie awarie"), "history title rendered");
+  equal(count(html, 'class="po-event-key">Start<'), 2, "Start labels per event");
+  equal(count(html, 'class="po-event-key">Stop<'), 2, "Stop labels per event");
+  ok(!html.includes("Początek") && !html.includes("Koniec"), "old history labels replaced");
+  ok(!html.includes(">Czas<") && !html.includes(">Status<"), "old duration/status column labels removed");
+  ok(html.includes('class="po-clock po-event-duration"') && html.includes('class="po-clock-label">h<') && html.includes('class="po-clock-label">min<') && html.includes('class="po-clock-label">s<'), "duration clock carries h/min/s unit labels");
+  ok(html.includes("po-badge po-badge--finished"), "finished status badge kept");
+  ok(html.includes("Zakończona"), "finished badge label PL");
+  ok(html.includes('role="list"') && html.includes('role="listitem"'), "history exposes list semantics");
+
+  // Availability: three tiles, no progress bars.
+  equal(count(html, 'class="po-period"'), 3, "three availability tiles rendered");
+  equal(count(html, 'data-period="'), 3, "availability period keys");
+  ok(html.includes('data-period="today"') && html.includes('data-period="month"') && html.includes('data-period="year"'), "all availability periods rendered");
+  ok(html.includes(">Dzisiaj<") && html.includes(">Grudzień<") && html.includes(">2026<"), "dynamic period names rendered");
+  ok(!html.includes("Ten miesiąc") && !html.includes("Ten rok"), "old month/year captions removed");
+
+  // Statistics: three tiles with new labels.
+  equal(count(html, 'class="po-stat po-stat--'), 3, "three statistics tiles rendered");
+  ok(!html.includes("Ostatnia awaria") && !html.includes("Średni czas awarii") && !html.includes("Łącznie awarii"), "old statistics labels removed");
+  ok(!html.includes("Na podstawie 5 zakończonych awarii"), "finished outage basis text removed");
+  ok(!html.includes("Łączny czas"), "total time label removed");
+  ok(html.includes('<span class="po-stat-date">30.12.2026</span><span class="po-stat-time">13:00:05</span>'), "last outage date and time rendered on separate lines");
+  ok(html.includes('<span class="po-stat-number">6</span><span class="po-stat-unit">awarii</span>'), "total count reads 6 awarii");
+  ok(html.includes('<span class="po-stat-total-time">01:07:52</span>'), "total time rendered under the count");
+  ok(html.includes("Statystyki awarii") && html.includes("Dostępność zasilania"), "section titles rendered");
   ok(!html.includes("undefined") && !html.includes("NaN") && !html.includes("[object Object]"), "no rendering artefacts");
-  ok(html.includes('role="table"') && html.includes('role="columnheader"') && html.includes('role="cell"'), "accessible table roles");
+
+  // Dynamic period names follow the injected calendar.
+  const march = viewFor(makeHass(), {}, "2026-03-15T10:00:00Z");
+  equal(march.vm.availability.periods.map((p) => p.label), ["Dzisiaj", "Marzec", "2026"], "month label follows current date");
+  const january = viewFor(makeHass(), {}, "2027-01-02T10:00:00Z");
+  equal(january.vm.availability.periods.map((p) => p.label), ["Dzisiaj", "Styczeń", "2027"], "month and year labels follow current date");
 }
 
 // ---------------------------------------------------------------------------
-// Scenario: live outage in Polish and English, forced language
+// Scenario: live outage on battery storage (PL and EN)
 // ---------------------------------------------------------------------------
 {
   const ongoingEvent = {
-    id: "evt-ongoing",
-    start: "2026-12-30T13:57:55+01:00",
-    end: null,
-    start_local: "2026-12-30 13:57:55",
-    end_local: "",
-    duration_seconds: 125,
-    duration_hms: "2 min 5 sek.",
-    status: "ongoing",
-    status_label: "trwająca",
-    start_source: "live",
-    end_source: "",
-    note: "",
+    id: "evt-ongoing", start: "2026-12-31T10:22:55+01:00", end: null,
+    start_local: "2026-12-31 10:22:55", end_local: "", duration_seconds: 125,
+    duration_hms: "2 min 5 sek.", status: "ongoing", status_label: "trwająca", start_source: "live", end_source: "", note: "",
   };
   const states = {
     "sensor.power_outages_power_source": state("battery", {
@@ -387,57 +422,67 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
       backup_entity: "binary_sensor.synthetic_backup", backup_state: "on",
     }),
     "sensor.power_outages_status": state("ongoing"),
-    "binary_sensor.power_outages_ongoing": state("on", { duration_seconds: 125, duration_hms: "2 min 5 sek.", started_at: "2026-12-30T13:57:55+01:00" }),
+    "binary_sensor.power_outages_ongoing": state("on", { duration_seconds: 125, duration_hms: "2 min 5 sek.", started_at: ongoingEvent.start }),
     "binary_sensor.power_outages_backup_power": state("on", { entity_id: "binary_sensor.synthetic_backup", state: "on" }),
     "binary_sensor.power_outages_grid_available": state("off", { entity_id: "binary_sensor.synthetic_grid", state: "off" }),
     "sensor.power_outages_current_duration": state("125", { hms: "2 min 5 sek." }),
-    "sensor.power_outages_last_start": state("2026-12-30T13:57:55+01:00"),
+    "sensor.power_outages_last_start": state(ongoingEvent.start),
     "sensor.power_outages_last_end": state("unknown"),
-    "sensor.power_outages_last_duration": state("125", { hms: "2 min 5 sek." }),
+    "sensor.power_outages_last_duration": state("125", { hms: "2 min 5 sek.", status: "ongoing" }),
+    "sensor.power_outages_battery_runtime": state("12180", { source: "runtime_entity", status: "ok", estimate: false, runtime_entity: "sensor.synthetic_house_runtime" }),
     "sensor.power_outages_history": state("7", {
-      total_events: 7, events: [ongoingEvent, EVENTS[0]], last_events: [ongoingEvent, EVENTS[0]], ongoing: true,
-      last_status_code: "ongoing", last_seconds: 125, last_start: ongoingEvent.start, last_end: null, total_seconds: 4197, avg_seconds: 678, finished_count: 5,
+      total_events: 7, events: [ongoingEvent, ...EVENTS], last_events: [ongoingEvent, ...EVENTS], ongoing: true,
+      last_status_code: "ongoing", last_seconds: 125, last_start: ongoingEvent.start, last_end: null,
+      total_seconds: 4197, avg_seconds: 678, finished_count: 5,
     }),
+    "sensor.power_outages_count_today": state("2"),
+    "sensor.power_outages_count_total": state("7"),
+    "sensor.power_outages_time_total": state("4197", { hms: "1 godz. 9 min 57 sek." }),
     "sensor.power_outages_uptime_today": state("98.60", { uptime_text: "98,60%", outage_seconds: 140, count: 2, warnings: [] }),
   };
   const pl = viewFor(makeHass(states), { history_limit: 2 });
+  equal(pl.vm.pill, { label: "Praca z magazynu energii", tone: "battery" }, "battery pill PL");
   equal(pl.vm.source.label, "Magazyn energii", "battery source PL");
-  equal(pl.vm.source.tone, "battery", "battery tone");
-  equal(pl.vm.gridStatus.key, "unavailable", "grid unavailable during outage");
-  equal(pl.vm.gridStatus.label, "Brak zasilania", "grid unavailable label PL");
-  equal(pl.vm.gridStatus.tone, "outage", "grid unavailable tone");
-  equal(pl.vm.backupStatus.key, "active", "backup power active during outage");
-  equal(pl.vm.backupStatus.label, "Aktywne", "backup active label PL");
-  equal(pl.vm.backupStatus.tone, "battery", "active backup uses battery tone");
+  equal(pl.vm.source.active, true, "battery source tile highlighted");
   equal(pl.vm.status.key, "ongoing", "ongoing status detected");
   equal(pl.vm.status.label, "Trwa", "ongoing label PL");
-  equal(pl.vm.status.sub, "Czas trwania: 2 min 5 sek.", "live duration PL");
-  ok(pl.vm.status.live === true, "live flag set");
-  equal(pl.vm.stats[0].sub, "Czas trwania: 2 min 5 sek.", "last outage ongoing sub");
-  equal(pl.vm.periods[0].tone, "warn", "uptime below 99% uses warning tone");
-  equal(pl.vm.periods[0].summary, "Awarie: 2 · 2 min 20 sek.", "uses outage seconds attribute");
+  equal(pl.vm.status.active, true, "outage tile highlighted during outage");
+  equal(pl.vm.status.sub, "Czas trwania: 00:02:05", "live duration HH:MM:SS PL");
+  equal(pl.vm.runtime.tag, "", "no estimate tag for an existing runtime sensor");
+  equal(pl.vm.runtime.text, "03:23:00", "runtime from existing sensor");
+  equal(pl.vm.runtime.source, "runtime_entity", "runtime source reported");
+  equal(pl.vm.stats[0].sub, "Czas trwania: 00:02:05", "last outage ongoing sub");
+  equal(pl.vm.stats[2].count, { number: "7", unit: "awarii" }, "total plural form during outage");
+  equal(pl.vm.availability.periods[0].tone, "warn", "uptime below 99% uses warning tone");
+  equal(pl.vm.availability.periods[0].summary, "Awarie: 2 · 2 min 20 sek.", "uses outage seconds attribute");
   equal(pl.vm.history.rows[0].statusLabel, "Trwa", "ongoing badge PL");
-  equal(pl.vm.history.rows[0].end, "Trwa", "ongoing end cell");
-  equal(pl.vm.history.rows[0].duration, "2 min 5 sek.", "ongoing duration");
-  ok(pl.html.includes("po-tile--live") && pl.html.includes("po-badge--ongoing"), "live styling classes present");
-  ok(pl.html.includes("aria-label=\"Bieżący stan zasilania\""), "accessible hero section");
+  equal(pl.vm.history.rows[0].stop, "Trwa", "ongoing stop value");
+  equal(pl.vm.history.rows[0].duration, "00:02:05", "ongoing duration HH:MM:SS");
+  ok(pl.html.includes('data-role="power-source" data-state="battery" data-active="true"'), "source tile marked active");
+  ok(pl.html.includes('data-role="outage-status" data-state="ongoing" data-active="true"'), "status tile marked active");
+  ok(pl.html.includes('data-role="battery-runtime" data-state="ok" data-active="true" data-source="runtime_entity"'), "runtime tile active with external source");
+  equal(count(pl.html, 'class="po-tile '), 3, "three tiles carry active state during outage");
+  equal(count(pl.html, "po-tile--active"), 3, "source, outage and runtime tiles highlighted");
+  ok(pl.html.includes("po-badge po-badge--ongoing"), "ongoing badge class");
+  ok(pl.html.includes('aria-label="Bieżący stan zasilania"'), "accessible hero section");
 
   const en = viewFor(makeHass(states, { language: "en" }), { title: "", history_limit: 2 });
   equal(en.vm.title, "Power outages", "default English title");
+  equal(en.vm.pill, { label: "Running on battery", tone: "battery" }, "battery pill EN");
   equal(en.vm.source.label, "Battery", "battery source EN");
-  equal(en.vm.gridStatus.label, "No mains power", "grid status EN");
-  equal(en.vm.backupStatus.label, "Active", "backup status EN");
   equal(en.vm.status.label, "Ongoing", "ongoing label EN");
-  equal(en.vm.status.sub, "Duration: 2 min 5 s", "live duration EN");
+  equal(en.vm.status.sub, "Duration: 00:02:05", "live duration EN");
   equal(en.vm.history.rows[0].statusLabel, "Ongoing", "ongoing badge EN");
-  equal(en.vm.history.rows[0].start.includes("30/12/2026"), true, "English date format");
+  equal(en.vm.history.rows[0].start, "31/12/2026, 10:22:55", "English date and time format");
+  equal(en.vm.stats[2].count, { number: "7", unit: "outages" }, "EN total count form");
+  equal(en.vm.availability.periods.map((p) => p.label), ["Today", "December", "2026"], "dynamic period names EN");
   const forcedPl = viewFor(makeHass(states, { language: "en" }), { language: "pl" });
   equal(forcedPl.vm.language, "pl", "explicit card language overrides hass");
   equal(forcedPl.vm.source.label, "Magazyn energii", "forced Polish label");
 }
 
 // ---------------------------------------------------------------------------
-// Scenario: unavailable uptime/time sensors and warnings
+// Scenario: unavailable sensors and archive warnings
 // ---------------------------------------------------------------------------
 {
   const states = {
@@ -459,6 +504,7 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
     "sensor.power_outages_average_duration": state("unavailable"),
     "sensor.power_outages_count_total": state("unavailable"),
     "sensor.power_outages_time_total": state("unavailable"),
+    "sensor.power_outages_battery_runtime": state("unavailable", { source: "estimate", status: "unavailable", estimate: true }),
     "sensor.power_outages_power_source": state("unavailable", {
       grid_entity: "binary_sensor.synthetic_grid", grid_state: "unavailable",
       backup_entity: "binary_sensor.synthetic_backup", backup_state: "unavailable",
@@ -467,26 +513,35 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
     "binary_sensor.power_outages_grid_available": state("unavailable", { entity_id: "binary_sensor.synthetic_grid", state: "unavailable" }),
   };
   const { vm: model, html } = viewFor(makeHass(states), {});
+  equal(model.pill, { label: "Brak danych o zasilaniu", tone: "neutral" }, "unknown source pill");
   equal(model.source.label, "Nieznane", "unknown source when power source unavailable");
-  equal(model.gridStatus.key, "unknown", "unknown grid availability when entity unavailable");
-  equal(model.gridStatus.label, "Nieznana", "grid unknown label PL");
-  equal(model.gridStatus.tone, "neutral", "unknown grid availability stays neutral");
-  equal(model.backupStatus.key, "unknown", "unknown backup status when entity unavailable");
-  equal(model.backupStatus.label, "Nieznane", "backup unknown label PL");
+  equal(model.source.active, false, "unknown source does not highlight");
   equal(model.status.key, "unknown", "unknown outage status");
   equal(model.status.label, "Brak danych", "unknown status label");
-  equal(model.stats[0].value, "—", "no invented last outage");
+  equal(model.status.active, false, "unknown status does not highlight");
+  equal(model.runtime.available, false, "runtime unavailable without data");
+  equal(model.runtime.message, "Brak danych", "runtime no-data message");
+  equal(model.runtime.text, "—", "runtime shows a dash");
+  equal(model.runtime.parts, null, "no invented clock parts");
+  equal(model.stats[0].empty, true, "no invented last outage");
   equal(model.stats[0].sub, "Brak danych", "unavailable last outage does not claim empty archive");
-  equal(model.stats[1].value, "—", "no invented average");
+  equal(model.stats[1].empty, true, "no invented average");
+  equal(model.stats[1].text, "—", "average shows a dash");
   equal(model.stats[1].sub, "Brak danych", "unavailable average does not claim no finished outages");
-  equal(model.stats[2].value, "—", "no invented total");
-  equal(model.periods[0].pctText, "—", "no invented uptime");
-  ok(model.periods[0].summary.includes("Awarie: 2") && model.periods[0].summary.includes("Niedostępne"), "period summary shows count and unavailable");
-  ok(model.notes.some((note) => note.includes("Dane dostępności niedostępne: No valid events")), "error surfaced");
-  ok(model.notes.some((note) => note.includes("Pominięto 2 błędnych rekordów")), "warning surfaced once");
+  equal(model.stats[2].empty, true, "no invented total");
+  equal(model.stats[2].count.number, "—", "total count shows a dash");
+  equal(model.stats[2].totalText, "—", "total time shows a dash");
+  equal(model.availability.periods[0].pctText, "—", "no invented uptime");
+  equal(model.availability.periods[0].tone, "neutral", "unavailable availability tone");
+  ok(model.availability.periods[0].summary.includes("Awarie: 2") && model.availability.periods[0].summary.includes("Niedostępne"), "period summary shows count and unavailable");
+  ok(model.availability.notes.some((note) => note.includes("Dane dostępności niedostępne: No valid events")), "error surfaced");
+  ok(model.availability.notes.some((note) => note.includes("Pominięto 2 błędnych rekordów")), "warning surfaced once");
   equal(model.history.emptyText, "Brak danych", "history unavailable message");
   equal(model.history.rows.length, 0, "no invented events");
   ok(html.includes("po-notes") && html.includes("Brak danych"), "notes and empty state rendered");
+  ok(html.includes('class="po-runtime-empty">—</span>'), "runtime empty value rendered");
+  ok(html.includes("Brak danych o zasilaniu"), "unknown source pill text rendered");
+  ok(!html.includes("po-tile--active"), "no tile highlighted without reliable data");
   ok(!html.includes("undefined") && !html.includes("NaN"), "unavailable state has no artefacts");
 }
 
@@ -497,7 +552,7 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
   const states = {
     "sensor.power_outages_last_start": state("unknown"),
     "sensor.power_outages_last_end": state("unknown"),
-    "sensor.power_outages_last_duration": state("0", { hms: "0 sek." }),
+    "sensor.power_outages_last_duration": state("unknown"),
     "sensor.power_outages_count_today": state("0"),
     "sensor.power_outages_count_month": state("0"),
     "sensor.power_outages_count_year": state("0"),
@@ -506,92 +561,127 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
     "sensor.power_outages_time_month": state("0", { hms: "0 sek." }),
     "sensor.power_outages_time_year": state("0", { hms: "0 sek." }),
     "sensor.power_outages_time_total": state("0", { hms: "0 sek." }),
-    "sensor.power_outages_average_duration": state("0", { hms: "0 sek.", sample_size: 0 }),
+    "sensor.power_outages_average_duration": state("unknown", { sample_size: 0 }),
     "sensor.power_outages_uptime_today": state("100.0", { uptime_text: "100,00%", outage_seconds: 0, count: 0, warnings: [] }),
     "sensor.power_outages_uptime_month": state("100.0", { uptime_text: "100,00%", outage_seconds: 0, count: 0, warnings: [] }),
     "sensor.power_outages_uptime_year": state("100.0", { uptime_text: "100,00%", outage_seconds: 0, count: 0, warnings: [] }),
     "sensor.power_outages_history": state("0", {
       total_events: 0, events: [], last_events: [], ongoing: false, last_status_code: "none", last_status: "brak",
-      last_start: null, last_end: null, last_seconds: 0, total_seconds: 0, avg_seconds: 0, finished_count: 0,
+      last_start: null, last_end: null, last_seconds: null, total_seconds: 0, avg_seconds: null, finished_count: 0,
       uptime: { available: true, warnings: [] },
     }),
   };
   const { vm: model, html } = viewFor(makeHass(states), {});
-  equal(model.stats[0].value, "—", "no last outage placeholder");
+  equal(model.stats[0].empty, true, "no last outage placeholder");
   equal(model.stats[0].sub, "Brak zarejestrowanych awarii", "empty archive subtitle");
-  equal(model.stats[1].value, "0 sek.", "average zero formatted");
-  equal(model.stats[1].sub, "Brak zakończonych awarii", "no finished outages basis");
-  equal(model.stats[2].value, "0", "zero total");
-  equal(model.stats[2].sub, "Łączny czas: 0 sek.", "zero total time");
-  equal(model.periods[0].pctText, "100,00%", "full uptime");
-  equal(model.periods[0].tone, "ok", "full uptime tone");
-  equal(model.periods[0].summary, "Awarie: 0 · 0 sek.", "empty period summary");
-  equal(model.history.rows.length, 0, "empty history");
+  equal(model.stats[1].empty, true, "no average when nothing closed");
+  equal(model.stats[1].text, "—", "average shows a dash");
+  equal(model.stats[1].sub, "Brak danych", "average no-data message");
+  equal(model.stats[2].count, { number: "0", unit: "awarii" }, "zero total with plural form");
+  equal(model.stats[2].totalText, "00:00:00", "zero total time HH:MM:SS");
+  equal(model.stats[2].empty, false, "zero outages is real data");
+  equal(model.availability.periods.map((p) => p.pctText), ["100,00%", "100,00%", "100,00%"], "full availability values");
+  equal(model.history.rows.length, 0, "no history rows");
   equal(model.history.emptyText, "Brak zarejestrowanych awarii", "empty history message");
-  ok(html.includes("po-table--empty") && html.includes("Brak zarejestrowanych awarii"), "empty history rendered");
-  ok(!html.includes("undefined") && !html.includes("NaN"), "empty archive rendering clean");
+  ok(html.includes("po-badge") === false, "no status badge without events");
+  ok(html.includes('<p class="po-empty">Brak zarejestrowanych awarii</p>'), "empty history placeholder rendered");
+  ok(!html.includes("undefined") && !html.includes("NaN"), "empty archive has no artefacts");
 }
 
 // ---------------------------------------------------------------------------
-// Scenario: backup sensor not configured
+// Runtime tile: external sensor, estimate, no load, missing data
 // ---------------------------------------------------------------------------
 {
-  const states = {
-    "sensor.power_outages_power_source": state("grid", {
-      options: ["grid", "battery", "unknown"], device_class: "enum",
-      grid_entity: "binary_sensor.synthetic_grid", grid_state: "on", backup_entity: null, backup_state: null,
-    }),
-    "binary_sensor.power_outages_backup_power": state("unavailable", { entity_id: null, state: null }),
-    "binary_sensor.power_outages_grid_available": state("on", { entity_id: "binary_sensor.synthetic_grid", state: "on" }),
-  };
-  const pl = viewFor(makeHass(states), {});
-  equal(pl.vm.backupStatus.key, "not_configured", "optional backup entity detected as not configured");
-  equal(pl.vm.backupStatus.label, "Nie skonfigurowano", "not configured label PL");
-  equal(pl.vm.gridStatus.key, "available", "grid availability works without backup entity");
-  const en = viewFor(makeHass(states, { language: "en" }), {});
-  equal(en.vm.backupStatus.label, "Not configured", "not configured label EN");
-  equal(en.vm.gridStatus.label, "Available", "grid available label EN");
+  const estimate = viewFor(makeHass(), {}, NOW).vm.runtime;
+  equal(estimate.source, "estimate", "estimate source");
+  equal(estimate.tag, "Szacunek", "estimate tag PL");
+  equal(estimate.text, "04:35:20", "estimate formatted as HH:MM:SS");
+
+  const external = viewFor(makeHass({
+    "sensor.power_outages_battery_runtime": state("2880", { source: "runtime_entity", status: "ok", estimate: false }),
+  }), {}, NOW).vm.runtime;
+  equal(external.source, "runtime_entity", "external runtime sensor source");
+  equal(external.tag, "", "no estimate tag for existing sensor");
+  equal(external.text, "00:48:00", "external runtime HH:MM:SS");
+
+  const noLoad = viewFor(makeHass({
+    "sensor.power_outages_battery_runtime": state("unknown", { source: "estimate", status: "no_load", estimate: true }),
+  }), {}, NOW);
+  equal(noLoad.vm.runtime.available, false, "zero load is not available");
+  equal(noLoad.vm.runtime.state, "no_load", "zero load status kept");
+  equal(noLoad.vm.runtime.message, "Brak obciążenia", "zero load message PL");
+  equal(noLoad.vm.runtime.text, "—", "zero load shows a dash");
+  ok(noLoad.html.includes('data-role="battery-runtime" data-state="no_load" data-active="false" data-source="estimate"'), "runtime tile inactive on zero load");
+  ok(noLoad.html.includes(">Brak obciążenia<"), "zero load message rendered");
+  ok(!noLoad.html.includes("po-tile--active"), "no highlighted tile without load");
+
+  const noLoadEn = viewFor(makeHass({
+    "sensor.power_outages_battery_runtime": state("unknown", { source: "estimate", status: "no_load", estimate: true }),
+  }, { language: "en" }), {}, NOW);
+  equal(noLoadEn.vm.runtime.message, "No load", "zero load message EN");
+
+  const missing = viewFor(makeHass({ "sensor.power_outages_battery_runtime": null }), {}, NOW);
+  equal(missing.vm.runtime.available, false, "missing runtime entity is unavailable");
+  equal(missing.vm.runtime.state, "missing", "missing runtime entity state");
+  equal(missing.vm.runtime.message, "Brak danych", "missing runtime message");
+  ok(missing.html.includes('data-role="battery-runtime" data-state="missing" data-active="false" data-source="none"'), "runtime tile marked missing");
+
+  const invalid = viewFor(makeHass({
+    "sensor.power_outages_battery_runtime": state("2880", { source: "runtime_entity", status: "invalid_unit", estimate: false }),
+  }), {}, NOW);
+  equal(invalid.vm.runtime.available, false, "invalid status is not trusted");
+  equal(invalid.vm.runtime.message, "Brak danych", "invalid runtime shows no data");
+
+  const unknown = viewFor(makeHass({
+    "sensor.power_outages_battery_runtime": state("unknown", { source: "estimate", status: "unavailable", estimate: true }),
+  }), {}, NOW);
+  equal(unknown.vm.runtime.available, false, "unknown state unavailable");
+  equal(unknown.vm.runtime.message, "Brak danych", "unknown state message");
+
+  const zero = viewFor(makeHass({
+    "sensor.power_outages_battery_runtime": runtimeState("0", { estimate: true }),
+  }), {}, NOW).vm.runtime;
+  equal(zero.available, true, "zero seconds is a real value");
+  equal(zero.text, "00:00:00", "zero runtime formatted as HH:MM:SS");
+
+  const numericWithoutStatus = viewFor(makeHass({
+    "sensor.power_outages_battery_runtime": state("3600", {}),
+  }), {}, NOW).vm.runtime;
+  equal(numericWithoutStatus.available, true, "numeric runtime without status attribute is accepted");
+  equal(numericWithoutStatus.text, "01:00:00", "numeric runtime formatted");
+
+  const notConfigured = viewFor(makeHass({
+    "sensor.power_outages_battery_runtime": state("unknown", { source: "none", status: "not_configured", estimate: false }),
+  }), {}, NOW).vm.runtime;
+  equal(notConfigured.available, false, "unconfigured runtime is unavailable");
+  equal(notConfigured.message, "Brak danych", "unconfigured runtime message");
 }
 
 // ---------------------------------------------------------------------------
-// Scenario: missing integration, escaping and configuration switches
+// Missing integration and escaping
 // ---------------------------------------------------------------------------
 {
-  const empty = viewFor({ language: "pl", states: {} }, { title: '<img src=x onerror="alert(1)">' });
-  equal(empty.vm.found, false, "missing entities detected");
-  ok(empty.html.includes("Nie znaleziono encji integracji Power Outages"), "helpful empty state");
-  ok(empty.html.includes("Dodaj integrację Power Outages"), "configuration hint");
-  ok(!empty.html.includes("<img src=x"), "title markup escaped");
-  ok(empty.html.includes("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;"), "escaped title shown");
-  ok(!empty.html.includes('data-role="power-source"'), "no fake tiles without entities");
+  const missing = viewFor({ language: "pl", states: {} }, { title: "Moja karta" });
+  ok(!missing.vm.found, "missing integration detected");
+  ok(missing.html.includes("Nie znaleziono encji integracji Power Outages"), "missing integration explanation PL");
+  ok(missing.html.includes("Moja karta"), "title still rendered");
+  ok(missing.html.includes('class="po-card"'), "empty card uses card shell");
+  ok(!missing.html.includes("po-runtime-tile") && !missing.html.includes("po-tile"), "no invented tiles without integration");
 
-  const english = viewFor({ language: "en", states: {} }, {});
-  ok(english.html.includes("Power Outages entities not found"), "English empty state");
-
-  const hostile = {
+  const escaping = viewFor(makeHass({
+    "sensor.power_outages_power_source": state("grid", { grid_state: "on" }),
     "sensor.power_outages_history": state("1", {
       total_events: 1,
-      events: [{
-        id: 'evt-" onmouseover="x', start: "2026-12-30T13:00:05+01:00", end: "2026-12-30T13:00:20+01:00",
-        duration_seconds: 15, status: "finished", note: "<script>alert(1)</script>",
-      }],
-      last_status_code: "finished", last_start: "2026-12-30T13:00:05+01:00", last_end: "2026-12-30T13:00:20+01:00", last_seconds: 15, total_events: 1,
+      events: [{ id: "<script>", start: "2026-12-30T13:00:05+01:00", end: "2026-12-30T13:00:20+01:00", duration_seconds: 15, status: "finished" }],
     }),
-    "sensor.power_outages_power_source": state("grid"),
-    "sensor.power_outages_status": state("none"),
-  };
-  const escaped = viewFor(makeHass(hostile), { show_history: true, history_limit: 1 });
-  ok(!escaped.html.includes("<script>"), "script content never injected");
-  ok(!escaped.html.includes('onmouseover="x'), "event id attribute escaped");
-  ok(escaped.html.includes("evt-&quot; onmouseover=&quot;x"), "escaped event id present");
+  }), { title: "<b>x</b>" });
+  ok(escaping.html.includes("&lt;b&gt;x&lt;/b&gt;"), "title escaped");
+  ok(escaping.html.includes('data-event-id="&lt;script&gt;"'), "event id escaped");
+  ok(!escaping.html.includes("<script>"), "no raw script tag injected");
 
-  const hidden = viewFor(makeHass(), { show_history: false, compact: true });
-  equal(hidden.vm.history.visible, false, "history hidden by configuration");
-  ok(!hidden.html.includes("Ostatnie awarie"), "history section omitted");
-  ok(hidden.html.includes("po-card po-card--compact"), "compact modifier class rendered");
-  const fallback = viewFor(makeHass({ "sensor.power_outages_uptime_today": state("98.5", { warnings: [] }) }), {});
-  equal(fallback.vm.periods[0].pctText, "98,50%", "percentage computed when uptime_text attribute missing");
-  equal(fallback.vm.periods[1].pctText, "99,91%", "attribute text used when available");
+  const hidden = viewFor(makeHass(), { show_history: false });
+  ok(!hidden.html.includes("po-history"), "history can be hidden");
+  ok(hidden.html.includes("po-availability") && hidden.html.includes("po-stats"), "other sections remain visible");
 }
 
 // ---------------------------------------------------------------------------
@@ -611,14 +701,19 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
   ok(card.shadowRoot.innerHTML.startsWith("<style>"), "shadow root contains styles");
   ok(card.shadowRoot.innerHTML.includes("Karta testowa"), "shadow root renders configured title");
   ok(card.shadowRoot.innerHTML.includes("po-card"), "shadow root renders ha-card");
-  ok(card.getCardSize() >= 6, "card size after render");
+  ok(card.shadowRoot.innerHTML.includes("Czas podtrzymania"), "shadow root renders runtime tile");
+  ok(card.getCardSize() >= 8, "card size after render");
   equal(card.getGridOptions().columns, 12, "grid options for sections dashboards");
   const firstRender = card.shadowRoot.innerHTML;
   card.hass = hass;
   ok(card.shadowRoot.innerHTML === firstRender, "unchanged hass does not rebuild markup");
-  const changed = makeHass({ "sensor.power_outages_power_source": state("battery") });
+  const changed = makeHass({ "sensor.power_outages_power_source": state("battery", { grid_state: "off" }) });
   card.hass = changed;
   ok(card.shadowRoot.innerHTML.includes("Magazyn energii"), "hass updates re-render changed state");
+  ok(card.shadowRoot.innerHTML.includes("Praca z magazynu energii"), "pill follows changed source");
+  const runtimeChanged = makeHass({ "sensor.power_outages_battery_runtime": runtimeState("7200") });
+  card.hass = runtimeChanged;
+  ok(card.shadowRoot.innerHTML.includes(">02<") && card.shadowRoot.innerHTML.includes(">00<"), "runtime tile follows runtime sensor changes");
   card.setConfig({ title: "Nowy tytuł" });
   ok(card.shadowRoot.innerHTML.includes("Nowy tytuł"), "setConfig re-renders when hass present");
   const stub = I.PowerOutagesCard.getStubConfig(hass);
@@ -659,12 +754,32 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
 // Stylesheet contract: strict Halcyon integration, HA fallbacks, responsive layout
 // ---------------------------------------------------------------------------
 ok(css.includes("container-type: inline-size") && css.includes("container-name: po-card"), "card is a local query container");
-ok(css.includes("container-name: po-col"), "columns are local query containers");
+ok(css.includes("container-name: po-tile") && css.includes("container-name: po-editor"), "tiles and editor are local query containers");
 ok(css.includes("zoom: var(--halcyon-zoom, 1)"), "Halcyon zoom has neutral fallback");
-ok(/@container\s+po-(?:card|col|editor)\b/.test(css), "local container queries present");
-ok(/@container\s+po-card\s+\(min-width:\s*760px\)/.test(css), "desktop two-column breakpoint present");
+ok(/@container\s+po-card\b/.test(css) && /@container\s+po-tile\b/.test(css) && /@container\s+po-editor\b/.test(css), "layout responds to local container queries");
+ok(!css.includes(".po-layout") && !css.includes(".po-col"), "single-column stack replaces the old two-column layout");
+ok(/\.po-hero\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/.test(css), "status tiles share one row");
+ok(/\.po-availability\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/.test(css), "three availability tiles in one row");
+ok(/\.po-stats\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/.test(css), "three statistics tiles in one row");
+ok(/\.po-runtime-tile\s*\{[^}]*min-height:\s*96px/.test(css), "runtime tile keeps the PowerWalker-like proportions");
+ok(/\.po-period\s*\{[^}]*min-height:\s*132px/.test(css), "availability tiles keep load-tile proportions");
+ok(/\.po-tile--active\s*\{[^}]*background-color:\s*var\(--po-on\)[^}]*background-image:\s*var\(--po-active-gradient\)[^}]*box-shadow:\s*var\(--po-active-shadow\)[^}]*color:\s*var\(--po-on-ink\)/.test(css), "active role uses Halcyon on/gradient/shadow/ink tokens");
+ok(/\.po-tile--active \.po-tile-head,\s*\.po-tile--active \.po-tile-value,\s*\.po-tile--active \.po-tile-sub\s*\{\s*color:\s*var\(--po-on-ink\)/.test(css), "active role recolours tile text");
+ok(!/\.po-tile\s*\{[^}]*background-image:\s*var\(--po-active-gradient\)/.test(css), "standard tiles have no decorative gradient");
+ok(/--po-on:\s*var\(--halcyon-on,\s*var\(--primary-color,\s*var\(--po-accent\)\)\)/.test(css), "active background reads Halcyon on with HA fallback");
+ok(/--po-on-ink:\s*var\(--halcyon-on-ink,\s*var\(--halcyon-ink,\s*var\(--text-primary-color,\s*var\(--po-ink\)\)\)\)/.test(css), "active ink reads Halcyon on-ink with HA fallback");
+ok(/--po-live-dot:\s*var\(--halcyon-green,\s*var\(--success-color,\s*#2b8a5f\)\)/.test(css), "green pill dot uses Halcyon green with HA success fallback");
 ok(/--po-fw-number:\s*calc\(var\(--halcyon-number-weight,\s*var\(--halcyon-num-weight/.test(css), "numeric weight reads Halcyon tokens with fallback");
+ok(/--po-gap:\s*calc\(12px \* var\(--halcyon-gap,\s*1\)\)/.test(css) && /--po-pad:\s*calc\(16px \* var\(--halcyon-pad,\s*1\)\)/.test(css), "Halcyon density multipliers have neutral fallbacks");
+ok(!css.includes("po-meter") && !css.includes("po-status-strip"), "progress bars and legacy status strip styles removed");
+ok(/\.po-clock\s*\{[^}]*grid-template-columns:\s*max-content auto max-content auto max-content/.test(css), "shared typographic clock grid");
+ok(/\.po-event-times\s*\{[^}]*grid-template-columns:\s*max-content minmax\(0,\s*1fr\)/.test(css), "Start and Stop values share one grid column");
+ok(/\.po-event-side\s*\{[^}]*align-items:\s*flex-end/.test(css), "event durations are right aligned on regular widths");
+ok(/@container\s+po-card\s+\(max-width:\s*430px\)[^{]*\{[\s\S]*?\.po-event-side\s*\{[^}]*flex-direction:\s*row-reverse/.test(css), "narrow events keep the duration on the right");
 ok(css.includes("prefers-reduced-motion"), "reduced motion respected");
+ok(css.includes("forced-colors: active"), "forced colours handled");
+ok(css.includes("prefers-contrast: more"), "high contrast handled");
+
 const tokenChains = {
   "--po-surface:": "var(--halcyon-surface, var(--ha-card-background",
   "--po-surface-tile:": "var(--halcyon-surface-2, color-mix(",
@@ -682,11 +797,12 @@ const tokenChains = {
   "--po-tone-ok:": "var(--halcyon-green, var(--success-color",
   "--po-tone-battery-text:": "var(--halcyon-warn-text, var(--warning-color",
   "--po-active-gradient:": "var(--hx-g, none)",
+  "--po-active-shadow:": "var(--halcyon-on-shadow, none)",
 };
 for (const [role, chain] of Object.entries(tokenChains)) {
   ok(css.includes(role + " " + chain), `token hierarchy starts with Halcyon and falls back to HA/local: ${role}`);
 }
-for (const token of ["--halcyon-surface-3", "--halcyon-bg-2", "--halcyon-hi", "--halcyon-accent-2", "--halcyon-accent-3", "--halcyon-card-shadow", "--halcyon-well-shadow", "--halcyon-tile-shadow", "--halcyon-on-shadow", "--halcyon-number-font", "--halcyon-warn-text", "--halcyon-label-case", "--halcyon-label-spacing"]) {
+for (const token of ["--halcyon-surface-3", "--halcyon-bg-2", "--halcyon-hi", "--halcyon-accent-2", "--halcyon-accent-3", "--halcyon-card-shadow", "--halcyon-well-shadow", "--halcyon-tile-shadow", "--halcyon-on-shadow", "--halcyon-number-font", "--halcyon-warn-text", "--halcyon-label-case", "--halcyon-label-spacing", "--halcyon-on", "--halcyon-on-ink", "--halcyon-green"]) {
   ok(css.includes(`var(${token},`) || css.includes(`var(${token})`), `real Halcyon token integrated: ${token}`);
 }
 for (const match of css.matchAll(/var\(\s*--(?:halcyon|hx)-[a-z0-9-]+/gi)) {
@@ -698,9 +814,7 @@ const literalColors = [...new Set((cssWithoutComments.match(/#[0-9a-fA-F]{3,8}\b
 equal(literalColors, ["#2b8a5f", "#2f6fa8", "#96721f", "#c6453f"], "hard-coded colours are limited to final local fallbacks");
 ok(/:hover/.test(css) && /:focus-visible/.test(css), "hover and keyboard focus states are styled");
 ok(/--po-focus:\s*var\(--halcyon-accent-text/.test(css), "focus indicator uses Halcyon accent text token with fallback");
-const layoutHtml = viewFor(makeHass(), {}).html;
-ok(layoutHtml.includes('class="po-layout"') && layoutHtml.includes("po-col po-col--status") && layoutHtml.includes("po-col po-col--details"), "markup exposes two responsive columns");
-ok(!/--halcyon-(?:font|text|surface)/.test(jsSource), "JavaScript does not detect or require Halcyon");
+ok(!/--halcyon-(?:font|text|surface|on|grid|accent)/.test(jsSource), "JavaScript does not detect or require Halcyon");
 ok(!/\bfetch\s*\(|XMLHttpRequest|EventSource|new WebSocket|\.callService\s*\(|\.callWS\s*\(/.test(source), "card is read-only with no network or service calls");
 ok(!/^\s*(?:import|export)\s/m.test(source) && !/\brequire\s*\(/.test(source), "distribution has no imports or runtime dependencies");
 

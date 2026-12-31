@@ -28,6 +28,8 @@ REQUIRED_FILES = (
     "docs/images/power-outages-home-assistant.png",
     "docs/release-notes/1.1.0.en.md",
     "docs/release-notes/1.1.0.pl.md",
+    "docs/release-notes/2.0.0.en.md",
+    "docs/release-notes/2.0.0.pl.md",
     ".github/workflows/ci.yml",
     "src/power-outages-card.js",
     "src/power-outages-card.css",
@@ -83,6 +85,7 @@ README_EN_SECTIONS = (
     "### HACS or Home Assistant Marketplace",
     "### Manual installation",
     "## Configuration",
+    "## Battery runtime",
     "## Add the card to your dashboard",
     "## Appearance",
     "## Notifications",
@@ -99,6 +102,7 @@ README_PL_SECTIONS = (
     "### HACS lub Home Assistant Marketplace",
     "### Instalacja ręczna",
     "## Konfiguracja",
+    "## Czas podtrzymania",
     "## Dodanie karty do dashboardu",
     "## Wygląd",
     "## Powiadomienia",
@@ -290,12 +294,43 @@ def main() -> None:
         "uptime_today",
         "uptime_month",
         "uptime_year",
+        "battery_runtime",
         "history",
         "ongoing",
         "backup_power",
         "grid_available",
     }
     assert entity_keys == expected_entities, "translated entity keys match implemented entities"
+    for category in ("config", "options"):
+        step = strings[category]["step"]["user" if category == "config" else "init"]
+        for field_name in (
+            "runtime_entity",
+            "load_power_entity",
+            "battery_soc_entity",
+            "battery_capacity_kwh",
+            "battery_min_soc",
+            "battery_efficiency",
+        ):
+            assert field_name in step["data"], (
+                f"{category} translates battery runtime field {field_name}"
+            )
+            assert field_name in step["data_description"], (
+                f"{category} describes battery runtime field {field_name}"
+            )
+        for error_key in (
+            "invalid_unit",
+            "invalid_value",
+            "invalid_capacity",
+            "invalid_min_soc",
+            "invalid_efficiency",
+        ):
+            assert error_key in strings[category]["error"], f"{category} error {error_key}"
+        for language in ("en", "pl"):
+            translated_step = load(PACKAGE / "translations" / f"{language}.json")[category]
+            for field_name in step["data"]:
+                assert translated_step["step"]["user" if category == "config" else "init"][
+                    "data"
+                ].get(field_name), f"{category} {language} label {field_name}"
     for service in SERVICE_NAMES:
         assert service in strings["services"], f"service translation present: {service}"
         for field in ("name", "description"):
@@ -379,7 +414,6 @@ def main() -> None:
     for needle in (
         "hass.config.language",
         'language == "pl"',
-        "hass.config.language",
         "English",
         "fallback",
         "resolve_notification_language()",
@@ -388,6 +422,11 @@ def main() -> None:
         "custom:power-outages-card",
         "23 token profiles",
         "CREDITS.md",
+        "battery_runtime",
+        "estimate_runtime(",
+        "20 sensors",
+        "Options Flow",
+        "no_load",
     ):
         assert needle in tech, f"technical reference documents {needle}"
     migration = (ROOT / "docs" / "MIGRATION.md").read_text(encoding="utf-8")
@@ -398,6 +437,7 @@ def main() -> None:
         "## Cutover",
         "## Rollback",
         "## Notification changes in 1.1.0",
+        "## Changes in 2.0.0",
     ):
         assert section in migration, f"migration guide section: {section}"
     assert "1.0.0" not in migration, "migration guide does not describe stale version as current"
@@ -409,7 +449,7 @@ def main() -> None:
         assert HALCYON_REPO in notes and MAIN_SCREENSHOT.split("docs/", 1)[1] in notes, (
             f"{language} release notes credit Halcyon and link screenshot"
         )
-        assert "319" in notes and "345" in notes, f"{language} release notes test summary"
+        assert "644" in notes and "23" in notes, f"{language} release notes test summary"
         assert f"v{version}" in notes, f"{language} release notes link release"
     for markdown in (
         "README.md",
@@ -419,6 +459,8 @@ def main() -> None:
         "docs/MIGRATION.md",
         "docs/release-notes/1.1.0.en.md",
         "docs/release-notes/1.1.0.pl.md",
+        "docs/release-notes/2.0.0.en.md",
+        "docs/release-notes/2.0.0.pl.md",
     ):
         check_local_markdown_links(markdown)
     for screenshot in (MAIN_SCREENSHOT, FALLBACK_SCREENSHOT):
@@ -433,8 +475,9 @@ def main() -> None:
         "README.md",
         "README.pl.md",
         "docs/TECHNICAL.md",
-        "docs/release-notes/1.1.0.en.md",
-        "docs/release-notes/1.1.0.pl.md",
+        "docs/MIGRATION.md",
+        f"docs/release-notes/{version}.en.md",
+        f"docs/release-notes/{version}.pl.md",
     ):
         text = (ROOT / relative).read_text(encoding="utf-8")
         assert f"v{version}" in text or version in text, f"{relative} references version {version}"

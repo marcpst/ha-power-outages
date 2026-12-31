@@ -11,7 +11,17 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 
-from .const import DOMAIN
+from .const import (
+    CONF_BATTERY_CAPACITY_KWH,
+    CONF_BATTERY_EFFICIENCY,
+    CONF_BATTERY_MIN_SOC,
+    CONF_BATTERY_SOC_ENTITY,
+    CONF_LOAD_POWER_ENTITY,
+    CONF_RUNTIME_ENTITY,
+    CONFIG_ENTRY_MINOR_VERSION,
+    CONFIG_ENTRY_VERSION,
+    DOMAIN,
+)
 from .frontend import (
     async_register_frontend,
     async_schedule_frontend_registration,
@@ -21,7 +31,36 @@ from .services import async_register_services
 
 PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.BINARY_SENSOR]
 
-__all__ = ["DOMAIN", "async_setup", "async_setup_entry", "async_unload_entry"]
+__all__ = [
+    "DOMAIN",
+    "async_migrate_entry",
+    "async_setup",
+    "async_setup_entry",
+    "async_unload_entry",
+]
+
+_RUNTIME_DEFAULTS: dict[str, object] = {
+    CONF_RUNTIME_ENTITY: "",
+    CONF_LOAD_POWER_ENTITY: "",
+    CONF_BATTERY_SOC_ENTITY: "",
+    CONF_BATTERY_CAPACITY_KWH: None,
+    CONF_BATTERY_MIN_SOC: None,
+    CONF_BATTERY_EFFICIENCY: None,
+}
+
+
+async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Backfill battery runtime options added in 2.0.0."""
+    if entry.version != CONFIG_ENTRY_VERSION:
+        return False
+    if entry.minor_version < CONFIG_ENTRY_MINOR_VERSION:
+        data = dict(entry.data)
+        for key, default in _RUNTIME_DEFAULTS.items():
+            data.setdefault(key, default)
+        hass.config_entries.async_update_entry(
+            entry, data=data, minor_version=CONFIG_ENTRY_MINOR_VERSION
+        )
+    return True
 
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:

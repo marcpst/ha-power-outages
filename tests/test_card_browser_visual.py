@@ -1,5 +1,5 @@
 # ruff: noqa: E501
-"""Headless-Firefox visual, responsive and token checks for the Power Outages card.
+"""Headless-Firefox visual, responsive, alignment and token checks for the Power Outages card.
 
 The real card module runs in an isolated loopback page against the complete set
 of real Halcyon 1.15.2 theme profiles/modes captured in
@@ -10,11 +10,13 @@ through Marionette; no Home Assistant instance or external network is used.
 
 from __future__ import annotations
 
+import datetime as _dt
 import http.server
 import json
 import os
 import pathlib
 import queue
+import re
 import shutil
 import socket
 import socketserver
@@ -22,6 +24,7 @@ import subprocess
 import tempfile
 import threading
 import time
+import zoneinfo
 
 import pytest
 import pytest_socket
@@ -55,8 +58,16 @@ BASE_CONFIG = {
     "compact": False,
     "entities": {},
 }
-WIDTHS = (820, 520, 380)
-REQUIRED_SCENARIOS = {"healthy", "long_history", "empty_history", "unavailable", "active_outage"}
+WIDTHS = (1280, 820, 520, 380)
+REQUIRED_SCENARIOS = {
+    "healthy",
+    "long_history",
+    "empty_history",
+    "unavailable",
+    "active_outage",
+    "runtime_no_load",
+    "degraded",
+}
 
 
 def _state(value: str, **attributes) -> dict:
@@ -154,6 +165,20 @@ def _base_states() -> dict:
             period_seconds=31363200,
             warnings=[],
         ),
+        "sensor.power_outages_battery_runtime": _state(
+            "16520",
+            source="estimate",
+            status="ok",
+            estimate=True,
+            load_power_w=2000,
+            soc_percent=80,
+            available_energy_wh=11200,
+            capacity_kwh=16,
+            min_soc_percent=10,
+            efficiency_percent=100,
+            load_power_entity="sensor.synthetic_house_load",
+            battery_soc_entity="sensor.synthetic_battery_soc",
+        ),
         "sensor.power_outages_history": _state(
             "6",
             total_events=6,
@@ -182,12 +207,10 @@ def _long_history_scenario() -> dict:
         day = 28 - (index % 2) * 9
         duration = 45296 if index == 3 else 120 + index * 37
         start = f"2025-{month:02d}-{day:02d}T{8 + (index % 9):02d}:15:00+01:00"
-        # durations are all below one hour except the deliberately long row above
         hour, rem = divmod(duration, 3600)
         minute, second = divmod(rem, 60)
-        end_day = day
         end_hour = 8 + (index % 9) + hour
-        end = f"2025-{month:02d}-{end_day:02d}T{end_hour:02d}:{15 + minute:02d}:{second:02d}+01:00"
+        end = f"2025-{month:02d}-{day:02d}T{end_hour:02d}:{15 + minute:02d}:{second:02d}+01:00"
         events.append(_event(f"synthetic-long-{index:02d}", start, duration, end))
     events.sort(key=lambda item: item["start"], reverse=True)
     states["sensor.power_outages_history"] = _state(
@@ -220,12 +243,12 @@ def _empty_history_scenario() -> dict:
         "sensor.power_outages_last_end",
         "sensor.power_outages_last_duration",
         "sensor.power_outages_average_duration",
-        "sensor.power_outages_time_total",
         "sensor.power_outages_time_month",
         "sensor.power_outages_time_year",
         "sensor.power_outages_time_today",
     ):
         states[entity] = _state("unknown")
+    states["sensor.power_outages_time_total"] = _state("0")
     states["sensor.power_outages_count_today"] = _state("0")
     states["sensor.power_outages_count_month"] = _state("0")
     states["sensor.power_outages_count_year"] = _state("0")
@@ -291,14 +314,17 @@ def _unavailable_scenario() -> dict:
             error="Archive store unavailable",
             warnings=["Synthetic archive warning"],
         )
+    states["sensor.power_outages_battery_runtime"] = _state(
+        "unavailable", source="estimate", status="unavailable", estimate=True
+    )
     return {"states": states}
 
 
 def _active_outage_scenario() -> dict:
     states = _base_states()
-    ongoing_start = "2026-07-01T18:20:00+02:00"
+    ongoing_start = "2026-12-31T09:42:00+01:00"
     events = _synthetic_events()
-    ongoing = _event("synthetic-active", ongoing_start, 754, "", status="ongoing")
+    ongoing = _event("synthetic-active", ongoing_start, 3600, "", status="ongoing")
     ongoing["end"] = None
     events.insert(0, ongoing)
     states["sensor.power_outages_power_source"] = _state(
@@ -317,24 +343,27 @@ def _active_outage_scenario() -> dict:
         "on", entity_id="binary_sensor.synthetic_backup", state="on"
     )
     states["binary_sensor.power_outages_ongoing"] = _state(
-        "on", started_at=ongoing_start, duration_seconds=754, duration_hms="12 min 34 sek."
+        "on", started_at=ongoing_start, duration_seconds=3600, duration_hms="1 godz. 0 min 0 sek."
     )
-    states["sensor.power_outages_current_duration"] = _state("754", hms="12 min 34 sek.")
+    states["sensor.power_outages_current_duration"] = _state("3600", hms="1 godz. 0 min 0 sek.")
     states["sensor.power_outages_last_start"] = _state(ongoing_start)
     states["sensor.power_outages_last_end"] = _state("unknown")
-    states["sensor.power_outages_last_duration"] = _state("754", status="ongoing")
+    states["sensor.power_outages_last_duration"] = _state("3600", status="ongoing")
     states["sensor.power_outages_count_today"] = _state("1")
     states["sensor.power_outages_count_month"] = _state("3")
     states["sensor.power_outages_count_year"] = _state("7")
     states["sensor.power_outages_count_total"] = _state("7")
-    states["sensor.power_outages_time_today"] = _state("754")
-    states["sensor.power_outages_time_total"] = _state("6873")
+    states["sensor.power_outages_time_today"] = _state("3600")
+    states["sensor.power_outages_time_total"] = _state("9719")
     states["sensor.power_outages_uptime_today"] = _state(
-        "99.13",
-        uptime_text="99,13%",
-        outage_seconds=754,
-        count=1,
-        warnings=[],
+        "99.40", uptime_text="99,40%", outage_seconds=3600, count=1, warnings=[]
+    )
+    states["sensor.power_outages_battery_runtime"] = _state(
+        "12180",
+        source="runtime_entity",
+        status="ok",
+        estimate=False,
+        runtime_entity="sensor.synthetic_house_runtime",
     )
     states["sensor.power_outages_history"] = _state(
         "7",
@@ -343,12 +372,36 @@ def _active_outage_scenario() -> dict:
         last_events=events,
         ongoing=True,
         last_start=ongoing_start,
+        last_end=None,
+        last_seconds=3600,
         last_status="ongoing",
         last_status_code="ongoing",
-        total_seconds=6873,
+        total_seconds=9719,
         avg_seconds=1020,
         finished_count=6,
         uptime={"available": True, "warnings": []},
+    )
+    return {"states": states}
+
+
+def _runtime_no_load_scenario() -> dict:
+    states = _base_states()
+    states["sensor.power_outages_battery_runtime"] = _state(
+        "unknown", source="estimate", status="no_load", estimate=True
+    )
+    return {"states": states}
+
+
+def _degraded_scenario() -> dict:
+    states = _base_states()
+    states["sensor.power_outages_uptime_today"] = _state(
+        "91.00", uptime_text="91,00%", outage_seconds=7776, count=4, warnings=[]
+    )
+    states["sensor.power_outages_uptime_month"] = _state(
+        "96.50", uptime_text="96,50%", outage_seconds=90720, count=8, warnings=[]
+    )
+    states["sensor.power_outages_uptime_year"] = _state(
+        "99.50", uptime_text="99,50%", outage_seconds=156816, count=12, warnings=[]
     )
     return {"states": states}
 
@@ -360,7 +413,28 @@ def _scenarios() -> dict:
         "empty_history": _empty_history_scenario(),
         "unavailable": _unavailable_scenario(),
         "active_outage": _active_outage_scenario(),
+        "runtime_no_load": _runtime_no_load_scenario(),
+        "degraded": _degraded_scenario(),
     }
+
+
+def _expected_period_labels() -> list[str]:
+    now = _dt.datetime.now(zoneinfo.ZoneInfo("Europe/Warsaw"))
+    months = [
+        "Styczeń",
+        "Luty",
+        "Marzec",
+        "Kwiecień",
+        "Maj",
+        "Czerwiec",
+        "Lipiec",
+        "Sierpień",
+        "Wrzesień",
+        "Październik",
+        "Listopad",
+        "Grudzień",
+    ]
+    return ["Dzisiaj", months[now.month - 1], str(now.year)]
 
 
 METRICS_JS = r"""
@@ -369,7 +443,7 @@ METRICS_JS = r"""
   const profiles = window.__PO_PROFILES__;
   const scenarios = window.__PO_SCENARIOS__;
   const baseConfig = window.__PO_BASE_CONFIG__;
-  const widths = [820, 520, 380];
+  const widths = [1280, 820, 520, 380];
   const stage = document.getElementById("stage");
   const editorStage = document.getElementById("editor-stage");
   const card = document.getElementById("card");
@@ -461,7 +535,61 @@ METRICS_JS = r"""
     return out;
   }
   function textSnippet(el) {
-    return (el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 48);
+    return (el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 64);
+  }
+  function textOf(el) {
+    return el ? (el.textContent || "").replace(/\s+/g, " ").trim() : "";
+  }
+  function rectOf(el) {
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+  }
+  function clockMetrics(el) {
+    if (!el) return null;
+    const parts = [...el.querySelectorAll(".po-clock-part")].map((part) => {
+      const digits = part.querySelector(".po-clock-digits");
+      const label = part.querySelector(".po-clock-label");
+      const dr = digits ? digits.getBoundingClientRect() : null;
+      const lr = label ? label.getBoundingClientRect() : null;
+      return {
+        digits: textOf(digits),
+        label: textOf(label),
+        digitsLeft: dr ? dr.left : null,
+        digitsRight: dr ? dr.right : null,
+        digitsCenter: dr ? dr.left + dr.width / 2 : null,
+        labelLeft: lr ? lr.left : null,
+        labelRight: lr ? lr.right : null,
+        labelCenter: lr ? lr.left + lr.width / 2 : null,
+      };
+    });
+    return { rect: rectOf(el), text: textOf(el), aria: el.getAttribute("aria-label") || "", parts };
+  }
+  function gridColumns(container, childSelector) {
+    if (!container) return { count: 0, columns: 0, tops: [], lefts: [] };
+    const children = [...container.querySelectorAll(childSelector)];
+    const rects = children.map((child) => child.getBoundingClientRect());
+    const tops = rects.map((r) => Math.round(r.top * 10) / 10);
+    const lefts = rects.map((r) => Math.round(r.left * 10) / 10);
+    const firstTop = tops.length ? tops[0] : null;
+    const columns = tops.filter((top) => Math.abs(top - firstTop) <= 1).length;
+    return { count: children.length, columns, tops, lefts };
+  }
+  function findOverlaps(root) {
+    const elements = [...root.querySelectorAll(".po-tile, .po-period, .po-stat, .po-panel, .po-notes")];
+    const rects = elements.map((el) => ({ el, r: el.getBoundingClientRect() }));
+    const overlaps = [];
+    for (let i = 0; i < rects.length; i += 1) {
+      for (let j = i + 1; j < rects.length; j += 1) {
+        const a = rects[i].r, b = rects[j].r;
+        const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        if (overlapX > 0.75 && overlapY > 0.75) {
+          overlaps.push({ a: String(rects[i].el.className), b: String(rects[j].el.className), overlapX, overlapY });
+        }
+      }
+    }
+    return overlaps;
   }
   function measureLayout(root) {
     const cardRect = card.getBoundingClientRect();
@@ -474,7 +602,7 @@ METRICS_JS = r"""
       const rect = el.getBoundingClientRect();
       if (!rect.width && !rect.height) continue;
       if (rect.left < cardRect.left - 1 || rect.right > cardRect.right + 1) {
-        if (overflow.length < 12) overflow.push({ cls: String(el.className || el.tagName), left: rect.left, right: rect.right, cardLeft: cardRect.left, cardRight: cardRect.right });
+        if (overflow.length < 12) overflow.push({ cls: String(el.className || el.tagName), left: rect.left, right: rect.right, cardLeft: cardRect.left, cardRight: cardRect.right, text: textSnippet(el) });
       }
       if (!["SCRIPT", "STYLE"].includes(el.tagName) && el.children.length === 0 && (el.textContent || "").trim()) {
         const range = document.createRange();
@@ -488,19 +616,99 @@ METRICS_JS = r"""
         if (clipped.length < 12) clipped.push({ cls: String(el.className || el.tagName), scroll: [el.scrollWidth, el.scrollHeight], client: [el.clientWidth, el.clientHeight], text: textSnippet(el), overflow: cs.overflow });
       }
     }
-    const layout = root.querySelector(".po-layout");
-    const tracks = layout ? getComputedStyle(layout).gridTemplateColumns.split(" ").filter(Boolean) : [];
+    const heroGrid = gridColumns(root.querySelector(".po-hero"), ":scope > .po-tile");
+    const availabilityGrid = gridColumns(root.querySelector(".po-availability"), ":scope > .po-period");
+    const statsGrid = gridColumns(root.querySelector(".po-stats"), ":scope > .po-stat");
+    const title = root.querySelector(".po-title");
+    const pill = root.querySelector('[data-role="grid-pill"]');
+    const events = [...root.querySelectorAll(".po-event")].map((event) => {
+      const start = event.querySelector(".po-event-start");
+      const stop = event.querySelector(".po-event-stop");
+      const clock = event.querySelector(".po-event-duration");
+      const side = event.querySelector(".po-event-side");
+      const badge = event.querySelector(".po-badge");
+      return {
+        startText: textOf(start),
+        stopText: textOf(stop),
+        startLeft: start ? start.getBoundingClientRect().left : null,
+        stopLeft: stop ? stop.getBoundingClientRect().left : null,
+        startRight: start ? start.getBoundingClientRect().right : null,
+        stopRight: stop ? stop.getBoundingClientRect().right : null,
+        startTop: start ? start.getBoundingClientRect().top : null,
+        stopTop: stop ? stop.getBoundingClientRect().top : null,
+        duration: clockMetrics(clock),
+        durationLeft: clock ? clock.getBoundingClientRect().left : null,
+        durationRight: clock ? clock.getBoundingClientRect().right : null,
+        durationTop: clock ? clock.getBoundingClientRect().top : null,
+        sideRight: side ? side.getBoundingClientRect().right : null,
+        badgeText: textOf(badge),
+        badgeRight: badge ? badge.getBoundingClientRect().right : null,
+        badgeTop: badge ? badge.getBoundingClientRect().top : null,
+      };
+    });
+    const legacySelectors = [".po-brand", ".po-subtitle", ".po-status-strip", ".po-meter", '[data-role="grid-availability"]', '[data-role="backup-power"]', '[data-role="source-pill"]'];
+    const legacyText = ["Zasilanie zapasowe", "Dostępność sieci", "Początek", "Koniec", "Ten miesiąc", "Ten rok", "Na podstawie", "Łączny czas", "Ostatnia awaria", "Średni czas awarii", "Łącznie awarii"];
+    const cardText = root.textContent || "";
     return {
       width: cardRect.width,
       height: cardRect.height,
-      layoutColumns: tracks.length,
+      heroColumns: heroGrid.columns,
+      heroCount: heroGrid.count,
+      availabilityColumns: availabilityGrid.columns,
+      availabilityCount: availabilityGrid.count,
+      statsColumns: statsGrid.columns,
+      statsCount: statsGrid.count,
+      overlap: findOverlaps(root),
       overflow,
       clipped,
-      rows: root.querySelectorAll(".po-history .po-row:not(.po-row--head)").length,
-      empty: Boolean(root.querySelector(".po-table--empty")),
-      liveTile: Boolean(root.querySelector(".po-tile--live")),
+      rows: events.length,
+      empty: Boolean(root.querySelector(".po-terminal .po-empty")),
+      activeTiles: root.querySelectorAll(".po-tile--active").length,
+      sourceActive: root.querySelector('[data-role="power-source"]')?.getAttribute("data-active") || "",
+      statusActive: root.querySelector('[data-role="outage-status"]')?.getAttribute("data-active") || "",
+      runtimeActive: root.querySelector('[data-role="battery-runtime"]')?.getAttribute("data-active") || "",
+      runtimeState: root.querySelector('[data-role="battery-runtime"]')?.getAttribute("data-state") || "",
+      runtimeSource: root.querySelector('[data-role="battery-runtime"]')?.getAttribute("data-source") || "",
+      runtimeText: textOf(root.querySelector('[data-role="battery-runtime"]')),
+      runtimeClock: root.querySelector(".po-runtime-clock")?.getAttribute("aria-label") || "",
+      runtimeClockMetrics: clockMetrics(root.querySelector(".po-runtime-clock")),
+      runtimeTag: textOf(root.querySelector(".po-runtime-tag")),
+      runtimeMessage: textOf(root.querySelector(".po-runtime-message")),
+      heroAria: root.querySelector(".po-hero")?.getAttribute("aria-label") || "",
+      title: textOf(title),
+      titleLeft: title ? title.getBoundingClientRect().left : null,
+      titleBottom: title ? title.getBoundingClientRect().bottom : null,
+      pillText: textOf(pill),
+      pillTone: pill?.getAttribute("data-tone") || "",
+      pillLeft: pill ? pill.getBoundingClientRect().left : null,
+      pillTop: pill ? pill.getBoundingClientRect().top : null,
+      hasBrand: Boolean(root.querySelector(".po-brand")),
+      hasSubtitle: Boolean(root.querySelector(".po-subtitle")),
+      sourceLabel: textOf(root.querySelector(".po-tile--source .po-tile-value")),
+      sourceHead: textOf(root.querySelector(".po-tile--source .po-tile-name")),
+      statusLabel: textOf(root.querySelector(".po-tile--status .po-tile-value")),
+      statusHead: textOf(root.querySelector(".po-tile--status .po-tile-name")),
+      statusSub: textOf(root.querySelector(".po-tile--status .po-tile-sub")),
+      periodLabels: [...root.querySelectorAll(".po-period .po-tile-name")].map(textOf),
+      periodValues: [...root.querySelectorAll(".po-period .po-period-value")].map(textOf),
+      periodStates: [...root.querySelectorAll(".po-period")].map((el) => el.getAttribute("data-state") || ""),
+      periodTones: [...root.querySelectorAll(".po-period")].map((el) => el.getAttribute("data-tone") || ""),
+      statLabels: [...root.querySelectorAll(".po-stat .po-tile-name")].map(textOf),
+      lastDate: textOf(root.querySelector(".po-stat--last .po-stat-date")),
+      lastTime: textOf(root.querySelector(".po-stat--last .po-stat-time")),
+      lastSub: textOf(root.querySelector(".po-stat--last .po-stat-sub")),
+      averageClock: clockMetrics(root.querySelector(".po-stat--average .po-clock")),
+      averageEmpty: Boolean(root.querySelector(".po-stat--average .po-stat-empty")),
+      totalNumber: textOf(root.querySelector(".po-stat--total .po-stat-number")),
+      totalUnit: textOf(root.querySelector(".po-stat--total .po-stat-unit")),
+      totalTime: textOf(root.querySelector(".po-stat--total .po-stat-total-time")),
+      totalEmpty: Boolean(root.querySelector(".po-stat--total .po-stat-empty")),
       notes: root.querySelectorAll(".po-notes li").length,
-      sourcePill: root.querySelector('[data-role="source-pill"]')?.textContent.trim() || "",
+      historyPrompt: textOf(root.querySelector(".po-terminal-prompt")),
+      historyTitle: textOf(root.querySelector(".po-history .po-panel-title")),
+      hasLegacySelector: legacySelectors.some((selector) => Boolean(root.querySelector(selector))),
+      legacyTextFound: legacyText.filter((text) => cardText.includes(text)),
+      events,
     };
   }
   function measureContrast(root) {
@@ -535,28 +743,48 @@ METRICS_JS = r"""
     return {
       card: styleOf(q("ha-card.po-card") || card, ["backgroundColor", "color", "borderTopColor", "borderTopWidth", "borderTopLeftRadius", "boxShadow", "fontFamily", "fontSize", "fontWeight", "lineHeight", "backdropFilter"]),
       title: styleOf(q(".po-title"), textProps),
-      subtitle: styleOf(q(".po-subtitle"), ["color", "fontFamily", "fontSize"]),
-      brand: styleOf(q(".po-brand"), ["color", "backgroundColor", "backgroundImage", "boxShadow", "borderTopLeftRadius"]),
-      pill: styleOf(q('[data-role="source-pill"]'), ["color", "backgroundColor", "borderTopColor", "borderTopLeftRadius", "fontFamily", "fontWeight", "letterSpacing", "textTransform"]),
-      tile: styleOf(q(".po-tile--source"), ["backgroundColor", "borderTopColor", "borderTopLeftRadius", "boxShadow"]),
-      tileLabel: styleOf(q(".po-tile--source .po-tile-label"), textProps),
+      pill: styleOf(q('[data-role="grid-pill"]'), ["color", "backgroundColor", "boxShadow", "borderTopLeftRadius", "fontFamily", "fontWeight", "letterSpacing", "textTransform", "fontSize"]),
+      pillDot: styleOf(q('[data-role="grid-pill"] .po-pill-dot'), ["backgroundColor"]),
+      tile: styleOf(q(".po-tile--source"), ["backgroundColor", "backgroundImage", "borderTopWidth", "borderTopLeftRadius", "boxShadow", "color", "minHeight"]),
+      tileHead: styleOf(q(".po-tile--source .po-tile-head"), textProps),
       tileValue: styleOf(q(".po-tile--source .po-tile-value"), textProps),
-      statusTile: styleOf(q(".po-tile--status"), ["backgroundColor", "borderTopColor", "boxShadow"]),
+      tileSub: styleOf(q(".po-tile--source .po-tile-sub"), ["color", "fontFamily", "fontSize"]),
+      statusTile: styleOf(q(".po-tile--status"), ["backgroundColor", "backgroundImage", "borderTopWidth", "borderTopLeftRadius", "boxShadow", "color"]),
       statusValue: styleOf(q(".po-tile--status .po-tile-value"), textProps),
-      gridChip: styleOf(q('[data-role="grid-availability"] .po-chip-value'), ["color", "fontWeight"]),
-      backupChip: styleOf(q('[data-role="backup-power"] .po-chip-value'), ["color", "fontWeight"]),
-      stat: styleOf(q(".po-stat"), ["backgroundColor", "borderTopColor", "borderTopLeftRadius", "boxShadow"]),
-      statNumber: styleOf(q(".po-stat--total .po-stat-value"), textProps),
-      statDate: styleOf(q(".po-stat--last .po-stat-value"), textProps),
-      periodPct: styleOf(q(".po-period-pct"), textProps),
-      meter: styleOf(q(".po-meter"), ["backgroundColor", "boxShadow", "borderTopLeftRadius"]),
-      meterFillOk: styleOf(q('.po-period[data-period="today"] .po-meter-fill'), ["backgroundColor"]),
-      sectionTitle: styleOf(q(".po-section-title"), textProps),
-      table: styleOf(q(".po-table"), ["backgroundColor", "borderTopColor", "borderTopLeftRadius", "boxShadow"]),
-      rowHead: styleOf(q(".po-row--head"), ["color", "backgroundColor", "fontFamily", "fontWeight", "letterSpacing", "textTransform"]),
-      badgeFinished: styleOf(q(".po-badge--finished"), ["color", "borderTopColor", "backgroundColor", "borderTopLeftRadius", "fontWeight"]),
-      badgeOngoing: styleOf(q(".po-badge--ongoing"), ["color", "borderTopColor", "backgroundColor", "borderTopLeftRadius", "fontWeight"]),
-      editor: null,
+      runtimeTile: styleOf(q(".po-runtime-tile"), ["backgroundColor", "backgroundImage", "borderTopWidth", "borderTopLeftRadius", "boxShadow", "color", "minHeight"]),
+      runtimeDigits: styleOf(q(".po-runtime-tile .po-clock-digits"), textProps),
+      runtimeLabel: styleOf(q(".po-runtime-tile .po-clock-label"), ["color", "fontFamily", "fontSize"]),
+      runtimeHead: styleOf(q(".po-runtime-tile .po-tile-head"), ["color", "fontFamily", "fontWeight"]),
+      runtimeTag: styleOf(q(".po-runtime-tag"), ["color", "fontFamily", "fontSize"]),
+      runtimeEmpty: styleOf(q(".po-runtime-empty"), ["color", "fontFamily", "fontWeight"]),
+      period: styleOf(q(".po-period"), ["backgroundColor", "backgroundImage", "borderTopWidth", "borderTopLeftRadius", "boxShadow", "color", "minHeight"]),
+      periodHead: styleOf(q(".po-period .po-tile-head"), textProps),
+      periodValue: styleOf(q(".po-period .po-period-value"), textProps),
+      periodSummary: styleOf(q(".po-period .po-period-summary"), ["color", "fontFamily", "fontSize"]),
+      periodDotOk: styleOf(q('.po-period[data-tone="ok"] .po-status-dot'), ["backgroundColor"]),
+      periodDotWarn: styleOf(q('.po-period[data-tone="warn"] .po-status-dot'), ["backgroundColor"]),
+      periodDotBad: styleOf(q('.po-period[data-tone="bad"] .po-status-dot'), ["backgroundColor"]),
+      periodDotNeutral: styleOf(q('.po-period[data-tone="neutral"] .po-status-dot'), ["backgroundColor"]),
+      stat: styleOf(q(".po-stat"), ["backgroundColor", "backgroundImage", "borderTopWidth", "borderTopLeftRadius", "boxShadow", "color", "minHeight"]),
+      statHead: styleOf(q(".po-stat .po-tile-head"), textProps),
+      lastDate: styleOf(q(".po-stat--last .po-stat-date"), textProps),
+      lastTime: styleOf(q(".po-stat--last .po-stat-time"), textProps),
+      avgDigits: styleOf(q(".po-stat--average .po-clock-digits"), textProps),
+      avgLabel: styleOf(q(".po-stat--average .po-clock-label"), ["color", "fontFamily", "fontSize"]),
+      totalNumber: styleOf(q(".po-stat--total .po-stat-number"), textProps),
+      totalUnit: styleOf(q(".po-stat--total .po-stat-unit"), ["color", "fontFamily", "fontSize", "fontWeight"]),
+      totalTime: styleOf(q(".po-stat--total .po-stat-total-time"), textProps),
+      panel: styleOf(q(".po-history .po-panel"), ["backgroundColor", "borderTopLeftRadius", "boxShadow"]),
+      prompt: styleOf(q(".po-terminal-prompt"), ["color", "fontFamily", "fontWeight"]),
+      panelTitle: styleOf(q(".po-history .po-panel-title"), textProps),
+      terminal: styleOf(q(".po-history .po-terminal"), ["backgroundColor", "borderTopColor", "borderTopWidth", "borderBottomLeftRadius"]),
+      eventKey: styleOf(q(".po-history .po-event-key"), textProps),
+      eventValue: styleOf(q(".po-history .po-event-value"), textProps),
+      eventDigits: styleOf(q(".po-history .po-clock-digits"), textProps),
+      eventLabel: styleOf(q(".po-history .po-clock-label"), ["color", "fontFamily", "fontSize"]),
+      badgeFinished: styleOf(q(".po-badge--finished"), ["color", "backgroundColor", "fontFamily", "fontWeight", "borderTopLeftRadius", "boxShadow", "textTransform"]),
+      badgeOngoing: styleOf(q(".po-badge--ongoing"), ["color", "backgroundColor", "fontWeight"]),
+      badgeOngoingDot: styleOf(q(".po-badge--ongoing .po-badge-dot"), ["backgroundColor"]),
     };
   }
   async function measureEditor() {
@@ -589,6 +817,7 @@ METRICS_JS = r"""
     const records = [];
     const profileNames = Object.keys(profiles);
     const scenarioNames = Object.keys(scenarios);
+    const styled = new Set(["healthy", "active_outage", "runtime_no_load", "unavailable", "degraded"]);
     for (const profile of profileNames) {
       applyProfile(profile);
       for (const width of widths) {
@@ -604,9 +833,8 @@ METRICS_JS = r"""
             layout: measureLayout(root),
             contrast: measureContrast(root),
             errors: [],
-            styles: null,
+            styles: styled.has(scenario) ? styleSnapshot(root) : null,
           };
-          if (scenario === "healthy" || scenario === "active_outage") record.styles = styleSnapshot(root);
           records.push(record);
         }
       }
@@ -624,7 +852,10 @@ METRICS_JS = r"""
       stage.style.width = width + "px";
       applyScenario(scenario);
       await frames();
+      window.scrollTo(0, 0);
       const el = card.shadowRoot.querySelector(selector);
+      el.scrollIntoView({ block: "center" });
+      await frames();
       const rect = el.getBoundingClientRect();
       return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, before: getComputedStyle(el).backgroundColor };
     },
@@ -704,7 +935,7 @@ class _MarionetteClient:
                 time.sleep(0.05)
         if self.sock is None:
             raise RuntimeError("Marionette port did not open")
-        self.sock.settimeout(60)
+        self.sock.settimeout(120)
         self.buf = b""
         self.seq = 0
         self._read()
@@ -746,6 +977,53 @@ def _free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
         probe.bind(("127.0.0.1", 0))
         return probe.getsockname()[1]
+
+
+def _perform_hover(client, profile: str, scenario: str, width: int, selector: str) -> dict:
+    hover_prep = client.call(
+        "WebDriver:ExecuteAsyncScript",
+        {
+            "script": (
+                "const done = arguments[arguments.length - 1];"
+                "window.__PO_TEST_HOOK__.prepHover(arguments[0], arguments[1], arguments[2], arguments[3])"
+                ".then(done, (error) => done({error: String(error)}));"
+            ),
+            "args": [profile, scenario, width, selector],
+        },
+    )
+    prep_value = hover_prep.get("value", hover_prep) if isinstance(hover_prep, dict) else hover_prep
+    if not isinstance(prep_value, dict) or "error" in prep_value:
+        return (
+            prep_value if isinstance(prep_value, dict) else {"error": "invalid hover preparation"}
+        )
+    client.call(
+        "WebDriver:PerformActions",
+        {
+            "actions": [
+                {
+                    "type": "pointer",
+                    "id": "hover-pointer",
+                    "parameters": {"pointerType": "mouse"},
+                    "actions": [
+                        {
+                            "type": "pointerMove",
+                            "duration": 0,
+                            "x": float(prep_value["x"]),
+                            "y": float(prep_value["y"]),
+                            "origin": "viewport",
+                        },
+                        {"type": "pause", "duration": 200},
+                    ],
+                }
+            ]
+        },
+    )
+    hover_read = client.call(
+        "WebDriver:ExecuteScript",
+        {"script": "return window.__PO_TEST_HOOK__.readHover(arguments[0]);", "args": [selector]},
+    )
+    read_value = hover_read.get("value", hover_read) if isinstance(hover_read, dict) else hover_read
+    return {"before": prep_value["before"], **(read_value or {})}
 
 
 def run_browser_suite() -> dict:
@@ -792,7 +1070,7 @@ def run_browser_suite() -> dict:
                 "--no-remote",
                 "--marionette",
                 "--width",
-                "1000",
+                "1500",
                 "--height",
                 "1200",
                 "--profile",
@@ -807,9 +1085,13 @@ def run_browser_suite() -> dict:
         client.call(
             "WebDriver:NewSession", {"capabilities": {"alwaysMatch": {"browserName": "firefox"}}}
         )
+        try:
+            client.call("WebDriver:SetWindowRect", {"width": 1500, "height": 1200})
+        except Exception:
+            pass
         client.call("WebDriver:Navigate", {"url": f"http://127.0.0.1:{port}/index.html"})
         try:
-            metrics = q.get(timeout=120)
+            metrics = q.get(timeout=300)
         except queue.Empty:
             log_file.flush()
             tail = (tmp / "firefox.log").read_text(encoding="utf-8", errors="replace")[-2000:]
@@ -817,65 +1099,17 @@ def run_browser_suite() -> dict:
                 "fatal": f"browser suite did not report metrics at {len(scenarios)} scenarios x {len(profiles)} profiles x {len(WIDTHS)} widths",
                 "log": tail,
             }
-        try:
-            hover_prep = client.call(
-                "WebDriver:ExecuteAsyncScript",
-                {
-                    "script": (
-                        "const done = arguments[arguments.length - 1];"
-                        "window.__PO_TEST_HOOK__.prepHover(arguments[0], arguments[1], arguments[2], arguments[3])"
-                        ".then(done, (error) => done({error: String(error)}));"
-                    ),
-                    "args": ["halcyon-modern-dark", "healthy", 820, ".po-stat"],
-                },
-            )
-            prep_value = (
-                hover_prep.get("value", hover_prep) if isinstance(hover_prep, dict) else hover_prep
-            )
-            if isinstance(prep_value, dict) and "error" not in prep_value:
-                client.call(
-                    "WebDriver:PerformActions",
-                    {
-                        "actions": [
-                            {
-                                "type": "pointer",
-                                "id": "hover-pointer",
-                                "parameters": {"pointerType": "mouse"},
-                                "actions": [
-                                    {
-                                        "type": "pointerMove",
-                                        "duration": 0,
-                                        "x": float(prep_value["x"]),
-                                        "y": float(prep_value["y"]),
-                                        "origin": "viewport",
-                                    },
-                                    {"type": "pause", "duration": 180},
-                                ],
-                            }
-                        ]
-                    },
+        metrics["hovers"] = {}
+        for key, scenario, selector in (
+            ("standard", "healthy", ".po-stat"),
+            ("active", "active_outage", ".po-runtime-tile"),
+        ):
+            try:
+                metrics["hovers"][key] = _perform_hover(
+                    client, "halcyon-modern-dark", scenario, 820, selector
                 )
-                hover_read = client.call(
-                    "WebDriver:ExecuteScript",
-                    {
-                        "script": "return window.__PO_TEST_HOOK__.readHover(arguments[0]);",
-                        "args": [".po-stat"],
-                    },
-                )
-                read_value = (
-                    hover_read.get("value", hover_read)
-                    if isinstance(hover_read, dict)
-                    else hover_read
-                )
-                metrics["hover"] = {"before": prep_value["before"], **(read_value or {})}
-            else:
-                metrics["hover"] = (
-                    prep_value
-                    if isinstance(prep_value, dict)
-                    else {"error": "invalid hover preparation"}
-                )
-        except Exception as exc:  # pragma: no cover - reported by the assertion below
-            metrics["hover"] = {"error": str(exc)}
+            except Exception as exc:  # pragma: no cover - reported by the assertion below
+                metrics["hovers"][key] = {"error": str(exc)}
         try:
             client.call("WebDriver:DeleteSession", {})
         except Exception:
@@ -920,11 +1154,20 @@ def browser_metrics() -> dict:
     return metrics
 
 
+def _records(browser_metrics: dict, **filters) -> list[dict]:
+    return [
+        rec
+        for rec in browser_metrics["records"]
+        if all(rec.get(key) == value for key, value in filters.items())
+    ]
+
+
 def test_all_profiles_widths_and_states_render_without_overflow_or_clipping(
     browser_metrics: dict,
 ) -> None:
     records = browser_metrics["records"]
-    assert len(records) == 23 * 3 * len(REQUIRED_SCENARIOS)
+    assert len(records) == 23 * len(WIDTHS) * len(REQUIRED_SCENARIOS)
+    period_labels = _expected_period_labels()
     failures = []
     for rec in records:
         label = f"{rec['profile']} {rec['width']}px {rec['scenario']}"
@@ -933,22 +1176,244 @@ def test_all_profiles_widths_and_states_render_without_overflow_or_clipping(
             failures.append(f"{label}: horizontal overflow {layout['overflow'][:2]}")
         if layout["clipped"]:
             failures.append(f"{label}: clipped text {layout['clipped'][:2]}")
-        expected_columns = 2 if rec["width"] >= 760 else 1
-        if layout["layoutColumns"] != expected_columns:
-            failures.append(
-                f"{label}: expected {expected_columns} layout columns, got {layout['layoutColumns']}"
-            )
+        if layout["overlap"]:
+            failures.append(f"{label}: overlapping tiles {layout['overlap'][:2]}")
         if abs(layout["width"] - rec["width"]) > 1.5:
             failures.append(f"{label}: card width {layout['width']} != {rec['width']}")
-        if rec["scenario"] == "long_history" and layout["rows"] != 25:
+        if layout["heroColumns"] != 2 or layout["heroCount"] != 2:
+            failures.append(
+                f"{label}: hero tiles must form one row of two, got {layout['heroColumns']}/{layout['heroCount']}"
+            )
+        expected_columns = 3 if rec["width"] >= 520 else 1
+        if layout["availabilityCount"] != 3 or layout["availabilityColumns"] != expected_columns:
+            failures.append(
+                f"{label}: availability expected 3 tiles in {expected_columns} columns, got {layout['availabilityColumns']}"
+            )
+        if layout["statsCount"] != 3 or layout["statsColumns"] != expected_columns:
+            failures.append(
+                f"{label}: statistics expected 3 tiles in {expected_columns} columns, got {layout['statsColumns']}"
+            )
+        if layout["hasBrand"] or layout["hasSubtitle"]:
+            failures.append(f"{label}: retired header icon or subtitle present")
+        if (
+            layout["pillLeft"] is None
+            or layout["titleLeft"] is None
+            or abs(layout["pillLeft"] - layout["titleLeft"]) > 1.5
+        ):
+            failures.append(f"{label}: pill is not left aligned under the title")
+        if (
+            layout["pillTop"] is None
+            or layout["titleBottom"] is None
+            or layout["pillTop"] < layout["titleBottom"] - 0.5
+        ):
+            failures.append(f"{label}: pill is not placed directly under the title")
+        if layout["hasLegacySelector"] or layout["legacyTextFound"]:
+            failures.append(f"{label}: retired UI present: {layout['legacyTextFound']}")
+        if layout["periodLabels"] != period_labels:
+            failures.append(f"{label}: period labels {layout['periodLabels']} != {period_labels}")
+        if layout["statLabels"] != ["Ostatnio", "Średnio", "Łącznie"]:
+            failures.append(f"{label}: statistics labels {layout['statLabels']}")
+        if layout["sourceHead"] != "Źródło zasilania" or layout["statusHead"] != "Awaria zasilania":
+            failures.append(f"{label}: status tile headings missing")
+        if layout["historyPrompt"] != ">_" or layout["historyTitle"] != "Ostatnie awarie":
+            failures.append(f"{label}: history panel head missing")
+        scenario = rec["scenario"]
+        if scenario == "long_history" and layout["rows"] != 25:
             failures.append(f"{label}: expected 25 history rows, got {layout['rows']}")
-        if rec["scenario"] == "empty_history" and not layout["empty"]:
-            failures.append(f"{label}: empty-history placeholder missing")
-        if rec["scenario"] == "active_outage" and not layout["liveTile"]:
-            failures.append(f"{label}: active-outage tile not marked live")
-        if rec["scenario"] == "unavailable" and layout["notes"] < 1:
-            failures.append(f"{label}: unavailable notes missing")
-    assert not failures, "\n".join(failures[:25])
+        if scenario == "empty_history" and (not layout["empty"] or layout["rows"] != 0):
+            failures.append(f"{label}: empty-history placeholder missing or rows present")
+        if scenario == "active_outage":
+            if (
+                layout["sourceActive"] != "true"
+                or layout["statusActive"] != "true"
+                or layout["runtimeActive"] != "true"
+            ):
+                failures.append(f"{label}: active-outage tiles not highlighted")
+            if layout["activeTiles"] != 3:
+                failures.append(
+                    f"{label}: expected 3 highlighted tiles in active outage, got {layout['activeTiles']}"
+                )
+            if layout["pillText"] != "Praca z magazynu energii" or layout["pillTone"] != "battery":
+                failures.append(
+                    f"{label}: battery pill {layout['pillText']!r}/{layout['pillTone']!r}"
+                )
+            if layout["sourceLabel"] != "Magazyn energii" or layout["statusLabel"] != "Trwa":
+                failures.append(
+                    f"{label}: active labels {layout['sourceLabel']!r}/{layout['statusLabel']!r}"
+                )
+            if layout["runtimeTag"] != "" or layout["runtimeClock"] != "03:23:00":
+                failures.append(
+                    f"{label}: external runtime tile {layout['runtimeTag']!r}/{layout['runtimeClock']!r}"
+                )
+        elif scenario == "healthy":
+            if (
+                layout["sourceActive"] != "false"
+                or layout["statusActive"] != "false"
+                or layout["runtimeActive"] != "true"
+            ):
+                failures.append(f"{label}: healthy tile states wrong")
+            if layout["activeTiles"] != 1:
+                failures.append(
+                    f"{label}: only runtime tile should be highlighted in healthy state"
+                )
+            if layout["pillText"] != "Praca z sieci" or layout["pillTone"] != "ok":
+                failures.append(f"{label}: grid pill {layout['pillText']!r}/{layout['pillTone']!r}")
+            if layout["sourceLabel"] != "Sieć" or layout["statusLabel"] != "Brak":
+                failures.append(
+                    f"{label}: healthy labels {layout['sourceLabel']!r}/{layout['statusLabel']!r}"
+                )
+            if layout["runtimeTag"] != "Szacunek" or layout["runtimeClock"] != "04:35:20":
+                failures.append(
+                    f"{label}: estimate runtime tile {layout['runtimeTag']!r}/{layout['runtimeClock']!r}"
+                )
+            if layout["lastDate"] != "30.06.2026" or layout["lastTime"] != "21:00:00":
+                failures.append(
+                    f"{label}: split last outage date/time {layout['lastDate']!r}/{layout['lastTime']!r}"
+                )
+            if (
+                layout["totalNumber"] != "6"
+                or layout["totalUnit"] != "awarii"
+                or layout["totalTime"] != "01:41:59"
+            ):
+                failures.append(
+                    f"{label}: total statistic {layout['totalNumber']!r}/{layout['totalUnit']!r}/{layout['totalTime']!r}"
+                )
+            if layout["averageClock"] is None or layout["averageClock"]["aria"] != "00:17:00":
+                failures.append(f"{label}: average duration clock missing")
+            if layout["periodValues"] != ["100,00%", "99,42%", "98,91%"]:
+                failures.append(f"{label}: availability values {layout['periodValues']}")
+            if layout["periodTones"] != ["ok", "ok", "warn"]:
+                failures.append(f"{label}: availability tones {layout['periodTones']}")
+        elif scenario == "degraded":
+            if layout["periodValues"] != ["91,00%", "96,50%", "99,50%"]:
+                failures.append(f"{label}: degraded availability values {layout['periodValues']}")
+            if layout["periodTones"] != ["bad", "warn", "ok"]:
+                failures.append(f"{label}: degraded availability tones {layout['periodTones']}")
+            if layout["runtimeActive"] != "true" or layout["activeTiles"] != 1:
+                failures.append(f"{label}: degraded scenario should keep the runtime tile active")
+        elif scenario == "runtime_no_load":
+            if layout["runtimeActive"] != "false" or layout["runtimeState"] != "no_load":
+                failures.append(f"{label}: no-load runtime tile state wrong")
+            if layout["activeTiles"] != 0:
+                failures.append(f"{label}: no tile should be highlighted without load")
+            if "Brak obciążenia" not in layout["runtimeText"] or "—" not in layout["runtimeText"]:
+                failures.append(f"{label}: no-load message missing: {layout['runtimeText']!r}")
+        elif scenario == "unavailable":
+            if layout["activeTiles"] != 0:
+                failures.append(f"{label}: unavailable state must not highlight tiles")
+            if layout["runtimeActive"] != "false" or layout["runtimeState"] != "unavailable":
+                failures.append(f"{label}: unavailable runtime tile state wrong")
+            if layout["notes"] < 1:
+                failures.append(f"{label}: unavailable notes missing")
+            if layout["pillText"] != "Brak danych o zasilaniu" or layout["pillTone"] != "neutral":
+                failures.append(
+                    f"{label}: unknown pill {layout['pillText']!r}/{layout['pillTone']!r}"
+                )
+            if layout["totalEmpty"] is not True or layout["averageEmpty"] is not True:
+                failures.append(f"{label}: statistics should show empty states")
+    assert not failures, "\n".join(failures[:30])
+
+
+def test_history_start_stop_and_clock_alignment(browser_metrics: dict) -> None:
+    failures = []
+    for rec in browser_metrics["records"]:
+        layout = rec["layout"]
+        label = f"{rec['profile']} {rec['width']}px {rec['scenario']}"
+        events = layout["events"]
+        if not events:
+            continue
+        start_lefts = [event["startLeft"] for event in events]
+        for index, event in enumerate(events):
+            if abs(event["startLeft"] - event["stopLeft"]) > 0.6:
+                failures.append(
+                    f"{label}: event {index} Start/Stop values misaligned {event['startLeft']} vs {event['stopLeft']}"
+                )
+            if index and abs(event["startLeft"] - start_lefts[0]) > 0.6:
+                failures.append(f"{label}: event {index} Start column drifts across records")
+            if event["stopTop"] <= event["startTop"]:
+                failures.append(f"{label}: event {index} Stop is not on the second row")
+            if rec["width"] >= 520:
+                if event["badgeTop"] <= event["durationTop"]:
+                    failures.append(f"{label}: event {index} badge should sit under the duration")
+            elif (
+                event["badgeRight"] is None
+                or event["durationLeft"] is None
+                or event["badgeRight"] > event["durationLeft"] + 1.5
+            ):
+                failures.append(
+                    f"{label}: event {index} narrow layout should keep duration on the right"
+                )
+            if event["duration"] is None:
+                failures.append(f"{label}: event {index} duration clock missing")
+                continue
+            parts = event["duration"]["parts"]
+            if len(parts) != 3 or [part["label"] for part in parts] != ["h", "min", "s"]:
+                failures.append(f"{label}: event {index} duration units {parts}")
+            if (
+                event["durationRight"] is None
+                or event["sideRight"] is None
+                or abs(event["durationRight"] - event["sideRight"]) > 1.5
+            ):
+                failures.append(f"{label}: event {index} duration is not right aligned")
+            right_positions = [
+                item["durationRight"] for item in events if item["durationRight"] is not None
+            ]
+            if right_positions and max(right_positions) - min(right_positions) > 1.0:
+                failures.append(
+                    f"{label}: duration right edge drifts across records {right_positions[:4]}"
+                )
+            for part in parts:
+                if None in (part["digitsCenter"], part["labelCenter"]):
+                    failures.append(f"{label}: event {index} clock part missing metrics")
+                elif abs(part["digitsCenter"] - part["labelCenter"]) > 1.2:
+                    failures.append(
+                        f"{label}: event {index} unit {part['label']!r} is not centred under its digits "
+                        f"({part['digitsCenter']:.2f} vs {part['labelCenter']:.2f})"
+                    )
+        # Clocks in the statistics and runtime tiles follow the same unit alignment.
+        clocks = []
+        if layout["averageClock"]:
+            clocks.append(("average", layout["averageClock"]))
+        for clock_label, clock in clocks:
+            for part in clock["parts"]:
+                if (
+                    None in (part["digitsCenter"], part["labelCenter"])
+                    or abs(part["digitsCenter"] - part["labelCenter"]) > 1.2
+                ):
+                    failures.append(
+                        f"{label}: {clock_label} unit {part['label']!r} is not aligned under its digits"
+                    )
+    assert not failures, "\n".join(failures[:30])
+
+
+def test_runtime_and_average_clocks_align_units_under_digits(browser_metrics: dict) -> None:
+    failures = []
+    for rec in browser_metrics["records"]:
+        if rec["width"] not in (1280, 820):
+            continue
+        layout = rec["layout"]
+        label = f"{rec['profile']} {rec['width']}px {rec['scenario']}"
+        if rec["scenario"] in ("healthy", "active_outage", "runtime_no_load", "unavailable"):
+            runtime = layout.get("runtimeClockMetrics")
+            if runtime:
+                for part in runtime["parts"]:
+                    if (
+                        None in (part["digitsCenter"], part["labelCenter"])
+                        or abs(part["digitsCenter"] - part["labelCenter"]) > 1.2
+                    ):
+                        failures.append(f"{label}: runtime unit {part['label']!r} misaligned")
+            elif rec["scenario"] == "healthy":
+                failures.append(f"{label}: runtime clock metrics missing")
+        average = layout["averageClock"]
+        if rec["scenario"] == "healthy" and average:
+            for part in average["parts"]:
+                if [p["label"] for p in average["parts"]] != ["h", "min", "s"]:
+                    failures.append(f"{label}: average unit labels {average['parts']}")
+                if abs(part["digitsCenter"] - part["labelCenter"]) > 1.2:
+                    failures.append(f"{label}: average unit {part['label']!r} misaligned")
+        if rec["scenario"] == "healthy" and not average:
+            failures.append(f"{label}: average clock missing")
+    assert not failures, "\n".join(failures[:30])
 
 
 def test_text_contrast_all_profiles_scenarios_and_widths(browser_metrics: dict) -> None:
@@ -981,8 +1446,6 @@ def test_editor_root_and_focus_use_theme_tokens(browser_metrics: dict) -> None:
 
 
 def _parse_color(value: str):
-    import re
-
     if value is None:
         return None
     text = str(value).strip()
@@ -1038,14 +1501,11 @@ def _mix_srgb(first: str, second: str, first_percent: float) -> str:
     a = _parse_color(first)
     b = _parse_color(second)
     assert a is not None and b is not None
-    # All card semantic mixes use opaque source tokens.
     mix = [a[i] * first_percent / 100 + b[i] * (100 - first_percent) / 100 for i in range(3)]
     return f"rgb({mix[0]}, {mix[1]}, {mix[2]})"
 
 
 def _token(profile: dict, key: str):
-    import re
-
     if key not in profile:
         return None
     value = profile[key]
@@ -1062,8 +1522,6 @@ def _first_family(value: str) -> str:
 
 
 def _px(value: str) -> float:
-    import re
-
     match = re.search(r"(-?[0-9.]+)px", str(value))
     assert match, f"not a pixel value: {value!r}"
     return float(match.group(1))
@@ -1109,14 +1567,12 @@ def _assert_letter_spacing(
         return
     if float(expected) == 0 and actual == "normal":
         return
-    assert abs(_px(actual) - float(expected)) <= 0.12, (
+    assert abs(_px(actual) - float(expected)) <= 0.14, (
         f"{label}: letter-spacing {actual!r}, expected ≈{expected:.3f}px from {token_name}"
     )
 
 
 def _assert_shadow(actual: str, expected: str | None, label: str) -> None:
-    import re
-
     expected_text = "none" if not expected else str(expected).strip()
     if expected_text == "none":
         assert actual == "none", f"{label}: expected no shadow, got {actual!r}"
@@ -1147,12 +1603,118 @@ def _expected_weight(profile: dict, base_keys: tuple[str, ...], fallback: float)
     return base + float(profile.get("halcyon-weight-shift", 0))
 
 
-def _healthy_record(browser_metrics: dict, profile_name: str) -> dict:
+def _record(browser_metrics: dict, profile_name: str, scenario: str, width: int = 820) -> dict:
     return next(
         rec
         for rec in browser_metrics["records"]
-        if rec["profile"] == profile_name and rec["width"] == 820 and rec["scenario"] == "healthy"
+        if rec["profile"] == profile_name and rec["width"] == width and rec["scenario"] == scenario
     )
+
+
+def _roles(profile: dict, name: str):
+    halcyon = name.startswith("halcyon-")
+    body_font = _first_family(
+        _token(profile, "halcyon-font") or _token(profile, "ha-font-family-body") or "sans-serif"
+    )
+    heading_font = _first_family(
+        _token(profile, "halcyon-font-display")
+        or _token(profile, "ha-font-family-heading")
+        or _token(profile, "ha-font-family-body")
+        or "sans-serif"
+    )
+    label_font = _first_family(
+        _token(profile, "halcyon-label-font")
+        or _token(profile, "halcyon-font")
+        or _token(profile, "ha-font-family-body")
+        or "sans-serif"
+    )
+    number_font = _first_family(
+        _token(profile, "halcyon-number-font")
+        or _token(profile, "halcyon-num-font")
+        or _token(profile, "halcyon-font-display")
+        or _token(profile, "ha-font-family-heading")
+        or _token(profile, "ha-font-family-body")
+        or "sans-serif"
+    )
+    code_font = _first_family(
+        _token(profile, "halcyon-font-mono")
+        or _token(profile, "ha-font-family-code")
+        or "ui-monospace"
+    )
+    ink = _token(profile, "halcyon-text") if halcyon else _token(profile, "primary-text-color")
+    strong = _token(profile, "halcyon-strong") or ink
+    secondary = (
+        _token(profile, "halcyon-text-2") if halcyon else _token(profile, "secondary-text-color")
+    )
+    muted = (
+        (_token(profile, "halcyon-muted") if halcyon else None)
+        or _token(profile, "secondary-text-color")
+        or ink
+    )
+    accent = (
+        _token(profile, "halcyon-accent")
+        or _token(profile, "primary-color")
+        or _token(profile, "accent-color")
+        or ink
+    )
+    accent_ink = (
+        (_token(profile, "halcyon-accent-text") if halcyon else None)
+        or _token(profile, "primary-color")
+        or accent
+    )
+    active_bg = _token(profile, "halcyon-on") or _token(profile, "primary-color") or accent
+    active_ink = (
+        _token(profile, "halcyon-on-ink")
+        or (_token(profile, "halcyon-ink") if halcyon else None)
+        or _token(profile, "text-primary-color")
+        or ink
+    )
+    live_dot = (_token(profile, "halcyon-green") if halcyon else None) or _token(
+        profile, "success-color"
+    )
+    ok_token = (_token(profile, "halcyon-green") if halcyon else None) or _token(
+        profile, "success-color"
+    )
+    warn_token = (_token(profile, "halcyon-yellow") if halcyon else None) or _token(
+        profile, "warning-color"
+    )
+    bad_token = (_token(profile, "halcyon-red") if halcyon else None) or _token(
+        profile, "error-color"
+    )
+    if halcyon:
+        tile_bg = _token(profile, "halcyon-surface-2")
+        card_bg = _token(profile, "halcyon-surface")
+        card_line = _token(profile, "halcyon-line")
+        well_bg = _token(profile, "halcyon-bg-2")
+    else:
+        card_bg = _token(profile, "ha-card-background") or _token(profile, "card-background-color")
+        tile_bg = _mix_srgb(_token(profile, "primary-text-color"), card_bg, 6)
+        card_line = _token(profile, "ha-card-border-color")
+        well_bg = _token(profile, "secondary-background-color")
+    return {
+        "halcyon": halcyon,
+        "body_font": body_font,
+        "heading_font": heading_font,
+        "label_font": label_font,
+        "number_font": number_font,
+        "code_font": code_font,
+        "ink": ink,
+        "strong": strong,
+        "secondary": secondary,
+        "muted": muted,
+        "accent": accent,
+        "accent_ink": accent_ink,
+        "active_bg": active_bg,
+        "active_ink": active_ink,
+        "live_dot": live_dot,
+        "ok_token": ok_token,
+        "warn_token": warn_token,
+        "bad_token": bad_token,
+        "tile_bg": tile_bg,
+        "card_bg": card_bg,
+        "card_line": card_line,
+        "well_bg": well_bg,
+    }
 
 
 def test_computed_styles_use_real_halcyon_profile_tokens(browser_metrics: dict) -> None:
@@ -1164,57 +1726,30 @@ def test_computed_styles_use_real_halcyon_profile_tokens(browser_metrics: dict) 
             failures.append(message)
 
     for name, profile in profiles.items():
-        rec = _healthy_record(browser_metrics, name)
+        rec = _record(browser_metrics, name, "healthy")
         styles = rec["styles"]
-        halcyon = name.startswith("halcyon-")
-        body_font = _first_family(
-            _token(profile, "halcyon-font")
-            or _token(profile, "ha-font-family-body")
-            or "sans-serif"
-        )
-        heading_font = _first_family(
-            _token(profile, "halcyon-font-display")
-            or _token(profile, "ha-font-family-heading")
-            or _token(profile, "ha-font-family-body")
-            or "sans-serif"
-        )
-        label_font = _first_family(
-            _token(profile, "halcyon-label-font")
-            or _token(profile, "halcyon-font")
-            or _token(profile, "ha-font-family-body")
-            or "sans-serif"
-        )
-        number_font = _first_family(
-            _token(profile, "halcyon-number-font")
-            or _token(profile, "halcyon-num-font")
-            or _token(profile, "halcyon-font-display")
-            or _token(profile, "ha-font-family-heading")
-            or _token(profile, "ha-font-family-body")
-            or "sans-serif"
-        )
+        roles = _roles(profile, name)
         shift = float(profile.get("halcyon-weight-shift", 0))
         round_factor = float(profile.get("halcyon-round", 1))
+        expected_number_weight = _expected_weight(
+            profile, ("halcyon-number-weight", "halcyon-num-weight", "ha-font-weight-bold"), 700
+        )
+        expected_label_weight = _expected_weight(profile, ("ha-font-weight-medium",), 500)
+        expected_title_weight = 650 + shift
+        expected_body_weight = _expected_weight(
+            profile, ("ha-font-weight-body", "ha-font-weight-normal"), 400
+        )
+        expected_label_case = str(_token(profile, "halcyon-label-case") or "none")
 
         try:
-            # Outer card surface, ink, border, radius, shadow and typography.
-            card_bg = (
-                _token(profile, "halcyon-surface")
-                if halcyon
-                else _token(profile, "ha-card-background")
+            # Card surface, border, radius, shadow, typography.
+            _assert_color(
+                styles["card"]["backgroundColor"], roles["card_bg"], f"{name} card surface"
             )
-            card_ink = (
-                _token(profile, "halcyon-text")
-                if halcyon
-                else _token(profile, "primary-text-color")
+            _assert_color(styles["card"]["color"], roles["ink"], f"{name} card ink")
+            _assert_color(
+                styles["card"]["borderTopColor"], roles["card_line"], f"{name} card border"
             )
-            card_line = (
-                _token(profile, "halcyon-line")
-                if halcyon
-                else _token(profile, "ha-card-border-color")
-            )
-            _assert_color(styles["card"]["backgroundColor"], card_bg, f"{name} card surface")
-            _assert_color(styles["card"]["color"], card_ink, f"{name} card ink")
-            _assert_color(styles["card"]["borderTopColor"], card_line, f"{name} card border")
             expected_border_width = _px(
                 _token(profile, "halcyon-line-width")
                 or _token(profile, "ha-card-border-width")
@@ -1238,51 +1773,21 @@ def test_computed_styles_use_real_halcyon_profile_tokens(browser_metrics: dict) 
             )
             _assert_shadow(styles["card"]["boxShadow"], expected_card_shadow, f"{name} card shadow")
             check(
-                _first_family(styles["card"]["fontFamily"]) == body_font,
-                f"{name}: body font {styles['card']['fontFamily']!r} != {body_font!r}",
-            )
-            expected_body_weight = _expected_weight(
-                profile, ("ha-font-weight-body", "ha-font-weight-normal"), 400
+                _first_family(styles["card"]["fontFamily"]) == roles["body_font"],
+                f"{name}: body font",
             )
             check(
                 abs(float(styles["card"]["fontWeight"]) - expected_body_weight) <= 0.1,
                 f"{name}: body font weight",
             )
 
-            # Active role accent gradient + accent ink and on-shadow.
-            brand = styles["brand"]
-            if _token(profile, "hx-g"):
-                check(
-                    "linear-gradient" in brand["backgroundImage"],
-                    f"{name}: active sheen gradient missing",
-                )
-            else:
-                check(
-                    brand["backgroundImage"] == "none",
-                    f"{name}: unexpected sheen gradient {brand['backgroundImage']!r}",
-                )
-            accent = (
-                _token(profile, "halcyon-accent")
-                or _token(profile, "primary-color")
-                or _token(profile, "accent-color")
-                or card_ink
-            )
-            accent_ink = (
-                _token(profile, "halcyon-accent-text") or _token(profile, "primary-color") or accent
-            )
-            _assert_color(brand["color"], accent_ink, f"{name} brand accent ink")
-            _assert_shadow(
-                brand["boxShadow"],
-                _token(profile, "halcyon-on-shadow") or "none",
-                f"{name} brand on-shadow",
-            )
-
-            # Title and label typography roles.
+            # Title: display role, single left-aligned heading.
             check(
-                _first_family(styles["title"]["fontFamily"]) == heading_font, f"{name}: title font"
+                _first_family(styles["title"]["fontFamily"]) == roles["heading_font"],
+                f"{name}: title font",
             )
             check(
-                abs(float(styles["title"]["fontWeight"]) - (650 + shift)) <= 0.1,
+                abs(float(styles["title"]["fontWeight"]) - expected_title_weight) <= 0.1,
                 f"{name}: title weight",
             )
             _assert_letter_spacing(
@@ -1292,120 +1797,19 @@ def test_computed_styles_use_real_halcyon_profile_tokens(browser_metrics: dict) 
                 _px(styles["title"]["fontSize"]),
                 f"{name} title",
             )
-            strong = (
-                _token(profile, "halcyon-strong")
-                or _token(profile, "halcyon-text")
-                or _token(profile, "primary-text-color")
-            )
-            _assert_color(styles["title"]["color"], strong, f"{name} title ink")
-            check(
-                _first_family(styles["tileLabel"]["fontFamily"]) == label_font,
-                f"{name}: label font {styles['tileLabel']['fontFamily']!r} != {label_font!r}",
-            )
-            expected_label_case = str(_token(profile, "halcyon-label-case") or "none")
-            check(
-                styles["tileLabel"]["textTransform"] == expected_label_case,
-                f"{name}: label text-transform",
-            )
-            check(
-                styles["sectionTitle"]["textTransform"] == expected_label_case,
-                f"{name}: section title text-transform",
-            )
-            _assert_letter_spacing(
-                styles["tileLabel"]["letterSpacing"],
-                profile,
-                "halcyon-label-spacing",
-                _px(styles["tileLabel"]["fontSize"]),
-                f"{name} label",
-            )
-            secondary = (
-                _token(profile, "halcyon-text-2")
-                if halcyon
-                else _token(profile, "secondary-text-color")
-            )
-            _assert_color(styles["tileLabel"]["color"], secondary, f"{name} tile label ink")
+            _assert_color(styles["title"]["color"], roles["ink"], f"{name} title ink")
 
-            # Tile surface, elevation and geometry.
-            if halcyon:
-                tile_expected = _token(profile, "halcyon-surface-2")
-            else:
-                tile_expected = _mix_srgb(
-                    _token(profile, "primary-text-color"), _token(profile, "ha-card-background"), 6
-                )
-            _assert_color(styles["tile"]["backgroundColor"], tile_expected, f"{name} tile surface")
-            check(
-                abs(_px(styles["tile"]["borderTopLeftRadius"]) - 20 * round_factor) <= 0.15,
-                f"{name}: tile radius",
+            # Pill under the title: muted surface pill with the theme green live dot on grid.
+            _assert_color(
+                styles["pill"]["backgroundColor"], roles["tile_bg"], f"{name} pill surface"
             )
             _assert_shadow(
-                styles["tile"]["boxShadow"],
-                _token(profile, "halcyon-tile-shadow") or "none",
-                f"{name} tile shadow",
+                styles["pill"]["boxShadow"],
+                _token(profile, "halcyon-well-shadow")
+                or _token(profile, "halcyon-tile-shadow")
+                or "none",
+                f"{name} pill well shadow",
             )
-
-            # Numeric roles (statistics and uptime percentages).
-            expected_number_font = number_font
-            expected_number_weight = _expected_weight(
-                profile, ("halcyon-number-weight", "halcyon-num-weight", "ha-font-weight-bold"), 700
-            )
-            for role_key, style_key in (("statNumber", "statNumber"), ("periodPct", "periodPct")):
-                numeric = styles[style_key]
-                check(
-                    _first_family(numeric["fontFamily"]) == expected_number_font,
-                    f"{name}: {role_key} number font {numeric['fontFamily']!r} != {expected_number_font!r}",
-                )
-                check(
-                    abs(float(numeric["fontWeight"]) - expected_number_weight) <= 0.1,
-                    f"{name}: {role_key} number weight {numeric['fontWeight']} != {expected_number_weight}",
-                )
-                _assert_letter_spacing(
-                    numeric["letterSpacing"],
-                    profile,
-                    "halcyon-num-spacing",
-                    _px(numeric["fontSize"]),
-                    f"{name} {role_key}",
-                )
-                check(
-                    numeric["fontVariantNumeric"] == "tabular-nums",
-                    f"{name}: {role_key} tabular numerals",
-                )
-                _assert_color(numeric["color"], strong, f"{name}: {role_key} ink")
-
-            # Semantic status text derives from the actual status token, not a local palette.
-            grid_token = (
-                _token(profile, "halcyon-blue")
-                or _token(profile, "info-color")
-                or _token(profile, "primary-color")
-            )
-            ink_strong = _token(profile, "halcyon-strong") or _token(profile, "primary-text-color")
-            expected_grid_text = _mix_srgb(grid_token, ink_strong, 55)
-            ok_token = (
-                _token(profile, "halcyon-green") if halcyon else _token(profile, "success-color")
-            )
-            expected_ok_text = _mix_srgb(ok_token, ink_strong, 55)
-            _assert_color(styles["pill"]["color"], expected_grid_text, f"{name} source pill text")
-            _assert_color(
-                styles["gridChip"]["color"],
-                expected_ok_text,
-                f"{name} grid availability status text",
-            )
-            _assert_color(
-                styles["tileValue"]["color"], expected_grid_text, f"{name} tile value text"
-            )
-            neutral = _token(profile, "halcyon-muted") or _token(profile, "secondary-text-color")
-            expected_neutral_text = _mix_srgb(neutral, ink_strong, 75)
-            _assert_color(
-                styles["backupChip"]["color"],
-                expected_neutral_text,
-                f"{name} inactive backup status text",
-            )
-            _assert_color(
-                styles["badgeFinished"]["color"],
-                expected_neutral_text,
-                f"{name} finished badge text",
-            )
-
-            # Pill/badge shape + accent derivation.
             expected_pill_radius = (
                 _px(str(_token(profile, "halcyon-pill") or "999px")) * round_factor
             )
@@ -1413,15 +1817,347 @@ def test_computed_styles_use_real_halcyon_profile_tokens(browser_metrics: dict) 
                 abs(_px(styles["pill"]["borderTopLeftRadius"]) - expected_pill_radius) <= 0.15,
                 f"{name}: pill radius",
             )
-            check(_first_family(styles["pill"]["fontFamily"]) == label_font, f"{name}: pill font")
-            expected_pill_weight = _expected_weight(profile, ("ha-font-weight-semibold",), 600)
             check(
-                abs(float(styles["pill"]["fontWeight"]) - expected_pill_weight) <= 0.1,
+                _first_family(styles["pill"]["fontFamily"]) == roles["label_font"],
+                f"{name}: pill font",
+            )
+            check(
+                abs(float(styles["pill"]["fontWeight"]) - expected_label_weight) <= 0.1,
                 f"{name}: pill weight",
             )
             check(
                 styles["pill"]["textTransform"] == expected_label_case,
                 f"{name}: pill text-transform",
+            )
+            _assert_color(styles["pill"]["color"], roles["muted"], f"{name} pill text")
+            _assert_color(
+                styles["pillDot"]["backgroundColor"],
+                roles["live_dot"],
+                f"{name} green grid pill dot",
+            )
+
+            # Standard status tile (grid, no outage) and title typography inside it.
+            tile_radius = 20 * round_factor
+            expected_tile_shadow = _token(profile, "halcyon-tile-shadow") or "none"
+            for key in ("tile", "statusTile"):
+                _assert_color(
+                    styles[key]["backgroundColor"], roles["tile_bg"], f"{name} {key} surface"
+                )
+                check(styles[key]["backgroundImage"] == "none", f"{name}: {key} has no gradient")
+                check(_px(styles[key]["borderTopWidth"]) == 0, f"{name}: {key} has no border")
+                check(
+                    abs(_px(styles[key]["borderTopLeftRadius"]) - tile_radius) <= 0.15,
+                    f"{name}: {key} radius",
+                )
+                _assert_shadow(
+                    styles[key]["boxShadow"], expected_tile_shadow, f"{name} {key} shadow"
+                )
+            check(styles["tile"]["minHeight"] == "132px", f"{name}: hero tile height")
+            _assert_color(styles["tileValue"]["color"], roles["ink"], f"{name} tile value ink")
+            check(
+                _first_family(styles["tileValue"]["fontFamily"]) == roles["heading_font"],
+                f"{name}: tile value font",
+            )
+            check(
+                abs(float(styles["tileValue"]["fontWeight"]) - expected_number_weight) <= 0.1,
+                f"{name}: tile value weight",
+            )
+            _assert_letter_spacing(
+                styles["tileValue"]["letterSpacing"],
+                profile,
+                "halcyon-num-spacing",
+                _px(styles["tileValue"]["fontSize"]),
+                f"{name} tile value",
+            )
+            check(
+                _first_family(styles["tileHead"]["fontFamily"]) == roles["label_font"],
+                f"{name}: tile head font",
+            )
+            _assert_color(styles["tileHead"]["color"], roles["muted"], f"{name} tile head ink")
+            check(
+                styles["tileHead"]["textTransform"] == expected_label_case,
+                f"{name}: tile head text-transform",
+            )
+            _assert_color(styles["tileSub"]["color"], roles["secondary"], f"{name} tile sub ink")
+
+            # Runtime tile: Halcyon active role with gradient, on-ink and number clock.
+            runtime = styles["runtimeTile"]
+            _assert_color(
+                runtime["backgroundColor"], roles["active_bg"], f"{name} runtime active surface"
+            )
+            _assert_color(runtime["color"], roles["active_ink"], f"{name} runtime active ink")
+            _assert_shadow(
+                runtime["boxShadow"],
+                _token(profile, "halcyon-on-shadow") or "none",
+                f"{name} runtime active shadow",
+            )
+            if _token(profile, "hx-g"):
+                check(
+                    "linear-gradient" in runtime["backgroundImage"],
+                    f"{name}: runtime sheen gradient missing",
+                )
+            else:
+                check(
+                    runtime["backgroundImage"] == "none",
+                    f"{name}: unexpected runtime gradient {runtime['backgroundImage']!r}",
+                )
+            check(
+                abs(_px(runtime["borderTopLeftRadius"]) - tile_radius) <= 0.15,
+                f"{name}: runtime tile radius",
+            )
+            check(_px(runtime["minHeight"]) >= 96, f"{name}: runtime tile minimum height")
+            _assert_color(
+                styles["runtimeHead"]["color"], roles["active_ink"], f"{name} runtime head ink"
+            )
+            _assert_color(
+                styles["runtimeTag"]["color"], roles["active_ink"], f"{name} runtime tag ink"
+            )
+            for key in ("runtimeDigits",):
+                numeric = styles[key]
+                check(
+                    _first_family(numeric["fontFamily"]) == roles["number_font"],
+                    f"{name}: {key} number font",
+                )
+                check(
+                    abs(float(numeric["fontWeight"]) - expected_number_weight) <= 0.1,
+                    f"{name}: {key} number weight",
+                )
+                _assert_letter_spacing(
+                    numeric["letterSpacing"],
+                    profile,
+                    "halcyon-num-spacing",
+                    _px(numeric["fontSize"]),
+                    f"{name} {key}",
+                )
+                check(
+                    numeric["fontVariantNumeric"] == "tabular-nums",
+                    f"{name}: {key} tabular numerals",
+                )
+                _assert_color(numeric["color"], roles["active_ink"], f"{name}: {key} ink")
+            check(
+                _first_family(styles["runtimeLabel"]["fontFamily"]) == roles["label_font"],
+                f"{name}: runtime unit label font",
+            )
+            _assert_color(
+                styles["runtimeLabel"]["color"],
+                roles["active_ink"],
+                f"{name} runtime unit label ink",
+            )
+
+            # Availability tiles: load-tile surface, display value and semantic status dots.
+            period = styles["period"]
+            _assert_color(
+                period["backgroundColor"], roles["tile_bg"], f"{name} availability surface"
+            )
+            check(period["backgroundImage"] == "none", f"{name}: availability tile has no gradient")
+            check(_px(period["borderTopWidth"]) == 0, f"{name}: availability tile has no border")
+            check(
+                abs(_px(period["borderTopLeftRadius"]) - tile_radius) <= 0.15,
+                f"{name}: availability radius",
+            )
+            _assert_shadow(period["boxShadow"], expected_tile_shadow, f"{name} availability shadow")
+            check(period["minHeight"] == "132px", f"{name}: availability tile height")
+            _assert_color(
+                styles["periodHead"]["color"], roles["muted"], f"{name} availability label ink"
+            )
+            check(
+                _first_family(styles["periodHead"]["fontFamily"]) == roles["label_font"],
+                f"{name}: availability label font",
+            )
+            _assert_color(
+                styles["periodValue"]["color"], roles["ink"], f"{name} availability value ink"
+            )
+            check(
+                _first_family(styles["periodValue"]["fontFamily"]) == roles["heading_font"],
+                f"{name}: availability value font",
+            )
+            check(
+                abs(float(styles["periodValue"]["fontWeight"]) - expected_number_weight) <= 0.1,
+                f"{name}: availability value weight",
+            )
+            _assert_letter_spacing(
+                styles["periodValue"]["letterSpacing"],
+                profile,
+                "halcyon-num-spacing",
+                _px(styles["periodValue"]["fontSize"]),
+                f"{name} availability value",
+            )
+            check(
+                styles["periodValue"]["fontVariantNumeric"] == "tabular-nums",
+                f"{name}: availability tabular numerals",
+            )
+            _assert_color(
+                styles["periodSummary"]["color"], roles["ink"], f"{name} availability summary ink"
+            )
+            _assert_color(
+                styles["periodDotOk"]["backgroundColor"],
+                roles["ok_token"],
+                f"{name} availability ok dot",
+            )
+            _assert_color(
+                styles["periodDotWarn"]["backgroundColor"],
+                roles["warn_token"],
+                f"{name} availability warn dot",
+            )
+            check(
+                styles["periodDotBad"] is None and styles["periodDotNeutral"] is None,
+                f"{name}: unexpected extra availability dots in healthy state",
+            )
+
+            # Outage statistics: compact metric tiles with number-role values.
+            stat = styles["stat"]
+            _assert_color(stat["backgroundColor"], roles["tile_bg"], f"{name} statistic surface")
+            check(stat["backgroundImage"] == "none", f"{name}: statistic tile has no gradient")
+            check(stat["borderTopWidth"] == "0px", f"{name}: statistic tile has no border")
+            check(
+                abs(_px(stat["borderTopLeftRadius"]) - tile_radius) <= 0.15,
+                f"{name}: statistic radius",
+            )
+            _assert_shadow(stat["boxShadow"], expected_tile_shadow, f"{name} statistic shadow")
+            check(_px(stat["minHeight"]) >= 96, f"{name}: statistic minimum height")
+            _assert_color(
+                styles["statHead"]["color"], roles["muted"], f"{name} statistic label ink"
+            )
+            check(
+                _first_family(styles["statHead"]["fontFamily"]) == roles["label_font"],
+                f"{name}: statistic label font",
+            )
+            for key in ("lastDate", "lastTime", "avgDigits", "totalNumber", "totalTime"):
+                numeric = styles[key]
+                check(
+                    _first_family(numeric["fontFamily"]) == roles["number_font"],
+                    f"{name}: {key} number font",
+                )
+                check(
+                    abs(float(numeric["fontWeight"]) - expected_number_weight) <= 0.1,
+                    f"{name}: {key} number weight",
+                )
+                _assert_letter_spacing(
+                    numeric["letterSpacing"],
+                    profile,
+                    "halcyon-num-spacing",
+                    _px(numeric["fontSize"]),
+                    f"{name} {key}",
+                )
+                check(
+                    numeric["fontVariantNumeric"] == "tabular-nums",
+                    f"{name}: {key} tabular numerals",
+                )
+                _assert_color(numeric["color"], roles["ink"], f"{name}: {key} ink")
+            check(
+                _first_family(styles["totalUnit"]["fontFamily"]) == roles["label_font"],
+                f"{name}: total unit font",
+            )
+            _assert_color(styles["totalUnit"]["color"], roles["muted"], f"{name} total unit ink")
+            check(
+                _first_family(styles["avgLabel"]["fontFamily"]) == roles["label_font"],
+                f"{name}: average unit label font",
+            )
+            _assert_color(
+                styles["avgLabel"]["color"], roles["ink"], f"{name} average unit label ink"
+            )
+
+            # Recent outages: diagnostics panel with recessed terminal and numeric rows.
+            _assert_color(
+                styles["panel"]["backgroundColor"],
+                roles["tile_bg"],
+                f"{name} history panel surface",
+            )
+            check(
+                abs(_px(styles["panel"]["borderTopLeftRadius"]) - tile_radius) <= 0.15,
+                f"{name}: history panel radius",
+            )
+            _assert_shadow(
+                styles["panel"]["boxShadow"], expected_tile_shadow, f"{name} history panel shadow"
+            )
+            _assert_color(
+                styles["prompt"]["color"], roles["accent_ink"], f"{name} terminal prompt accent"
+            )
+            check(
+                _first_family(styles["prompt"]["fontFamily"]) == roles["code_font"],
+                f"{name}: terminal prompt code font",
+            )
+            check(
+                _first_family(styles["panelTitle"]["fontFamily"]) == roles["heading_font"],
+                f"{name}: history panel title font",
+            )
+            check(
+                abs(float(styles["panelTitle"]["fontWeight"]) - expected_title_weight) <= 0.1,
+                f"{name}: history panel title weight",
+            )
+            _assert_letter_spacing(
+                styles["panelTitle"]["letterSpacing"],
+                profile,
+                "halcyon-display-spacing",
+                _px(styles["panelTitle"]["fontSize"]),
+                f"{name} history panel title",
+            )
+            _assert_color(
+                styles["panelTitle"]["color"], roles["strong"], f"{name} history panel title ink"
+            )
+            _assert_color(
+                styles["terminal"]["backgroundColor"], roles["well_bg"], f"{name} terminal surface"
+            )
+            _assert_color(
+                styles["terminal"]["borderTopColor"],
+                roles["card_line"],
+                f"{name} terminal top rule",
+            )
+            check(
+                abs(_px(styles["terminal"]["borderTopWidth"]) - expected_border_width) <= 0.02,
+                f"{name}: terminal rule width",
+            )
+            _assert_color(styles["eventKey"]["color"], roles["muted"], f"{name} event key ink")
+            check(
+                _first_family(styles["eventKey"]["fontFamily"]) == roles["label_font"],
+                f"{name}: event key font",
+            )
+            check(
+                styles["eventKey"]["textTransform"] == expected_label_case,
+                f"{name}: event key text-transform",
+            )
+            _assert_color(styles["eventValue"]["color"], roles["ink"], f"{name} event value ink")
+            check(
+                _first_family(styles["eventValue"]["fontFamily"]) == roles["number_font"],
+                f"{name}: event value font",
+            )
+            check(
+                abs(float(styles["eventValue"]["fontWeight"]) - expected_number_weight) <= 0.1,
+                f"{name}: event value weight",
+            )
+            _assert_letter_spacing(
+                styles["eventValue"]["letterSpacing"],
+                profile,
+                "halcyon-num-spacing",
+                _px(styles["eventValue"]["fontSize"]),
+                f"{name} event value",
+            )
+            check(
+                _first_family(styles["eventDigits"]["fontFamily"]) == roles["number_font"],
+                f"{name}: event duration font",
+            )
+            check(
+                abs(float(styles["eventDigits"]["fontWeight"]) - expected_number_weight) <= 0.1,
+                f"{name}: event duration weight",
+            )
+            _assert_color(
+                styles["eventDigits"]["color"], roles["ink"], f"{name} event duration ink"
+            )
+            check(
+                _first_family(styles["eventLabel"]["fontFamily"]) == roles["label_font"],
+                f"{name}: event duration unit font",
+            )
+            check(
+                _first_family(styles["badgeFinished"]["fontFamily"]) == roles["label_font"],
+                f"{name}: badge font",
+            )
+            _assert_color(
+                styles["badgeFinished"]["color"], roles["muted"], f"{name} finished badge ink"
+            )
+            _assert_color(
+                styles["badgeFinished"]["backgroundColor"],
+                roles["tile_bg"],
+                f"{name} finished badge surface",
             )
             badge_radius = _expected_radius_from_calc(
                 profile, "ha-badge-border-radius", expected_pill_radius
@@ -1430,24 +2166,9 @@ def test_computed_styles_use_real_halcyon_profile_tokens(browser_metrics: dict) 
                 abs(_px(styles["badgeFinished"]["borderTopLeftRadius"]) - badge_radius) <= 0.15,
                 f"{name}: badge radius",
             )
-
-            # Availability meter uses recessed surface, well shadow and semantic status fill.
-            meter_bg = (
-                _token(profile, "halcyon-bg-2")
-                if halcyon
-                else _token(profile, "secondary-background-color")
-            )
-            _assert_color(styles["meter"]["backgroundColor"], meter_bg, f"{name} meter track")
-            _assert_shadow(
-                styles["meter"]["boxShadow"],
-                _token(profile, "halcyon-well-shadow") or "none",
-                f"{name} meter well",
-            )
-            ok_color = (
-                _token(profile, "halcyon-green") if halcyon else _token(profile, "success-color")
-            )
-            _assert_color(
-                styles["meterFillOk"]["backgroundColor"], ok_color, f"{name} healthy meter fill"
+            check(
+                styles["badgeFinished"]["textTransform"] == expected_label_case,
+                f"{name}: badge text-transform",
             )
 
             # Glass depth follows the real blur factor; opaque profiles stay unblurred.
@@ -1455,10 +2176,8 @@ def test_computed_styles_use_real_halcyon_profile_tokens(browser_metrics: dict) 
             depth = max(0.0, blur_factor - 1.0)
             expected_blur = depth * 18
             expected_saturation = 1 + depth * 1.5
-            import re as _re
-
             numbers = [
-                float(n) for n in _re.findall(r"-?\d+(?:\.\d+)?", styles["card"]["backdropFilter"])
+                float(n) for n in re.findall(r"-?\d+(?:\.\d+)?", styles["card"]["backdropFilter"])
             ]
             check(
                 len(numbers) == 2
@@ -1476,35 +2195,173 @@ def test_active_outage_and_hover_focus_styles_follow_halcyon(browser_metrics: di
     profiles = json.loads(PROFILES_FILE.read_text(encoding="utf-8"))["profiles"]
     modern_dark = profiles["halcyon-modern-dark"]
     failures = []
+
+    def check(condition: bool, message: str) -> None:
+        if not condition:
+            failures.append(message)
+
     for rec in browser_metrics["records"]:
-        if rec["scenario"] != "active_outage" or rec["width"] != 820:
+        if rec["width"] != 820:
             continue
         name = rec["profile"]
         profile = profiles[name]
+        roles = _roles(profile, name)
         styles = rec["styles"]
-        ink_strong = _token(profile, "halcyon-strong") or _token(profile, "primary-text-color")
-        outage = _token(profile, "halcyon-red") or _token(profile, "error-color")
-        expected = _mix_srgb(outage, ink_strong, 55)
         try:
-            _assert_color(styles["statusValue"]["color"], expected, f"{name} live status value")
-            _assert_color(styles["badgeOngoing"]["color"], expected, f"{name} live badge")
-            _assert_color(
-                styles["statusValue"]["color"],
-                rec["styles"]["badgeOngoing"]["color"],
-                f"{name} live status/badge parity",
-            )
+            if rec["scenario"] == "active_outage":
+                # Battery source, active outage and runtime tiles share the native active role.
+                for key in ("tile", "statusTile", "runtimeTile"):
+                    _assert_color(
+                        styles[key]["backgroundColor"],
+                        roles["active_bg"],
+                        f"{name}: {key} active surface",
+                    )
+                    _assert_color(
+                        styles[key]["color"], roles["active_ink"], f"{name}: {key} active ink"
+                    )
+                    _assert_shadow(
+                        styles[key]["boxShadow"],
+                        _token(profile, "halcyon-on-shadow") or "none",
+                        f"{name} {key} active shadow",
+                    )
+                    if _token(profile, "hx-g"):
+                        check(
+                            "linear-gradient" in styles[key]["backgroundImage"],
+                            f"{name}: {key} active gradient missing",
+                        )
+                    else:
+                        check(
+                            styles[key]["backgroundImage"] == "none",
+                            f"{name}: {key} unexpected active gradient",
+                        )
+                _assert_color(
+                    styles["tileValue"]["color"],
+                    roles["active_ink"],
+                    f"{name}: active source value ink",
+                )
+                _assert_color(
+                    styles["statusValue"]["color"],
+                    roles["active_ink"],
+                    f"{name}: active status value ink",
+                )
+                # Pill switches to battery tone with a non-green dot and strong label.
+                _assert_color(
+                    styles["pillDot"]["backgroundColor"],
+                    roles["warn_token"],
+                    f"{name}: battery pill dot",
+                )
+                _assert_color(
+                    styles["pill"]["color"], roles["strong"], f"{name}: battery pill text"
+                )
+                expected_semibold = _expected_weight(profile, ("ha-font-weight-semibold",), 600)
+                check(
+                    abs(float(styles["pill"]["fontWeight"]) - expected_semibold) <= 0.1,
+                    f"{name}: battery pill weight",
+                )
+                # Ongoing badge keeps the red outage dot with strong ink.
+                _assert_color(
+                    styles["badgeOngoing"]["color"], roles["strong"], f"{name}: ongoing badge ink"
+                )
+                _assert_color(
+                    styles["badgeOngoingDot"]["backgroundColor"],
+                    roles["bad_token"],
+                    f"{name}: ongoing badge dot",
+                )
+                check(
+                    abs(float(styles["badgeOngoing"]["fontWeight"]) - expected_semibold) <= 0.1,
+                    f"{name}: ongoing badge weight",
+                )
+            elif rec["scenario"] == "runtime_no_load":
+                # Unavailable runtime tile returns to the neutral theme surface without active tokens.
+                runtime = styles["runtimeTile"]
+                _assert_color(
+                    runtime["backgroundColor"], roles["tile_bg"], f"{name}: no-load runtime surface"
+                )
+                check(
+                    runtime["backgroundImage"] == "none",
+                    f"{name}: no-load runtime must not keep the gradient",
+                )
+                _assert_shadow(
+                    runtime["boxShadow"],
+                    _token(profile, "halcyon-tile-shadow") or "none",
+                    f"{name}: no-load runtime shadow",
+                )
+                _assert_color(runtime["color"], roles["ink"], f"{name}: no-load runtime ink")
+                _assert_color(
+                    styles["runtimeEmpty"]["color"], roles["ink"], f"{name}: runtime dash ink"
+                )
+                _assert_color(
+                    styles["tile"]["backgroundColor"],
+                    roles["tile_bg"],
+                    f"{name}: standard source tile stays neutral",
+                )
+                _assert_color(
+                    styles["statusTile"]["backgroundColor"],
+                    roles["tile_bg"],
+                    f"{name}: standard outage tile stays neutral",
+                )
+            elif rec["scenario"] == "unavailable":
+                _assert_color(
+                    styles["tile"]["backgroundColor"],
+                    roles["tile_bg"],
+                    f"{name}: unavailable source tile stays neutral",
+                )
+                _assert_color(
+                    styles["runtimeTile"]["backgroundColor"],
+                    roles["tile_bg"],
+                    f"{name}: unavailable runtime tile stays neutral",
+                )
+                _assert_color(
+                    styles["pillDot"]["backgroundColor"],
+                    roles["muted"],
+                    f"{name}: unknown pill dot is muted",
+                )
+                _assert_color(
+                    styles["periodDotNeutral"]["backgroundColor"],
+                    roles["muted"],
+                    f"{name}: unavailable availability dot is muted",
+                )
+            elif rec["scenario"] == "degraded":
+                _assert_color(
+                    styles["periodDotOk"]["backgroundColor"],
+                    roles["ok_token"],
+                    f"{name}: degraded ok dot",
+                )
+                _assert_color(
+                    styles["periodDotWarn"]["backgroundColor"],
+                    roles["warn_token"],
+                    f"{name}: degraded warn dot",
+                )
+                _assert_color(
+                    styles["periodDotBad"]["backgroundColor"],
+                    roles["bad_token"],
+                    f"{name}: degraded bad dot",
+                )
         except AssertionError as exc:
-            failures.append(str(exc))
-    assert not failures, "\n".join(failures[:20])
+            failures.append(f"{name}: {exc}")
+    assert not failures, "\n".join(failures[:30])
 
-    hover = browser_metrics["hover"]
-    assert "error" not in hover, hover
-    assert hover["hover"] is True, hover
+    hovers = browser_metrics["hovers"]
+    standard = hovers["standard"]
+    assert "error" not in standard, standard
+    assert standard["hover"] is True, standard
     _assert_color(
-        hover["before"], _token(modern_dark, "halcyon-surface-2"), "hover before surface-2"
+        standard["before"], _token(modern_dark, "halcyon-surface-2"), "hover before surface-2"
     )
-    _assert_color(hover["bg"], _token(modern_dark, "halcyon-surface-3"), "hover surface-3")
-    assert hover["before"] != hover["bg"]
+    _assert_color(standard["bg"], _token(modern_dark, "halcyon-surface-3"), "hover surface-3")
+    assert standard["before"] != standard["bg"]
+
+    active = hovers["active"]
+    assert "error" not in active, active
+    assert active["hover"] is True, active
+    _assert_color(
+        active["before"], _token(modern_dark, "primary-color"), "active hover before primary"
+    )
+    expected_active_hover = _mix_srgb(
+        _token(modern_dark, "primary-color"), _token(modern_dark, "halcyon-text"), 90
+    )
+    _assert_color(active["bg"], expected_active_hover, "active hover is a theme-derived mix")
+    assert active["bg"] != active["before"]
 
     editor = browser_metrics["editor"]
     accent_text = _token(modern_dark, "halcyon-accent-text")

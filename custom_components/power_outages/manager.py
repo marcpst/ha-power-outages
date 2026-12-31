@@ -22,8 +22,14 @@ from homeassistant.util import dt as dt_util
 from .const import (
     BACKUP_CONFIRM_TIMEOUT,
     CONF_BACKUP_ENTITY,
+    CONF_BATTERY_CAPACITY_KWH,
+    CONF_BATTERY_EFFICIENCY,
+    CONF_BATTERY_MIN_SOC,
+    CONF_BATTERY_SOC_ENTITY,
     CONF_GRID_ENTITY,
+    CONF_LOAD_POWER_ENTITY,
     CONF_NOTIFY_SERVICE,
+    CONF_RUNTIME_ENTITY,
     DEFAULT_HISTORY_LIMIT,
     DOMAIN,
     END_CONFIRM_DELAY,
@@ -48,6 +54,12 @@ from .notifications import (
     async_get_notification_catalog,
     build_notification_payload,
     resolve_notification_language,
+)
+from .runtime import (
+    RUNTIME_STATUS_NOT_CONFIGURED,
+    RUNTIME_STATUS_OK,
+    estimate_runtime,
+    runtime_from_entity,
 )
 from .stats import (
     build_stats,
@@ -82,6 +94,20 @@ def _state_value(state: State | None) -> str | None:
     return state.state if state is not None else None
 
 
+def _optional_entity(value: Any) -> str | None:
+    text = str(value or "").strip().lower()
+    return text or None
+
+
+def _optional_float(value: Any) -> float | None:
+    if value is None or value == "" or isinstance(value, bool):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
 class OutageManager:
     """Owns the outage archive, state machine, timers and notifications."""
 
@@ -93,6 +119,25 @@ class OutageManager:
         backup = str(config.get(CONF_BACKUP_ENTITY) or "").strip()
         self.backup_entity: str | None = backup or None
         self.notify_service: str = normalize_notify_service(config.get(CONF_NOTIFY_SERVICE))
+        self.runtime_entity: str | None = _optional_entity(config.get(CONF_RUNTIME_ENTITY))
+        self.load_power_entity: str | None = _optional_entity(config.get(CONF_LOAD_POWER_ENTITY))
+        self.battery_soc_entity: str | None = _optional_entity(config.get(CONF_BATTERY_SOC_ENTITY))
+        self.battery_capacity_kwh: float | None = _optional_float(
+            config.get(CONF_BATTERY_CAPACITY_KWH)
+        )
+        self.battery_min_soc: float | None = _optional_float(config.get(CONF_BATTERY_MIN_SOC))
+        self.battery_efficiency: float | None = _optional_float(config.get(CONF_BATTERY_EFFICIENCY))
+        self._runtime_entities: list[str] = list(
+            dict.fromkeys(
+                entity
+                for entity in (
+                    self.runtime_entity,
+                    self.load_power_entity,
+                    self.battery_soc_entity,
+                )
+                if entity
+            )
+        )
         try:
             self.tz: Any = ZoneInfo(hass.config.time_zone)
         except Exception:  # pragma: no cover - invalid zone falls back to local
@@ -103,6 +148,7 @@ class OutageManager:
         self.events: list[dict[str, Any]] = []
         self._archive_error: str | None = None
         self._unsub_states: CALLBACK_TYPE | None = None
+        self._unsub_runtime_states: CALLBACK_TYPE | None = None
         self._timers: dict[str, CALLBACK_TYPE] = {}
         self._tick_unsub: CALLBACK_TYPE | None = None
         self._tick_active = False
@@ -129,6 +175,10 @@ class OutageManager:
         self._unsub_states = async_track_state_change_event(
             self.hass, watched, self._handle_state_event
         )
+        if self._runtime_entities:
+            self._unsub_runtime_states = async_track_state_change_event(
+                self.hass, self._runtime_entities, self._handle_runtime_state_event
+            )
         grid_state = self.hass.states.get(self.grid_entity)
         grid_value = _state_value(grid_state)
         if self.ongoing:
@@ -152,6 +202,9 @@ class OutageManager:
         if self._unsub_states is not None:
             self._unsub_states()
             self._unsub_states = None
+        if self._unsub_runtime_states is not None:
+            self._unsub_runtime_states()
+            self._unsub_runtime_states = None
         for cancel in list(self._timers.values()):
             cancel()
         self._timers.clear()
@@ -213,6 +266,74 @@ class OutageManager:
         if self._grid_state_value() == GRID_STATE_ON:
             return STATE_GRID
         return STATE_UNKNOWN
+
+    def battery_runtime(self) -> dict[str, Any]:
+        """Return the current hold-up time from an existing sensor or an estimate.
+
+        The estimate uses only current Home Assistant states and the explicit
+        battery configuration. It never fabricates missing inputs.
+        """
+        base: dict[str, Any] = {
+            "runtime_entity": self.runtime_entity,
+            "load_power_entity": self.load_power_entity,
+            "battery_soc_entity": self.battery_soc_entity,
+            "capacity_kwh": self.battery_capacity_kwh,
+            "min_soc_percent": self.battery_min_soc,
+            "efficiency_percent": self.battery_efficiency,
+            "load_power_w": None,
+            "soc_percent": None,
+            "available_energy_wh": None,
+            "value": None,
+            "source": "none",
+            "status": RUNTIME_STATUS_NOT_CONFIGURED,
+        }
+        if self.runtime_entity:
+            state = self.hass.states.get(self.runtime_entity)
+            unit = state.attributes.get("unit_of_measurement") if state is not None else None
+            value = state.state if state is not None else None
+            seconds, status = runtime_from_entity(value, unit)
+            base.update(
+                {
+                    "source": "runtime_entity",
+                    "status": status,
+                    "value": seconds if status == RUNTIME_STATUS_OK else None,
+                }
+            )
+            return base
+        if not (
+            self.load_power_entity
+            and self.battery_soc_entity
+            and self.battery_capacity_kwh is not None
+        ):
+            return base
+        load_state = self.hass.states.get(self.load_power_entity)
+        soc_state = self.hass.states.get(self.battery_soc_entity)
+        estimate = estimate_runtime(
+            load_value=load_state.state if load_state is not None else None,
+            load_unit=(
+                load_state.attributes.get("unit_of_measurement") if load_state is not None else None
+            ),
+            soc_value=soc_state.state if soc_state is not None else None,
+            soc_unit=(
+                soc_state.attributes.get("unit_of_measurement") if soc_state is not None else None
+            ),
+            capacity_kwh=self.battery_capacity_kwh,
+            min_soc_percent=self.battery_min_soc,
+            efficiency_percent=self.battery_efficiency,
+        )
+        base.update(estimate)
+        base["source"] = "estimate"
+        return base
+
+    @callback
+    def _handle_runtime_state_event(self, event: Event[Event]) -> None:
+        """Refresh listeners when a battery runtime input changes.
+
+        Runtime inputs are presentation data only; outage detection, archive and
+        notifications keep depending exclusively on the grid and backup entities.
+        """
+        del event
+        self._notify_listeners()
 
     def stats(self) -> dict[str, Any]:
         return build_stats(
@@ -714,5 +835,6 @@ class OutageManager:
                 "grid_entity": self.grid_entity,
                 "backup_entity": self.backup_entity,
                 "notify_service": self.notify_service or None,
+                "battery_runtime": self.battery_runtime(),
             },
         }
