@@ -4375,13 +4375,15 @@ def test_311_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
                 f"{tile_kind} tile PowerWalker geometry {tile_style}",
             )
             gap = tile_layout["labelToValueGap"]
-            stretched_narrow_status = (
-                rec["width"] == 360 and rec["scenario"] == "active_outage" and tile_kind == "status"
-            )
+            # The exact 8 px gap applies to natural-height tiles; when a wrapped value
+            # makes the row taller, the PowerWalker space-between layout distributes
+            # the extra height in the shorter sibling while keeping the declared gap.
+            stretched_row = tile_layout["tile"]["height"] > 96
             check(
                 gap is not None
-                and (gap >= 7.5 if stretched_narrow_status else abs(gap - 8) <= 0.8),
-                f"{tile_kind} label/value gap {gap} != 8",
+                and gap >= 7.5
+                and (abs(gap - 8) <= 0.8 or (stretched_row and gap <= 30)),
+                f"{tile_kind} label/value gap {gap} (tile height {tile_layout['tile']['height']})",
             )
             check(
                 tile_layout["headRect"] is not None
