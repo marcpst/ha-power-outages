@@ -59,7 +59,41 @@ check(source.includes('power_pill_grid: "Praca z sieci"') && source.includes('po
 check(source.includes('runtime_label: "Czas podtrzymania"') && source.includes('runtime_label: "Backup runtime"'), "battery runtime tile label in both languages");
 check(source.includes('stat_last: "Ostatnio"') && source.includes('stat_average: "Średnio"') && source.includes('stat_total: "Łącznie"'), "Polish statistics labels");
 check(source.includes('runtime_no_load: "Brak obciążenia"') && source.includes('runtime_no_data: "Brak danych"'), "runtime empty-state messages");
+check(source.includes('runtime_not_configured: "Nie skonfigurowano"') && source.includes('runtime_not_configured: "Not configured"'), "not-configured runtime message in both languages");
 check(source.includes('status === "disabled"') && source.includes('vm.runtime.visible'), "disabled runtime mode hides the tile");
+for (const marker of [
+  'const RUNTIME_MODES = ["sensor", "calculated", "disabled"];',
+  'const RUNTIME_WS_TYPE = "power_outages/runtime_calculate";',
+  'function normalizeRuntimeConfig(',
+  'function runtimeRequestPayload(',
+  'function runtimeDataFromBackend(',
+  'disconnectedCallback()',
+  'clearTimeout(',
+  'data-section="runtime"',
+  'data-runtime-field="mode"',
+  'data-runtime-field="${field}"',
+  'this._entityField(',
+  '"runtime_entity",',
+  '"load_entity", s.editor_runtime_load_label',
+  '"soc_entity", s.editor_runtime_soc_label',
+  'this._numberField("capacity_kwh"',
+  'this._numberField("min_soc"',
+  'this._numberField("efficiency"',
+  '"runtime_entity",',
+  'ha-entity-picker',
+  'runtimeWithProposals',
+  'editor_runtime_section: "Czas podtrzymania"',
+  'editor_runtime_section: "Backup runtime"',
+  'editor_runtime_mode_calculated: "Automatyczne obliczanie"',
+  'editor_runtime_mode_calculated: "Automatic calculation"',
+]) {
+  check(source.includes(marker), `per-card runtime/editor marker present: ${marker}`);
+}
+check(source.includes("hass.callWS(runtimeRequestPayload(runtime))"), "card calls the dedicated backend WS operation for this instance");
+check(source.includes("RUNTIME_DEBOUNCE_MS") && source.includes("_runtimeRequestSeq") && source.includes("_applyRuntimeResult(seq"), "runtime requests are debounced and stale responses are ignored");
+check(source.includes("valid_until") && source.includes("_scheduleRuntimeExpiry"), "backend freshness deadline schedules refreshes");
+check(!source.includes("available_Wh =") && !source.includes("runtime_seconds =") && !source.includes("available_energy_wh ="), "card does not duplicate the runtime formula in JavaScript");
+check(source.includes("runtime_entity: \"sensor.power_outages_battery_runtime\"") === false || source.includes("LEGACY_RUNTIME_ENTITY"), "legacy runtime entity is explicit compatibility only");
 check(source.includes("formatHms(") && source.includes("clockParts("), "HH:MM:SS clock formatting present");
 check(source.includes("calendarFor(") && source.includes("periodLabel(") && source.includes("Array.isArray(s.months)"), "dynamic month and year period labels");
 
@@ -107,9 +141,12 @@ check(css.includes("prefers-reduced-motion"), "reduced motion query present");
 check(css.includes("forced-colors: active"), "forced colours query present");
 check(!/--halcyon-(?:font|text|surface|on|grid|accent)/.test(source), "JavaScript does not detect or require Halcyon");
 
-// The card is strictly read-only: no network, no service calls, no external imports.
-check(!/\bfetch\s*\(|XMLHttpRequest|EventSource|new WebSocket|\.callService\s*\(|\.callWS\s*\(/.test(source), "no network or Home Assistant service calls in source");
-check(!/\bfetch\s*\(|XMLHttpRequest|EventSource|new WebSocket|\.callService\s*\(|\.callWS\s*\(/.test(dist), "no network or Home Assistant service calls in distribution");
+// The card performs no direct network/service calls; its only backend call is
+// the dedicated WebSocket runtime calculation command.
+check(!/\bfetch\s*\(|XMLHttpRequest|EventSource|new WebSocket|\.callService\s*\(/.test(source), "no direct network or service calls in source");
+check(!/\bfetch\s*\(|XMLHttpRequest|EventSource|new WebSocket|\.callService\s*\(/.test(dist), "no direct network or service calls in distribution");
+check(source.includes("hass.callWS(runtimeRequestPayload(runtime))") && dist.includes("hass.callWS(runtimeRequestPayload(runtime))"), "only dedicated backend runtime WS call is used");
+check(!/\.callWS\s*\(\s*(?!runtimeRequestPayload\(runtime\))/.test(source), "no arbitrary WebSocket commands are invoked");
 check(!/^\s*(?:import|export)\s/m.test(source) && !/\brequire\s*\(/.test(source), "source has no imports or runtime dependencies");
 check(!/^\s*(?:import|export)\s/m.test(dist) && !/\brequire\s*\(/.test(dist), "distribution has no imports or runtime dependencies");
 check(!/<script/i.test(source) && !/eval\s*\(/.test(source), "card does not evaluate scripts");
@@ -154,4 +191,4 @@ if (problems.length) {
   for (const problem of problems) console.error(` - ${problem}`);
   process.exit(1);
 }
-console.log(`OK Power Outages Card ${pkg.version}: source/dist integrity, Halcyon fallbacks, new layout, editor and read-only surface validated (${optionalUses.length} token uses)`);
+console.log(`OK Power Outages Card ${pkg.version}: source/dist integrity, Halcyon fallbacks, layout, per-card runtime, visual editor and backend WS surface validated (${optionalUses.length} token uses)`);

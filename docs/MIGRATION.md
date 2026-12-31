@@ -1,7 +1,7 @@
 # Migrating from the legacy outage archive
 
 This short guide is for installations that used the earlier YAML/script outage solution. It
-maps that solution to the `power_outages` integration (current version **2.0.1**) and shows how
+maps that solution to the `power_outages` integration (current version **2.1.0**) and shows how
 to migrate without losing history or sending duplicate notifications. Examples use synthetic
 entity names; use your own entities in Home Assistant.
 
@@ -30,7 +30,7 @@ battery, UPS or relay and does not create template sensors or source sensors.
 
 Additional sensors added by the integration: `last_end`, `last_duration`, `count_today`,
 `time_today`, `count_total`, `time_total`, `uptime_today`, `uptime_month`, `uptime_year` and,
-since 2.0.0 (modes added in 2.0.1), `battery_runtime` (estimated hold-up time, see [TECHNICAL.md](TECHNICAL.md)).
+since 2.0.0 (runtime configuration moved to the card editor in 2.1.0), `battery_runtime` (legacy integration hold-up sensor retained for compatibility, see [TECHNICAL.md](TECHNICAL.md)).
 `sensor.power_outages_history` exposes `total_events`, `total_seconds`, `total_hms`, `ongoing`,
 `ongoing_start`, `ongoing_start_local`, `ongoing_seconds`, `ongoing_hms`, `last_start`,
 `last_end`, `last_seconds`, `last_hms`, `last_status`, `month_count`, `month_seconds`,
@@ -80,7 +80,7 @@ Import is explicit and never changes the legacy files.
 
 ## Cutover
 
-1. Install version 2.0.1. Do the initial import while mains power is stable so both archives
+1. Install version 2.1.0. Do the initial import while mains power is stable so both archives
    start from the same state.
 2. In the shadow period keep legacy automations running. Confirm power source, grid
    availability, backup status, history totals and statistics look correct, and check that the
@@ -119,8 +119,10 @@ Home Assistant Companion `mobile_app_*` services; all other messages remain non-
   migrated automatically (minor version `1` → `2`) and the new runtime keys are backfilled with
   empty defaults. History, entity IDs, unique IDs and notifications are unchanged.
 - A new sensor, `sensor.power_outages_battery_runtime`, is added to every entry. It shows
-  `unknown` until a runtime sensor or the estimation inputs are configured in **Configure**
-  (Options Flow) — no re-adding of the integration is required.
+  `unknown` until a runtime sensor or the estimation inputs are configured. (Historically this
+  was done in **Configure**/Options Flow; since 2.1.0 runtime configuration belongs to each
+  Lovelace card editor and the Options Flow no longer contains runtime fields — see
+  [Changes in 2.1.0](#changes-in-210).) No re-adding of the integration is required.
 - The card was rebuilt around the PowerWalker UPS visual patterns: title plus „Praca z sieci”
   pill, highlighted source/outage tiles, a „Czas podtrzymania” tile, a diagnostics-style
   „Ostatnie awarie” panel, three availability tiles without progress bars and renamed outage
@@ -128,6 +130,10 @@ Home Assistant Companion `mobile_app_*` services; all other messages remain non-
   and the old „Sieć” header label were removed.
 
 ## Changes in 2.0.1
+
+> Historical note: the Options Flow runtime wizard described in this section was superseded by
+> the per-card runtime editor in 2.1.0. The legacy integration sensor and its stored settings are
+> preserved for compatibility; new runtime configuration is done only in the card editor/YAML.
 
 - The config entry is migrated automatically (minor version `2` → `3`). A 2.0.0 entry with a
   configured runtime sensor keeps that sensor (`battery_runtime_mode: sensor`); an entry with
@@ -151,3 +157,45 @@ Home Assistant Companion `mobile_app_*` services; all other messages remain non-
   animated chevron (keyboard, focus ring, `aria-expanded`, reduced-motion support; expanded by
   default). Records keep the Start/Stop layout; other sections and outage detection are
   unchanged.
+
+## Changes in 2.1.0
+
+- **Runtime configuration moved from the integration Options Flow to each Lovelace card.**
+  **Settings → Devices & services → Power Outages → Configure** now contains only the mains grid
+  entity, optional backup entity and optional notification service. Battery runtime mode,
+  entities, capacity and calculation parameters are configured per card in the visual editor
+  section **Backup runtime** (`Czas podtrzymania`) or under `runtime:` in card YAML. Several cards
+  can use different settings independently. The integration still performs the calculation via
+  the dedicated `power_outages/runtime_calculate` WebSocket operation; no second JavaScript
+  calculator is used and no global sensor/entry is created per card.
+- **Automatic migration (config entry minor version `3` → `4`):** legacy runtime keys are kept in
+  `entry.data` so the existing `sensor.power_outages_battery_runtime` and old cards continue
+  working with their saved legacy behavior; the same keys are removed from `entry.options`.
+  History, entity IDs, unique IDs, services, notification settings and card modules are
+  preserved; no re-add is needed. The integration does **not** copy legacy runtime settings into
+  cards or modify dashboards. Cards without a `runtime` section remain in 2.0.x compatibility
+  mode and display the legacy runtime sensor; an existing card keeps working without immediate
+  edits. To use the new per-card calculation, open the card editor, choose a mode in **Czas
+  podtrzymania / Backup runtime**, fill the fields and save.
+- **Card editor:** the runtime section offers three modes — existing runtime sensor, automatic
+  calculation or disabled. Automatic calculation shows all five fields on one screen (no extra
+  confirmation step): searchable entity selectors (`ha-entity-picker` in Home Assistant, native
+  fallback select elsewhere) for home load and battery SOC, and numeric inputs with ranges,
+  steps and units for usable capacity (kWh), minimum SOC (%) and efficiency (%). When
+  unambiguous Deye/Solarman entities exist, the editor proposes `sensor.deye_falownik_load_power`,
+  `sensor.deye_falownik_battery`, 16 kWh, 10 % and 95 % as initial values; every field can be
+  changed and the proposals are not runtime fallbacks. Selecting sensor mode hides calculated
+  fields; selecting disabled hides all runtime fields and makes no backend runtime calls.
+- **Backend validation and states:** the shared algorithm remains `available = capacity × 1000 ×
+  (SOC − min_soc) / 100 × efficiency / 100` Wh and `seconds = available / load_W × 3600`; the
+  control example remains 16 kWh, 80 % SOC, 10 % reserve, 95 % efficiency and 2 kW → 05:19:12.
+  New validation rejects energy counters as load, capacity ≤ 0 or > 1000 kWh, efficiency ≤ 0
+  or > 100 %, minimum SOC outside 0–100 %, and SOC below the minimum (no value). Zero load shows
+  **Brak obciążenia**, incomplete configuration **Nie skonfigurowano**, unavailable/invalid/
+  stale/communication-error **Brak danych**; no `Infinity`/`NaN` or raw exception is shown.
+  Inputs older than 5 minutes are stale and are refreshed at their `valid_until` deadline.
+- **Brand icon:** a new original icon replaces the previous `brand/icon.png`; exports are
+  `brand/icon.png` (256×256) and `brand/icon@2x.png` (512×512), with vector source in
+  `docs/branding/`. Home Assistant 2026.3+ loads local brand assets directly; no separate
+  `home-assistant/brands` PR is required. The Marketplace icon URL is populated by Home
+  Assistant's release sync; see [TECHNICAL.md](TECHNICAL.md#brand-icon-and-marketplace).

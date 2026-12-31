@@ -1004,6 +1004,41 @@ ha-card.po-card {
 }
 .po-field--check input { accent-color: var(--po-on); width: 16px; height: 16px; margin: 0; }
 .po-field--check input:focus-visible { border-radius: 4px; }
+.po-editor-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--po-line);
+}
+.po-editor-section-title {
+  margin: 0;
+  font-family: var(--po-font-heading-role);
+  font-size: var(--ha-font-size-m, 14px);
+  font-weight: var(--po-fw-title);
+  color: var(--po-ink-strong);
+}
+.po-runtime-fields,
+.po-runtime-calculated {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.po-runtime-section ha-entity-picker {
+  display: block;
+  width: 100%;
+}
+.po-field-label {
+  color: var(--po-ink-secondary);
+  font-size: var(--ha-font-size-s, 12px);
+}
+.po-field-help {
+  margin: 0;
+  color: var(--po-ink-muted);
+  font-size: var(--ha-font-size-s, 12px);
+  line-height: 1.35;
+}
+.po-field input:invalid { border-color: var(--po-focus); }
 .po-editor-note {
   margin: 0;
   color: var(--po-ink-muted);

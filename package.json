@@ -1,8 +1,8 @@
 {
   "name": "ha-power-outages-card",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "private": true,
-  "description": "Dedicated read-only Power Outages Lovelace card for Home Assistant with native Halcyon theming and Home Assistant fallbacks",
+  "description": "Power Outages Lovelace card for Home Assistant with per-card runtime configuration, backend calculation and native Halcyon theming",
   "license": "MIT",
   "engines": {
     "node": ">=22"
@@ -11,7 +11,7 @@
     "build": "node scripts/build-card.cjs",
     "syntax": "node --check custom_components/power_outages/frontend/power-outages-card.js",
     "validate": "node scripts/validate-card.cjs",
-    "test": "node tests/card-functional.cjs",
+    "test": "node tests/card-functional.cjs && node tests/card-runtime.cjs",
     "check": "npm run build && npm run syntax && npm run validate && npm test"
   }
 }

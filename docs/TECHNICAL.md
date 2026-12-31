@@ -1,327 +1,346 @@
 # Power Outages — technical reference
 
-This short reference describes Power Outages **2.0.1** for maintainers and advanced users.
-Everyday setup is described in [README.md](../README.md) and [README.pl.md](../README.pl.md).
+This reference describes Power Outages **2.1.0** for maintainers and advanced users.
+Everyday configuration is described in [README.md](../README.md) and [README.pl.md](../README.pl.md).
 
 ## What the integration does
 
 `power_outages` is a monitoring-only Home Assistant custom integration. It reads a mains-power
-binary sensor, an optional backup-power binary sensor and optional battery runtime inputs,
-records outage events in Home Assistant storage and calculates statistics. It does not control
-any inverter, battery, relay or UPS. The card is read-only and never calls Home Assistant services.
+binary sensor and an optional backup-power binary sensor, records outage events in Home Assistant
+storage and exposes the archive through sensors, services and a bundled Lovelace card. Outage
+detection, archive persistence, statistics, services and notifications are unchanged from 2.0.x.
 
-On startup and after options changes the integration restores the archive from storage. History
-is stored under `.storage/power_outages.<entry_id>` with schema `1`; events retain the legacy
-record fields (`id`, `start`, `end`, `duration_seconds`, `duration_hms`, `status`,
-`status_label`, `start_source`, `end_source`, `note`). Ongoing outage detection, notifications
-and the archive are unchanged in 2.0.1 (the 2.0.0 runtime computation is extended, not replaced). Never edit `.storage` manually.
+Battery hold-up time is a separate, optional mechanism. Since 2.1.0 its configuration belongs to
+**each Lovelace card instance** and is edited in the card's visual editor or YAML. The integration
+owns the shared validation and calculation algorithm and exposes it through the dedicated
+`power_outages/runtime_calculate` WebSocket command. The integration-level runtime sensor
+`sensor.power_outages_battery_runtime` is preserved for backward compatibility with 2.0.1
+installations and old cards; it is no longer configured in the integration Options Flow.
 
-## Configuration and migration
+## Repository layout
 
-The config entry stores `grid_entity`, optional `backup_entity`, optional `notify_service` and
-the battery runtime configuration:
-
-| Key | Type | Meaning |
-|---|---|---|
-| `battery_runtime_mode` | `"disabled"`, `"sensor"` or `"estimate"` | Runtime mode. `disabled` hides the card tile and performs no runtime reads/subscriptions/calculations; `sensor` uses only `runtime_entity`; `estimate` uses load, SOC, capacity and calculation parameters. |
-| `runtime_entity` | entity ID or `""` | Existing sensor that reports whole-home hold-up time; units `s`, `min`, `h`, `d`. Used only in `sensor` mode; never falls back to the estimate. |
-| `load_power_entity` | entity ID or `""` | Current home load sensor; units `W` or `kW`. Used only in `estimate` mode. |
-| `battery_soc_entity` | entity ID or `""` | Battery state-of-charge sensor; unit `%`. Used only in `estimate` mode. |
-| `battery_capacity_kwh` | number or `null` | Usable battery capacity in kWh, entered explicitly; never guessed. |
-| `battery_min_soc` | number or `null` | Minimum SOC / reserve in % (empty/`null` → 0 %, never read from inverter settings). |
-| `battery_efficiency` | number or `null` | Conversion efficiency in % (empty/`null` → 100 %). |
-
-Config entry schema is version `1`, minor version `3`. `async_migrate_entry()` handles older
-entries: 2.0.0 entries (minor `2`) get `battery_runtime_mode` inferred — a configured
-`runtime_entity` maps to `sensor` (it keeps priority over estimate fields), any estimate input
-maps to `estimate`, and an untouched entry maps to `disabled` so the card no longer shows a
-permanent „Brak danych” tile; 1.1.0 entries (minor `1`) are backfilled the same way with
-`disabled`. Values already stored in `options` are considered (merged data/options). History,
-entity IDs and unique IDs are preserved; no re-adding is required.
-
-### Config Flow and Options Flow
-
-Both flows share the same mode-aware wizard steps (translated in `config.step.*` and
-`options.step.*`, with `selector.battery_runtime_mode` labels in English and Polish):
-
-1. `user` / `init` — **runtime mode** (`battery_runtime_mode`: existing runtime sensor,
-   automatic estimate or disabled), mains grid entity, optional backup entity and optional
-   notify service.
-2. `runtime_sensor` — shown only for `sensor` mode: `runtime_entity` with unit/value validation.
-3. `runtime_load` — shown only for `estimate` mode: instantaneous home load in `W`/`kW`.
-4. `runtime_battery` — shown only for `estimate` mode: SOC in `%` and usable capacity in kWh.
-5. `runtime_calculation` — shown only for `estimate` mode: reserve and efficiency ranges.
-
-Selecting `sensor` hides load/SOC/capacity/calculation fields; selecting `disabled` finishes
-immediately with no runtime fields shown and stores no new runtime validation errors. Hidden
-fields from a previous mode are preserved in the entry for a later mode switch but are ignored
-by the manager. Every field has a short localized label and `data_description`. Validation
-limits: capacity must be `> 0` and `≤ 1000 kWh`; minimum SOC `0–100 %`; efficiency `> 0` and
-`≤ 100 %`. Sensor selectors accept `sensor.*` entities only; missing entities, unsupported units
-and invalid runtime values return field errors on the step that owns the field.
-
-### Deye/Solarman discovery and entity audit
-
-`custom_components/power_outages/discovery.py` implements a conservative,
-HA-import-free `suggest_runtime_entities(states)` used only to prefill **initial values** in the
-estimate steps; saved values always win and every proposed entity can be changed.
-
-Detection rules:
-
-- Load: a Deye/Solarman sensor ending exactly in `_load_power` with `unit_of_measurement` `W`
-  or `kW`, `device_class: power` and `state_class: measurement`. `_load_ups_power`, phase
-  sensors (`_load_l1_power`…), `_grid_power`, `_external_power`, `_internal_power`, `_power`,
-  `_pv_power`, `_battery_power` and cumulative-energy sensors are excluded.
-- SOC: the primary Deye battery sensor ending exactly in `_battery` with `%`,
-  `device_class: battery` and `state_class: measurement`. Pack-level `_battery_1`/`_battery_2`
-  sensors are excluded by the exact suffix.
-- Ambiguity: candidates are grouped by entity prefix (inverter family). If candidates from more
-  than one family exist, nothing is proposed; non-Deye entities are never proposed. A missing
-  SOC still allows a unique load suggestion and vice versa.
-- Capacity is never proposed: Deye exposes configured/BMS Ah values and a kWh
-  `Battery Capacity` sensor that is only an estimate computed while charging/discharging and is
-  `unknown` at rest; it is not reliable usable capacity.
-
-Audited Deye entities (real Home Assistant metadata and history, 2026-12-31; values synthetic):
-
-| Entity | Metadata / semantics | Decision |
-|---|---|---|
-| `sensor.deye_falownik_load_power` (Deye Load Power) | W, `power`, `measurement`; combined power of all three phases; during battery charging grid power ≈ load + charging power + losses, confirming it tracks house load, not grid import | **Selected as load source** and auto-proposed |
-| `sensor.deye_falownik_load_l1_power` / `_l2_` / `_l3_` | W, `power`, `measurement`; single phases; sum equals total load | Excluded (components, not whole-house) |
-| `sensor.deye_falownik_load_ups_power` | W, `power`, `measurement`; UPS/backup output only (~14 W on grid vs 1504 W house load) | Excluded |
-| `sensor.deye_falownik_grid_power`, `_external_power`, `_internal_power` | W, `power`, `measurement`; grid import/CT values; include battery charging (991 W grid vs 493 W load while charging) | Excluded as load; not equal to house load |
-| `sensor.deye_falownik_power`, `_pv_power`, `_battery_power` | W, `power`, `measurement`; inverter output/PV/battery flow, not house load | Excluded |
-| `sensor.deye_falownik_today_energy_import`, `_today_load_consumption`, totals | kWh, `energy`, `total_increasing`; cumulative energy | Excluded — energy is not power |
-| `sensor.deye_falownik_battery` | %, `battery`, `measurement`; primary battery SOC register, exposes BMS SOC attributes | **Selected as SOC source** and auto-proposed |
-| `sensor.deye_falownik_battery_1` | %, `battery`, `measurement`; single battery-pack SOC | Excluded (pack-level, ambiguous with multiple packs) |
-| `sensor.deye_falownik_battery_capacity` | kWh, `energy_storage`, `measurement`; state `unknown` at rest, description: estimates capacity during (dis)charging | Not used; unreliable for direct available energy and would double-count reserve |
-| `number.deye_falownik_battery_capacity`, `sensor.deye_falownik_battery_1_capacity` | Ah settings/BMS capacity (314 Ah) plus nominal 48 V attribute | Not used; not usable kWh, user enters kWh manually |
-
-Because a reliable direct available-energy entity does not exist, the integration uses the
-explicit capacity/SOC/reserve/efficiency model. If a real whole-home runtime sensor exists it
-should be used in `sensor` mode instead.
-
-## Entities
-
-Entity IDs use the canonical pattern `<platform>.power_outages_<key>` for a single entry.
-The bundled card discovers these IDs automatically; with several entries, pass explicit
-`entities` overrides in the card YAML.
-
-The integration creates 20 sensors and 3 binary sensors:
-
-| Platform | Keys |
+| Path | Responsibility |
 |---|---|
-| `binary_sensor` | `ongoing` (problem), `grid_available` (power), `backup_power` |
-| `sensor` | `power_source`, `status`, `current_duration`, `last_start`, `last_end`, `last_duration`, `count_today`, `count_month`, `count_year`, `count_total`, `time_today`, `time_month`, `time_year`, `time_total`, `average_duration`, `uptime_today`, `uptime_month`, `uptime_year`, `battery_runtime`, `history` |
+| `custom_components/power_outages/__init__.py` | config entry setup, minor-version migration, service and runtime API registration |
+| `config_flow.py` | single-step Config Flow and base Options Flow (grid, backup, notify only) |
+| `manager.py` | outage detection, storage, notifications, legacy runtime sensor state |
+| `runtime.py` | pure validation and calculation primitives shared by API and legacy sensor |
+| `runtime_api.py` | dedicated WebSocket calculation operation for per-card settings |
+| `discovery.py` | conservative Deye/Solarman suggestion helper retained with unit tests (not used for global configuration) |
+| `sensor.py`, `binary_sensor.py`, `entity.py` | integration entities |
+| `services.py`, `services.yaml` | `start_outage`, `end_outage`, `import_events`, `export_events` |
+| `frontend.py` | static serving of the bundled card module versioned with `?v=VERSION` |
+| `src/power-outages-card.{js,css}`, `frontend/power-outages-card.js` | card source and generated bundle (including visual editor) |
+| `brand/icon.png`, `brand/icon@2x.png` | local Home Assistant brand assets (256×256 and 512×512) |
+| `docs/branding/power-outages-icon.svg`, `...-1024.png` | editable vector source and high-resolution export |
+| `docs/images/power-outages-icon-preview.png` | light/dark size preview (32/64/128/256 px) |
+| `tests/test_runtime_api.py` | backend WebSocket/calculation validation matrix |
+| `tests/test_battery_runtime.py` | pure helpers, legacy sensor compatibility, migration, Options Flow removal |
+| `tests/test_brand_icon.py` | brand asset format, dimensions, transparency and readability checks |
+| `tests/card-functional.cjs`, `tests/card-runtime.cjs` | Node card/editor/runtime controller tests |
+| `tests/test_card_browser_visual.py` | headless-Firefox visual, responsive, editor DOM and runtime interaction tests |
 
-`sensor.power_outages_history` is the archive/statistics sensor. It exposes event totals,
-period counts/times, average duration, recent events (`last_events`, up to 25), all events
-(`events`) and uptime attributes. `sensor.power_outages_power_source` states are `grid`,
-`battery` and `unknown`; `sensor.power_outages_status` states are `none` and `ongoing`.
+## Integration configuration and migration
 
-Unique IDs are `<config_entry_id>_<key>`. Renaming an entity in the UI does not change its
-unique ID and does not break the card when its entity ID still follows the canonical pattern.
+Config entry schema is version `1`, minor version `4`. The integration-level configuration is
+only:
 
-### Battery runtime sensor
-
-`sensor.power_outages_battery_runtime` has device class `duration`, unit `s` and suggested
-display precision `0`. It uses the existing manager update mechanism: in `estimate` mode the
-manager subscribes only to load/SOC entities; in `sensor` mode only to the runtime entity; in
-`disabled` mode it subscribes to none of them. Changes dispatch the same runtime signal used by
-the other entities; the sensor never polls (`should_poll = False`) and no additional platform or
-duplicate runtime entity is created. Runtime inputs are presentation data only and never affect
-outage detection, the archive or notifications.
-
-The sensor state is the number of seconds when `status` is `ok`, otherwise `unknown` (no
-invented value; attributes remain available). Attributes: `mode`, `enabled`, `source`
-(`runtime_entity`, `estimate` or `none`), `status`, `estimate` (boolean) and, for the active
-mode, `runtime_entity` or `load_power_entity`, `battery_soc_entity`, `capacity_kwh`,
-`min_soc_percent`, `efficiency_percent`, `load_power_w`, `soc_percent`,
-`available_energy_wh`.
-
-Status values: `ok`, `disabled`, `not_configured`, `unavailable`, `invalid_unit`,
-`invalid_value`, `no_load`, `stale`. In `disabled` mode `battery_runtime()` returns immediately
-(status `disabled`, `enabled: false`, source `none`), `_runtime_entities` is empty, no state
-listener or freshness timer is created, and hidden load/SOC/runtime fields cause no reads,
-warnings or logs. In `sensor` mode a configured runtime sensor always wins, even if currently
-unavailable; there is no fallback to the estimate.
-
-Estimation rules (`custom_components/power_outages/runtime.py`, pure functions):
-
-- `runtime_from_entity(value, unit, reported_at=..., now=...)`: numeric value, unit
-  `s`/`min`/`h`/`d`, negative values rejected, seconds rounded to an integer, stale report
-  rejected with `stale`.
-- `load_power_watts(value, unit)`: numeric value, unit `W` or `kW`, negative values rejected.
-- `battery_soc_percent(value, unit)`: numeric value, unit `%`, range `0–100`.
-- `estimate_runtime(...)`:
-  `available_energy_wh = capacity_kwh * 1000 * max(0, (soc − min_soc) / 100) * (efficiency / 100)`,
-  `seconds = round(available_energy_wh / load_watts * 3600)`. Zero load returns `no_load`
-  without a value; missing/unknown/unavailable states, unsupported units, missing capacity and
-  out-of-range values return no value with the matching status. The specification example
-  (16 kWh, 80 % SOC, 10 % reserve, 95 % efficiency, 2 kW) yields 10 640 Wh = 10.64 kWh and
-  19 152 s = **05:19:12**. The result is an estimate at the current load, not a guaranteed
-  runtime.
-- Freshness: Home Assistant `last_reported` (falling back to `last_updated`) is compared with
-  `dt_util.utcnow()`; reports older than `MAX_RUNTIME_INPUT_AGE_SECONDS = 300` make the value
-  `stale` (`unknown` state, card shows „Brak danych”). The manager schedules one timer for the
-  earliest input expiry and re-notifies listeners when it passes; the next fresh state report
-  schedules a new deadline. The same freshness rule applies to the configured runtime sensor.
-
-## Notification language
-
-The exact rule is `language == "pl" → Polish`; every other value, including `en`, `de`, `fr`,
-`es`, `pl-PL`, `PL`, empty strings and missing values, uses English.
-
-| Item | Implementation |
+| Key | Meaning |
 |---|---|
-| Source of language | `hass.config.language`, read when a notification is built through `OutageManager.notification_language()`. |
-| Resolution | `resolve_notification_language()` in `custom_components/power_outages/notifications.py` accepts only the exact string `pl`; anything else returns `en`. |
-| Catalogs | `translations/pl.json`, `translations/en.json` and `strings.json`, top-level category `notifications`: `power_lost`, `power_restored`, `power_restored_short`, `power_restored_startup`, each with `title` and `message`. |
-| Loading | `async_get_translations(hass, language, "notifications", integrations=[DOMAIN])`. Missing keys fall back to the English catalog; a missing template is logged and skipped without interrupting outage detection. |
-| Duration values | `format_duration_notification()` uses Polish units only for exact `pl`, English units otherwise. Other statistics keep their existing formatting. |
-| Delivery | The single configured `notify` service. Loss alerts send `data.push.interruption-level: critical` only to `mobile_app_*` services, as in 1.0.0. Other notification kinds never send the critical flag. |
+| `grid_entity` | existing binary sensor, `on` = mains present, `off` = outage |
+| `backup_entity` | optional binary sensor, `on` = running from battery/backup |
+| `notify_service` | optional notify service name without `notify.` prefix |
 
-Why the configured instance language: in the audited Home Assistant Core API (2026.12.4)
-`hass.config.language` is the only server-side language available to a custom integration.
-The auth `User` model and `mobile_app` registration have no per-recipient language field, and
-the frontend language is a browser preference. The integration does not read `.storage`,
-operating-system, browser or phone settings and does not guess a language. With one configured
-recipient this is the instance language of that household; any value other than exact `pl`,
-or a missing value, safely falls back to English.
+`async_migrate_entry()` handles older entries:
 
-The card's own UI language (`language: auto` or `en` / `pl`) is separate from push
-notifications: `auto` follows the Home Assistant frontend/browser locale for card labels only.
+- 2.0.1 entries (`minor_version` 3) and earlier may contain legacy runtime settings in entry
+  `data`/`options` (`battery_runtime_mode`, `runtime_entity`, `load_power_entity`,
+  `battery_soc_entity`, `battery_capacity_kwh`, `battery_min_soc`, `battery_efficiency`).
+- Migration preserves those values in `entry.data` so the existing
+  `sensor.power_outages_battery_runtime` and old cards continue working with the same behavior
+  and statuses. Pre-2.0.1 entries get the legacy mode inferred as before: a configured runtime
+  sensor maps to `sensor`, estimate inputs map to `estimate`, and an unconfigured entry maps to
+  `disabled`.
+- Runtime keys are removed from `entry.options`. The Options Flow never displays, validates or
+  rewrites runtime fields, and saving it preserves the legacy values in `entry.data`.
+- Migration does **not** copy legacy runtime settings into any card or dashboard and does not
+  create or modify cards. Existing cards with no `runtime` key stay in 2.0.x compatibility mode;
+  configuring per-card calculation is an explicit user action in the card editor.
+- History storage, entity IDs, unique IDs and services are unchanged; no re-add is needed.
 
-## Services
+`PowerOutagesConfigFlow` is a single form (`step_id: user`) with the three integration fields.
+`PowerOutagesOptionsFlow` (`OptionsFlowWithReload`, `step_id: init`) contains exactly the same
+three fields. Translations in `strings.json`, `translations/en.json` and `translations/pl.json`
+contain only these steps; the obsolete runtime steps, mode selector and runtime errors were
+removed.
 
-The four services and their backend schemas are unchanged since 1.0.0. Their UI metadata lives
-in `custom_components/power_outages/services.yaml`; localized names, descriptions and field
-labels/descriptions live under the `services` category in `translations/en.json` and
-`translations/pl.json`.
+## Per-card runtime architecture
 
-| Service | Purpose | Optional fields |
-|---|---|---|
-| `power_outages.start_outage` | Open a manual outage event. Never sends a notification. | `entry_id`, `start`, `source` (`live`, `recovered`, `restored`, `manual`, `startup`; default `manual`), `note` |
-| `power_outages.end_outage` | Close the open event. Never sends a notification. | `entry_id`, `end`, `source` (`live`, `recovered`, `startup`, `manual`; default `manual`), `note` |
-| `power_outages.import_events` | Idempotently import legacy events from `events` or a `path` inside the configuration directory. | `entry_id`, `events`, `path` |
-| `power_outages.export_events` | Export stored events as `json` or `csv`. | `entry_id`, `format` (default `json`) |
-
-`entry_id` is required only when more than one integration entry exists. Service metadata is
-descriptive only: it does not relax or change the existing validation schemas. Diagnostics now
-also include the current `battery_runtime` evaluation under `runtime` and `config`.
-
-## Card configuration
+The card configuration model is shared by YAML and the visual editor:
 
 ```yaml
-type: custom:power-outages-card
-title: Power outages
-language: auto        # auto | en | pl
-show_history: true
-history_limit: 5      # integer 1–25
-compact: false
-entities: {}          # optional role → entity_id overrides
+runtime:
+  mode: calculated          # calculated | sensor | disabled
+  runtime_entity: sensor.example_runtime   # used in sensor mode
+  load_entity: sensor.example_load         # used in calculated mode
+  soc_entity: sensor.example_soc           # used in calculated mode
+  capacity_kwh: 16                         # calculated mode, > 0 and <= 1000
+  min_soc: 10                              # calculated mode, 0..100 %
+  efficiency: 95                           # calculated mode, > 0 and <= 100 %
 ```
 
-`language: auto` picks the card labels from Home Assistant/browser locale and falls back to
-English. `history_limit` is clamped to 1–25. `entities` accepts the same keys as the entities
-table above (including `battery_runtime`) and is intended for installations with multiple
-integration entries.
+- Only fields used by the active mode are sent to the backend; values belonging to inactive modes
+  are preserved in the card config but ignored until the user switches back. Switching modes in
+  the editor therefore never discards entered values.
+- If `runtime` is omitted or `null`, the card uses the **2.0.x compatibility mode**: it reads
+  `sensor.power_outages_battery_runtime` directly and makes no WebSocket runtime calls. A legacy
+  disabled runtime sensor remains hidden as in 2.0.1.
+- `runtime.mode: disabled` is explicit: the card renders no runtime tile or label, shows no
+  runtime no-data placeholder and makes zero runtime backend calls, even if runtime inputs exist.
+- Unknown/missing modes and non-object runtime blocks are rejected by `normalizeConfig()` with a
+  clear configuration error; the card never silently falls back to a hard-coded sensor or
+  capacity.
+- `getStubConfig(hass)` proposes `mode: calculated` with load `sensor.deye_falownik_load_power`,
+  SOC `sensor.deye_falownik_battery`, capacity 16 kWh, minimum SOC 10 % and efficiency 95 % only
+  when both preferred Deye entities exist in the supplied `hass.states`; otherwise it proposes
+  `mode: disabled`. These identifiers and numeric values are used exclusively as initial editor
+  proposals when the user chooses calculation or adds a new card — they are never runtime
+  fallbacks. The same values are also used as proposals when switching to calculated mode in
+  the editor; existing saved values always win.
 
-### Layout and visual architecture
+For a Deye/Solarman inverter the expected load entity is the combined three-phase
+`sensor.deye_falownik_load_power` (**Load Power**, W, `device_class: power`,
+`state_class: measurement`), not `today_energy_import`/`today_load_consumption` (kWh cumulative
+energy), `grid_power`/`external_power` (grid import including battery charging), `load_ups_power`
+(backup output only) or individual phase sensors. The expected SOC entity is the primary
+`sensor.deye_falownik_battery` (%, `battery`, `measurement`), not pack-level `battery_1`/`battery_2`.
+Usable capacity is entered by the user; Deye Ah values, nominal voltage and the unstable kWh
+`battery_capacity` estimate are never used as usable kWh or direct available energy.
 
-The card is a single-column stack built with the same semantic patterns as the PowerWalker UPS
-card: header title, pill row, data tiles, full-width runtime tile, unified history panel and
-tile grids. It is read-only, renders ISO `HH:MM:SS` durations through the shared `.po-clock`
-grid (digits plus `h` / `min` / `s` labels centred under each pair of digits), and derives the
-availability period names (today, current month, current year) from the Home Assistant time zone
-rather than hard-coding them.
+### Frontend–backend communication
 
-- Header: title only (editable via card config, no icon/subtitle) and a status pill. The pill
-  reads „Praca z sieci” with a green dot while powered from the grid; during battery operation it
-  switches to the battery label and tone. Spacing mirrors the PowerWalker UPS header:
-  `.po-head` has `flex-wrap: wrap`, row gap `clamp(4px, 2.4cqw, 8px) * --halcyon-gap`,
-  column gap `clamp(6px, 3.1cqw, 12px) * --halcyon-gap`, `min-height: 48px` and
-  `margin: 0 0 clamp(8px, 4.1cqw, 12px) * --halcyon-gap`; `.po-top-row` has
-  `margin: 0 0 clamp(10px, 4.1cqw, 16px) * --halcyon-gap`, zero padding and no border;
-  `.po-pill` has zero outer margin, `min-height: 28px` and Halcyon pad-scaled inline padding;
-  the circle uses `--halcyon-circle` with a `50%` fallback.
-- Hero tiles: „Źródło zasilania” and „Awaria zasilania” in one row. The source tile is
-  highlighted while the house runs from the battery; the outage tile is highlighted while an
-  outage is ongoing. The retired backup-power pill and grid-availability strip are not rendered.
-- Runtime tile: „Czas podtrzymania”, matching the PowerWalker runtime tile — active Halcyon role
-  when a value is available, neutral tile with `—` and a message (`Brak danych` /
-  `Brak obciążenia`) otherwise. Estimate values carry a small „Szacunek” tag and
-  `data-estimate="true"`; an existing runtime sensor has no estimate tag. When the sensor reports
-  `status: disabled` / `mode: disabled` / `enabled: false`, the card omits the runtime markup
-  entirely (no tile, no label, no „Brak danych”). Stale inputs remain a visible inactive tile
-  with `data-state="stale"` and „Brak danych”.
-- Recent outages: one `.po-panel` on Halcyon `--halcyon-surface-2` (HA 6 % mix fallback); the
-  `.po-terminal` body uses the same surface token (no recessed well). The header is a native
-  button inside an `h3` with `aria-expanded`, `aria-controls="po-history-body"`, a visible
-  2px `--po-focus` focus ring and `mdi:history` (MDI icon path) instead of the old `>_` prompt.
-  On the right, an `mdi:chevron-down` in a circular surface chip rotates 180° to point up when
-  collapsed using `transform var(--ha-dialog-show-duration, 220ms) cubic-bezier(0.4, 0, 0.2, 1)`;
-  the reduced-motion media query removes the transition. Clicking the whole header or pressing
-  Enter/Space toggles the `hidden` body; state starts expanded, survives hass re-renders and a
-  collapse/expand cycle never refetches or discards loaded history. One `po-event` per record
-  keeps Start/Stop labels/values in a shared two-column grid with right-aligned duration clocks
-  and units.
-- Supply availability: three `Obciążenie`-style tiles (surface, radius, padding, display value)
-  with a semantic status dot instead of progress bars.
-- Outage statistics: three metric tiles — Last (date and time on separate lines), Average
-  (`HH:MM:SS` clock with unit labels) and Total (count with Polish/English plural form and total
-  time underneath).
+The integration registers a dedicated Home Assistant WebSocket command once in `async_setup()`
+through `runtime_api.async_register_runtime_api()`:
 
-### Appearance and theme independence
+- command type: `power_outages/runtime_calculate`
+- schema: required `mode` in `sensor|calculated|disabled`; optional string entity IDs
+  (`runtime_entity`, `load_entity`, `soc_entity`) and optional numeric-or-string calculation
+  fields (`capacity_kwh`, `min_soc`, `efficiency`). Extra/malformed messages are rejected by the
+  Home Assistant WebSocket schema.
+- the card calls `hass.callWS(runtimeRequestPayload(runtime))`; it never calls services or builds
+  a second calculator. A response returns `{id, type: "result", success: true, result: {...}}`
+  and `hass.callWS` resolves to the `result` object. The schema/transport is supported by the
+  minimum Home Assistant version 2026.10.0 declared in `hacs.json` (and all versions since the
+  long-standing WebSocket command API).
+- the command has no config entry dependency and stores nothing. It reads the current
+  `hass.states.get()` values for the supplied entity IDs, validates and calculates with the pure
+  functions in `runtime.py`, and returns the result. There is no global sensor or entry per card,
+  so two cards with different entities, capacities or modes are fully independent and changing
+  one cannot affect another. A page reload or HA restart needs no cleanup beyond the card's own
+  timers; backend state was never persisted.
+- invalid semantic input returns a structured result with `value: null` and a status such as
+  `invalid_capacity`, `invalid_unit`, `unavailable`, `soc_below_min`, `no_load` or
+  `not_configured`; no raw traceback is sent. Malformed WebSocket envelopes are rejected by HA and
+  appear to the card as a rejected promise.
+- **entity read permissions:** the WebSocket handler filters every caller-supplied entity ID
+  through Home Assistant's `filter_entity_ids_by_permission(user, ids, POLICY_READ)` before
+  calling the calculator. A restricted user who cannot read an entity receives the exact same
+  `unavailable` result shape as for a missing entity — no state value, unit/device-class
+  metadata, expiry timestamp or existence information leaks. Admins and users with
+  `access_all_entities` are unaffected.
 
-The card's CSS has one token layer. Each role resolves in this order:
+Response fields: `mode`, `enabled`, `status`, `value` (whole seconds when `status == "ok"`,
+otherwise `null`), `source` (`runtime_entity`, `estimate` or `none`), `estimate` boolean,
+`load_power_w`, `soc_percent`, `available_energy_wh`, `capacity_kwh`, `min_soc_percent`,
+`efficiency_percent`, optional `runtime_entity`/`load_entity`/`soc_entity`, optional `error_field`
+for configuration errors, and `valid_until` (POSIX timestamp of the earliest input expiry for
+valid load/SOC or runtime-sensor results, otherwise `null`).
 
-1. real Halcyon theme token (`--halcyon-*`, provided by the installed theme);
-2. standard Home Assistant/Canvas token (`--ha-*`, `--primary-text-color`, `--card-background-color`, etc.);
-3. a local fallback only where neither theme provides a suitable token.
+### Backend validation and algorithm (`runtime.py`)
 
-Halcyon supplies surface/surface-2/surface-3, text and ink roles, lines, radii, shadows,
-typography and numeric weight/spacing, active "on" surface (`--halcyon-on`, `--halcyon-on-ink`,
-`--halcyon-on-shadow`, optional `--hx-g` gradient), semantic accents, blur and zoom. Without
-Halcyon the active role falls back to `--primary-color` with `--text-primary-color` /
-`--halcyon-ink` so light and dark HA defaults keep readable contrast. Theme switching is pure
-CSS variable resolution: no theme-name detection or JavaScript is used, and Halcyon files are not
-bundled or modified.
+Pure functions without Home Assistant imports:
 
-The browser regression suite in `tests/test_card_browser_visual.py` loads real card code with
-23 token profiles (all 21 modes from Halcyon 1.15.2 plus standard HA light/dark), eight synthetic
-data states (healthy, long history, empty history, unavailable, active outage, no load, disabled
-runtime, degraded) and 1280/820/520/380 px widths — 736 rendered combinations. It verifies
-computed styles against actual fixture tokens, WCAG text contrast, overflow/clipping/overlap,
-header geometry against the PowerWalker/Halcyon spacing pattern, Start/Stop and clock-unit
-alignment, three-tile rows at regular widths, responsive reflow, hover/focus states,
-active/inactive tile roles, hidden disabled runtime tile, and real keyboard (Enter/Space) plus
-click disclosure interaction with chevron rotation, focus ring and preserved rows for Halcyon
-Modern Dark, HA Default Light and HA Default Dark at all four widths. It also verifies the
-reduced-motion rule that removes the chevron transition. The token snapshot is in
-`tests/fixtures/theme_profiles.json`; Halcyon is credited in [CREDITS.md](../CREDITS.md) with its
-repository link.
+- `parse_state_number()` rejects `None`, booleans, empty/non-numeric strings, `unknown`,
+  `unavailable`, `none`, `NaN` and infinities.
+- `runtime_from_entity(value, unit, reported_at, now)` accepts `s`, `min`, `h`, `d`, rejects
+  negative values and stale reports, and returns whole seconds.
+- `load_power_watts(value, unit)` accepts `W` and `kW` (converting kW × 1000 to W), rejects
+  negative values and unsupported units (including kWh/Wh energy counters). The API additionally
+  rejects any load entity with `device_class: energy` even if mislabelled with a power unit.
+- `battery_soc_percent(value, unit)` requires `%` and `0 <= SOC <= 100`.
+- `estimate_runtime()` validates capacity (`capacity_kwh` required in the API; finite, `> 0`,
+  `<= 1000 kWh`), minimum SOC (`0..100`, default 0 % if omitted), efficiency (`> 0` and `<= 100`,
+  default 100 % if omitted), load, SOC, freshness, then checks `SOC < min_SOC` → status
+  `soc_below_min` and no value. Zero load is checked after configuration/state validation and
+  returns `no_load` with `value: null` and `load_power_w: 0` — never an infinite time. The exact
+  formula is:
+  `available_energy_wh = capacity_kwh × 1000 × (SOC − min_soc) / 100 × efficiency / 100`,
+  `seconds = round(available_energy_wh / load_power_w × 3600)`.
+  The control example 16 kWh, 80 % SOC, 10 % reserve, 95 % efficiency, 2000 W produces
+  10 640 Wh = 10.64 kWh and 19 152 s = **05:19:12**. At SOC equal to reserve the result is a valid
+  zero-second runtime (`00:00:00`).
+- Freshness uses Home Assistant `last_reported` (falling back to `last_updated`) against
+  `dt_util.utcnow()`. Inputs older than `MAX_RUNTIME_INPUT_AGE_SECONDS = 300` return status
+  `stale` with no value. `valid_until` is the earliest input timestamp plus 300 s so the card can
+  schedule a refresh at expiry; a fresh report makes the next call valid again.
+- Status values: `ok`, `not_configured`, `unavailable`, `invalid_unit`, `invalid_value`,
+  `invalid_capacity`, `invalid_min_soc`, `invalid_efficiency`, `soc_below_min`, `invalid_entity`,
+  `invalid_mode`, `no_load`, `stale`, `disabled`.
 
-## Maintenance checks
+### Card runtime lifecycle and states
 
-```bash
-npm ci
-npm run build
-npm run check
-python3 scripts/validate_distribution.py
+`PowerOutagesCard` watches only the active runtime entities: `runtime_entity` in sensor mode,
+`load_entity` and `soc_entity` in calculated mode, none in disabled/legacy mode. A watch
+signature includes state value, unit, device class, state class and report timestamp so changes
+in units or timestamps refresh the result.
 
-python3 -m venv .venv
-. .venv/bin/activate
-pip install -r requirements-dev.txt
-pytest -q
-ruff check custom_components tests scripts
-ruff format --check custom_components tests scripts
-```
+- Input/config changes are debounced by `RUNTIME_DEBOUNCE_MS = 80` ms; repeated `hass` updates
+  with unchanged watched inputs make no extra calls.
+- Every scheduled request increments `_runtimeRequestSeq`; responses are applied only while the
+  card is connected and the sequence matches, so late out-of-order responses are ignored.
+- A response with `valid_until` schedules one expiry timer (`valid_until` + 1 s margin) that
+  requests a fresh evaluation; stale responses clear the old value and stop scheduling.
+- `disconnectedCallback()` clears debounce and expiry timers, increments the sequence, ignores
+  in-flight responses and resets the watch key; reconnecting starts exactly one fresh request.
+  No global listeners are added; the history toggle listener is attached to each freshly rendered
+  DOM node.
+- Rendering maps backend status to user-facing states without inventing values: `ok` — `HH:MM:SS`
+  clock (via `formatHms`/`clockParts`, presentation only) with `Szacunek`/`Estimate` tag when
+  `estimate: true` (`source: estimate`); `no_load` — `—` and `Brak obciążenia`/`No load`;
+  `not_configured` — `—` and `Nie skonfigurowano`/`Not configured`; every unavailable/invalid/
+  stale/communication-error status — `—` and `Brak danych`/`No data`. Rejected/absent
+  `hass.callWS` calls are caught and shown as `communication_error` with the generic placeholder;
+  raw errors are never rendered.
+- `sensor` mode uses the backend result with `estimate: false` and no estimate tag. `calculated`
+  mode results carry `estimate: true` and the tag. Both on grid and battery the calculated value
+  is an estimate at the current load; the card never claims a guaranteed runtime.
 
-`tests/test_card_browser_visual.py` needs Firefox; set `POWER_OUTAGES_FIREFOX` to its binary if
-it is not found automatically and `POWER_OUTAGES_REQUIRE_BROWSER_TESTS=1` to fail rather than
-skip when the browser is unavailable.
+### Visual editor
 
-Changes to version numbers must stay in sync in `manifest.json`, `const.py`,
-`package.json`, `src/power-outages-card.js` (`CARD_VERSION`, then rebuild the frontend bundle),
-`CHANGELOG.md`, release notes and version tests.
+`PowerOutagesCardEditor` is a standard custom element returned by `getConfigElement()`:
+
+- a dedicated **Czas podtrzymania / Backup runtime** section contains a native `<select>` for the
+  three modes. Switching mode re-renders the section immediately and dispatches `config-changed`;
+  there is no separate mode-confirmation step or submit button.
+- `sensor` mode shows only `runtime_entity`; `calculated` mode shows all five fields
+  (`load_entity`, `soc_entity`, `capacity_kwh`, `min_soc`, `efficiency`) together;
+  `disabled` mode shows only the explanation that the tile is hidden. Other runtime fields stay
+  in the saved runtime object so switching back restores user edits.
+- every field has a localized label and short explanation. Numeric fields use `<input
+  type="number">` with `min`, `max`, `step`, `placeholder` defaults, readable units and
+  `setCustomValidity` rejection for invalid/out-of-range values; invalid input is not emitted.
+  Empty numeric fields remove that value, letting the backend report `not_configured`.
+- In Home Assistant the entity selectors are native searchable **`ha-entity-picker`** elements
+  (`hass`, `value`, `includeDomains: ["sensor"]`, `label`, `value-changed`). In standalone test
+  environments without that element a native `<select>` fallback lists available `sensor.*`
+  entities with friendly names and preserves an unavailable saved value. Neither requires manual
+  entity ID typing in normal use.
+- generic settings (title, language, history limit, history visibility, compact, entity
+  overrides) stay in the existing editor, and any change preserves all other settings and emits
+  `config-changed` with the full canonical config. Re-opening the editor restores saved runtime
+  values and never overwrites them with proposals.
+- editor and runtime controls use the existing Halcyon token hierarchy with Home Assistant
+  fallbacks, local container queries and visible `:focus-visible` styling.
+
+### Legacy integration runtime sensor
+
+`sensor.power_outages_battery_runtime` remains in `sensor.py` with the same entity ID,
+`unique_id` `<entry_id>_battery_runtime`, translation key, device class `duration`, unit `s` and
+attributes (`mode`, `enabled`, `source`, `status`, `estimate`, inputs). Its `OutageManager`
+legacy behavior is preserved for entries migrated from 2.0.1: it uses values stored in
+`entry.data` (`battery_runtime_mode` etc., no longer shown in Options Flow). With no legacy
+runtime settings it reports `status: disabled`, `enabled: false` and remains available as a
+compatible entity; old cards with no `runtime` config read it directly. No new integration-level
+runtime configuration is added and no runtime input changes affect outage detection, archive or
+notifications.
+
+## Entities, services and notifications
+
+The integration creates the same 20 diagnostic/archive sensors and 3 binary sensors as 2.0.1,
+including `sensor.power_outages_battery_runtime`; entity IDs and unique IDs are unchanged. Four
+services remain in `services.yaml`: `start_outage`, `end_outage`, `import_events`,
+`export_events` with existing schemas/supports_response. Notification templates remain in
+`translations/{en,pl}.json` under `notifications`; language selection remains exact `pl` from
+`hass.config.language` via `resolve_notification_language()` (same English fallback), and catalogs
+are looked up with `async_get_translations`.
+
+## Card presentation and Halcyon
+
+The card keeps the PowerWalker UPS visual patterns and Halcyon-first token hierarchy with complete
+Home Assistant light/dark fallbacks. Header spacing mirrors the PowerWalker UPS header:
+`.po-head` uses `flex-wrap: wrap`, row gap `clamp(4px, 2.4cqw, 8px) * --halcyon-gap`,
+column gap `clamp(6px, 3.1cqw, 12px) * --halcyon-gap`, `min-height: 48px` and bottom margin
+`clamp(8px, 4.1cqw, 12px) * --halcyon-gap`; `.po-top-row` uses
+`clamp(10px, 4.1cqw, 16px) * --halcyon-gap` bottom margin with zero padding/border;
+`.po-pill` has zero outer margin and Halcyon pad-scaled inline padding; dots use
+`--halcyon-circle` with `50%` fallback. The editable title stays left-aligned with the status pill
+below it.
+
+The **Recent outages** section uses `mdi:history`, a unified Halcyon surface (`--po-surface-tile`)
+for header and body, and a native button disclosure with `aria-expanded`,
+`aria-controls="po-history-body"`, visible `2px` focus ring, Enter/Space support, an animated
+`mdi:chevron-down` rotating 180° when collapsed, starts expanded, keeps loaded rows on
+collapse/expand and respects `prefers-reduced-motion`. Start/Stop rows, `HH:MM:SS` clocks,
+`h / min / s` labels and status pills are unchanged. Other tiles, availability, statistics and
+time formatting are preserved. Computed-styles tests exercise all 23 token profiles (all 21
+Halcyon modes plus HA default light/dark), 12 synthetic states (healthy, long/empty history,
+unavailable, active outage, degraded, runtime no-load/disabled/calculated/not-configured/
+communication-error/sensor-mode) at 1280/820/520/380 px — **1,104 rendered combinations** — plus
+keyboard/click disclosure interactions and real editor runtime DOM workflows.
+
+## Brand icon and Marketplace
+
+Starting with Home Assistant **2026.3**, custom integrations ship local brand images directly in
+`custom_components/<domain>/brand/`. Home Assistant's `brands` proxy API serves local images with
+priority over the brands CDN; no separate `home-assistant/brands` repository submission is needed.
+The same directory is used by the Marketplace icon sync:
+
+- Local files for this integration (domain `power_outages`):
+  - `custom_components/power_outages/brand/icon.png` — 256×256 RGBA PNG;
+  - `custom_components/power_outages/brand/icon@2x.png` — 512×512 RGBA PNG (hDPI);
+  - source/design master: `docs/branding/power-outages-icon.svg` (viewBox `0 0 1024 1024`),
+    `docs/branding/power-outages-icon-1024.png`, preview `docs/images/power-outages-icon-preview.png`.
+- Design: original app-style squircle (transparent rounded corners, deep navy gradient, inner rim
+  highlight, subtle continuity ring); central blue house-shaped badge with luminous rim and a
+  warm amber-gold lightning bolt. It contains no text, no Home Assistant/Apple/third-party marks
+  and no external image references. Checked at 32, 64, 128, 256 and 512 px on light and dark
+  backgrounds; contrast and small-size visibility are tested by `tests/test_brand_icon.py`.
+- Marketplace path: `https://brands.home-assistant.io/marketplace/power_outages/icon.png`. Per
+  Home Assistant Brands documentation, a scheduled Netlify function syncs Marketplace icons from
+  integrations' latest GitHub releases (hourly; it re-checks when a new release appears). This
+  repository does not claim the Marketplace URL is populated before that external sync occurs;
+  after publishing the v2.1.0 GitHub Release it can be verified independently. No PR to
+  `home-assistant/brands` is required for HA ≥ 2026.3 (the minimum supported HA here is 2026.10,
+  so local brand assets work after installation/restart). The old 2.0.1 icon had no source
+  vector; it is preserved only in git history.
+
+## Testing and validation
+
+- Python: `pytest -q` (Home Assistant integration, backend API, migration, notifications,
+  detection, stats, services, brand icon, browser tests if Firefox is available). Browser tests
+  skip when Firefox is missing unless `POWER_OUTAGES_REQUIRE_BROWSER_TESTS=1`.
+- Card: `npm run check` builds the bundle from `src` and CSS, checks syntax and markers via
+  `scripts/validate-card.cjs`, runs `tests/card-functional.cjs` (existing layout/view-model
+  assertions) and `tests/card-runtime.cjs` (async per-card runtime controller, debounce/race/
+  cleanup and editor assertions).
+- Distribution: `python scripts/validate_distribution.py` checks manifest/package/card version
+  sync, translations key parity, entities/services, documentation and local links, release notes
+  and synthetic screenshot format (2560×1440, optimized PNG without metadata chunks).
+- Lint/format: `ruff check` and `ruff format --check` on `custom_components/power_outages`,
+  `tests` and `scripts/validate_distribution.py`.
+- Screenshots: `docs/images/power-outages-halcyon.png` and
+  `docs/images/power-outages-home-assistant.png` are 2560×1440 synthetic renders of the built
+  card; `docs/images/power-outages-icon-preview.png` shows the brand icon sizes on light/dark.
+- CI (`.github/workflows/ci.yml`): `Integration (ruff, validation, pytest)` installs dev
+  requirements, lints, validates distribution and runs pytest; `Card (node syntax, validation,
+  functional tests)` runs `npm run check`.
+
+## Maintenance notes
+
+- Never commit `data/`, `secrets/`, dumps or real device credentials; all fixtures are synthetic.
+- Keep `custom_components/power_outages/frontend/power-outages-card.js` generated from `src` via
+  `npm run build`; never edit the bundle manually.
+- When changing `runtime.py`, update both `sensor.py`/`manager.py` legacy expectations and
+  `runtime_api.py` WebSocket responses plus their tests; keep the control example 05:19:12 intact.
+- Brand images are lossless PNG with transparency, trimmed to a square canvas; see
+  [CREDITS.md](../CREDITS.md) for Halcyon attribution (independent of the icon).

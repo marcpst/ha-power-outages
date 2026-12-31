@@ -1,10 +1,29 @@
-/* Power Outages Card — dedicated read-only Lovelace card for the Power Outages integration.
+/* Power Outages Card — Lovelace card for the Power Outages integration.
  * Visual layer follows Halcyon tokens when a theme provides them and keeps complete
- * Home Assistant / local fallbacks. No runtime dependencies, network calls or service calls. */
-const CARD_VERSION = "2.0.1";
+ * Home Assistant / local fallbacks. Battery runtime is configured per card and
+ * calculated by the integration through the dedicated power_outages/runtime_calculate
+ * WebSocket operation; this file never implements the runtime formula. */
+const CARD_VERSION = "2.1.0";
 const CARD_TYPE = "power-outages-card";
 const EDITOR_TYPE = "power-outages-card-editor";
 const STYLE = "__PO_STYLES__";
+const RUNTIME_MODES = ["sensor", "calculated", "disabled"];
+const LEGACY_RUNTIME_ENTITY = "sensor.power_outages_battery_runtime";
+const RUNTIME_WS_TYPE = "power_outages/runtime_calculate";
+const RUNTIME_DEBOUNCE_MS = 80;
+const RUNTIME_EXPIRY_MARGIN_MS = 1000;
+// Initial proposals only — never used as fallbacks in runtime evaluation or display.
+const RUNTIME_PROPOSAL_ENTITIES = {
+  sensor: LEGACY_RUNTIME_ENTITY,
+  load: "sensor.deye_falownik_load_power",
+  soc: "sensor.deye_falownik_battery",
+};
+const RUNTIME_PROPOSAL_NUMBERS = { capacity_kwh: 16, min_soc: 10, efficiency: 95 };
+const RUNTIME_NUMBER_RANGES = {
+  capacity_kwh: { min: 0.01, max: 1000, step: 0.1 },
+  min_soc: { min: 0, max: 100, step: 0.1 },
+  efficiency: { min: 0.01, max: 100, step: 0.1 },
+};
 
 const ROLE_KEYS = {
   power_source: ["sensor", "power_source"],
@@ -57,6 +76,7 @@ const STRINGS = {
     runtime_estimate_tag: "Estimate",
     runtime_no_data: "No data",
     runtime_no_load: "No load",
+    runtime_not_configured: "Not configured",
     clock_h: "h",
     clock_min: "min",
     clock_s: "s",
@@ -97,6 +117,28 @@ const STRINGS = {
     editor_show_history: "Show outage history",
     editor_compact: "Compact spacing",
     editor_note: "Entity overrides are available in YAML under the 'entities' key.",
+    editor_runtime_section: "Backup runtime",
+    editor_runtime_mode: "Mode",
+    editor_runtime_mode_hint: "Choose how this card obtains the backup runtime. The integration performs the calculation.",
+    editor_runtime_mode_sensor: "Existing runtime sensor",
+    editor_runtime_mode_calculated: "Automatic calculation",
+    editor_runtime_mode_disabled: "Disabled",
+    editor_runtime_entity_label: "Runtime sensor",
+    editor_runtime_entity_hint: "Existing sensor that reports the whole-home hold-up time (s, min, h or d). It is shown without recalculation.",
+    editor_runtime_calculated_hint: "All values are sent to the integration, which reads the selected entities and calculates the runtime. The result is an estimate at the current load, not a guarantee.",
+    editor_runtime_load_label: "Home load sensor",
+    editor_runtime_load_hint: "Instantaneous house load in W or kW. Do not use cumulative energy in kWh or grid import.",
+    editor_runtime_soc_label: "Battery SOC sensor",
+    editor_runtime_soc_hint: "Battery state of charge in % (0–100).",
+    editor_runtime_capacity_label: "Usable battery capacity (kWh)",
+    editor_runtime_capacity_hint: "Usable energy capacity in kWh, greater than 0 and at most 1000.",
+    editor_runtime_min_soc_label: "Minimum SOC / reserve (%)",
+    editor_runtime_min_soc_hint: "Reserve kept in the battery, from 0 to 100 %. It cannot exceed the current SOC.",
+    editor_runtime_efficiency_label: "Conversion efficiency (%)",
+    editor_runtime_efficiency_hint: "System efficiency greater than 0 and at most 100 %.",
+    editor_runtime_disabled_hint: "The hold-up time tile is hidden and the card makes no backend runtime calls.",
+    editor_runtime_select_entity: "Select an entity",
+    editor_runtime_invalid_number: "Enter a valid number within the allowed range.",
   },
   pl: {
     card_title: "Awarie zasilania",
@@ -122,6 +164,7 @@ const STRINGS = {
     runtime_estimate_tag: "Szacunek",
     runtime_no_data: "Brak danych",
     runtime_no_load: "Brak obciążenia",
+    runtime_not_configured: "Nie skonfigurowano",
     clock_h: "h",
     clock_min: "min",
     clock_s: "s",
@@ -162,6 +205,28 @@ const STRINGS = {
     editor_show_history: "Pokaż historię awarii",
     editor_compact: "Kompaktowe odstępy",
     editor_note: "Nadpisania encji są dostępne w YAML pod kluczem 'entities'.",
+    editor_runtime_section: "Czas podtrzymania",
+    editor_runtime_mode: "Tryb",
+    editor_runtime_mode_hint: "Wybierz sposób wyznaczania czasu podtrzymania dla tej karty. Obliczenie wykonuje integracja.",
+    editor_runtime_mode_sensor: "Istniejący sensor",
+    editor_runtime_mode_calculated: "Automatyczne obliczanie",
+    editor_runtime_mode_disabled: "Wyłączone",
+    editor_runtime_entity_label: "Sensor czasu podtrzymania",
+    editor_runtime_entity_hint: "Istniejący sensor podający czas podtrzymania całego domu (s, min, h lub d). Wartość jest wyświetlana bez przeliczania.",
+    editor_runtime_calculated_hint: "Wszystkie wartości są przekazywane do integracji, która odczytuje wybrane encje i oblicza czas podtrzymania. Wynik jest szacunkiem przy bieżącym obciążeniu, a nie gwarancją.",
+    editor_runtime_load_label: "Sensor obciążenia domu",
+    editor_runtime_load_hint: "Chwilowe obciążenie domu w W lub kW. Nie używaj energii skumulowanej w kWh ani importu z sieci.",
+    editor_runtime_soc_label: "Sensor SOC baterii",
+    editor_runtime_soc_hint: "Poziom naładowania baterii w % (0–100).",
+    editor_runtime_capacity_label: "Pojemność użytkowa magazynu (kWh)",
+    editor_runtime_capacity_hint: "Pojemność użytkowa w kWh, większa od 0 i maksymalnie 1000.",
+    editor_runtime_min_soc_label: "Minimalny SOC / rezerwa (%)",
+    editor_runtime_min_soc_hint: "Rezerwa pozostawiana w baterii, od 0 do 100 %. Nie może przekraczać bieżącego SOC.",
+    editor_runtime_efficiency_label: "Sprawność przetwarzania (%)",
+    editor_runtime_efficiency_hint: "Sprawność systemu większa od 0 i maksymalnie 100 %.",
+    editor_runtime_disabled_hint: "Kafelek czasu podtrzymania jest ukryty, a karta nie wykonuje żadnych wywołań backendu związanych z tym mechanizmem.",
+    editor_runtime_select_entity: "Wybierz encję",
+    editor_runtime_invalid_number: "Podaj poprawną liczbę z dozwolonego zakresu.",
   },
 };
 
@@ -247,6 +312,7 @@ function normalizeConfig(config) {
     history_limit: clampInt(config.history_limit, 1, 25, 5),
     compact: config.compact === true,
     entities: {},
+    runtime: normalizeRuntimeConfig(config.runtime),
   };
   if (config.entities && typeof config.entities === "object" && !Array.isArray(config.entities)) {
     for (const role of Object.keys(ROLE_KEYS)) {
@@ -255,6 +321,168 @@ function normalizeConfig(config) {
     }
   }
   return normalized;
+}
+
+function normalizeRuntimeConfig(raw) {
+  // Missing runtime is the 2.0.x compatibility mode: display the existing
+  // integration runtime sensor directly and make no per-card backend calls.
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error("Power Outages card runtime configuration must be an object");
+  }
+  const rawMode = typeof raw.mode === "string" ? raw.mode.trim().toLowerCase() : "";
+  if (!RUNTIME_MODES.includes(rawMode)) {
+    throw new Error(`Unsupported Power Outages runtime mode: ${rawMode || "(missing)"}`);
+  }
+  const runtime = { mode: rawMode };
+  for (const key of ["runtime_entity", "load_entity", "soc_entity"]) {
+    const value = raw[key];
+    if (typeof value === "string" && value.trim()) runtime[key] = value.trim();
+  }
+  for (const key of ["capacity_kwh", "min_soc", "efficiency"]) {
+    const value = raw[key];
+    if (value === null || value === undefined || value === "") continue;
+    const number = typeof value === "number" ? value : Number(value);
+    if (Number.isFinite(number)) runtime[key] = number;
+  }
+  return runtime;
+}
+
+function exportCardConfig(config) {
+  const normalized = normalizeConfig(config);
+  return {
+    type: `custom:${CARD_TYPE}`,
+    title: normalized.title,
+    language: normalized.language,
+    show_history: normalized.show_history,
+    history_limit: normalized.history_limit,
+    compact: normalized.compact,
+    entities: Object.assign({}, normalized.entities),
+    runtime: normalized.runtime ? Object.assign({}, normalized.runtime) : null,
+  };
+}
+
+function hasEntityState(hass, entityId) {
+  return Boolean(entityId && hass && hass.states && hass.states[entityId]);
+}
+
+function runtimeWithProposals(hass, runtime) {
+  const next = runtime ? Object.assign({}, runtime) : { mode: "calculated" };
+  if (next.mode === "calculated") {
+    if (!next.load_entity && hasEntityState(hass, RUNTIME_PROPOSAL_ENTITIES.load)) {
+      next.load_entity = RUNTIME_PROPOSAL_ENTITIES.load;
+    }
+    if (!next.soc_entity && hasEntityState(hass, RUNTIME_PROPOSAL_ENTITIES.soc)) {
+      next.soc_entity = RUNTIME_PROPOSAL_ENTITIES.soc;
+    }
+    if (next.capacity_kwh === undefined) next.capacity_kwh = RUNTIME_PROPOSAL_NUMBERS.capacity_kwh;
+    if (next.min_soc === undefined) next.min_soc = RUNTIME_PROPOSAL_NUMBERS.min_soc;
+    if (next.efficiency === undefined) next.efficiency = RUNTIME_PROPOSAL_NUMBERS.efficiency;
+  } else if (next.mode === "sensor") {
+    if (!next.runtime_entity && hasEntityState(hass, RUNTIME_PROPOSAL_ENTITIES.sensor)) {
+      next.runtime_entity = RUNTIME_PROPOSAL_ENTITIES.sensor;
+    }
+  }
+  return normalizeRuntimeConfig(next);
+}
+
+function runtimeStubConfig(hass) {
+  if (hasEntityState(hass, RUNTIME_PROPOSAL_ENTITIES.load)
+      && hasEntityState(hass, RUNTIME_PROPOSAL_ENTITIES.soc)) {
+    return runtimeWithProposals(hass, { mode: "calculated" });
+  }
+  return { mode: "disabled" };
+}
+
+function runtimeWatchEntities(runtime) {
+  if (!runtime || !RUNTIME_MODES.includes(runtime.mode) || runtime.mode === "disabled") return [];
+  if (runtime.mode === "sensor") return runtime.runtime_entity ? [runtime.runtime_entity] : [];
+  return [runtime.load_entity, runtime.soc_entity].filter((entityId) => typeof entityId === "string" && entityId);
+}
+
+function runtimeWatchSignature(hass, runtime) {
+  const states = (hass && hass.states) || {};
+  return runtimeWatchEntities(runtime).map((entityId) => {
+    const state = states[entityId];
+    if (!state) return `${entityId}:missing`;
+    const attrs = state.attributes || {};
+    return [
+      entityId,
+      state.state,
+      attrs.unit_of_measurement || "",
+      attrs.device_class || "",
+      attrs.state_class || "",
+      state.last_reported || state.last_updated || state.last_changed || "",
+    ].join(":");
+  }).join("||");
+}
+
+function runtimeRequestPayload(runtime) {
+  const payload = { type: RUNTIME_WS_TYPE, mode: runtime.mode };
+  if (runtime.mode === "sensor") {
+    if (runtime.runtime_entity) payload.runtime_entity = runtime.runtime_entity;
+    return payload;
+  }
+  if (runtime.load_entity) payload.load_entity = runtime.load_entity;
+  if (runtime.soc_entity) payload.soc_entity = runtime.soc_entity;
+  if (Number.isFinite(runtime.capacity_kwh)) payload.capacity_kwh = runtime.capacity_kwh;
+  if (Number.isFinite(runtime.min_soc)) payload.min_soc = runtime.min_soc;
+  if (Number.isFinite(runtime.efficiency)) payload.efficiency = runtime.efficiency;
+  return payload;
+}
+
+function runtimeDisabledData() {
+  return {
+    visible: false,
+    disabled: true,
+    available: false,
+    status: "disabled",
+    source: "none",
+    mode: "disabled",
+    seconds: null,
+    estimate: false,
+    validUntil: null,
+  };
+}
+
+function runtimeLoadingData(mode) {
+  return {
+    visible: true,
+    disabled: false,
+    available: false,
+    status: "loading",
+    source: mode === "calculated" ? "estimate" : "runtime_entity",
+    mode,
+    seconds: null,
+    estimate: mode === "calculated",
+    validUntil: null,
+  };
+}
+
+function runtimeDataFromBackend(result, requestedMode) {
+  const mode = result && typeof result.mode === "string" && result.mode ? result.mode : requestedMode;
+  if (!result || typeof result !== "object" || mode === "disabled" || result.status === "disabled") {
+    return runtimeDisabledData();
+  }
+  const status = typeof result.status === "string" && result.status ? result.status : "unavailable";
+  const source = typeof result.source === "string" && result.source
+    ? result.source
+    : (mode === "calculated" ? "estimate" : "runtime_entity");
+  const estimate = result.estimate === true || source === "estimate";
+  let seconds = numberOrNull(result.value);
+  const available = status === "ok" && seconds !== null && seconds >= 0;
+  seconds = available ? Math.round(seconds) : null;
+  return {
+    visible: true,
+    disabled: false,
+    available,
+    status: available ? "ok" : status,
+    source,
+    mode,
+    seconds,
+    estimate,
+    validUntil: numberOrNull(result.valid_until),
+  };
 }
 
 function canonicalEntityId(role) {
@@ -637,7 +865,7 @@ function formatOutageCount(count, lang) {
   return { number: String(value), unit };
 }
 
-function buildViewModel(model, config, lang, timeZone, now) {
+function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
   const s = STRINGS[lang] || STRINGS.en;
   const title = config.title || s.card_title;
   const base = {
@@ -700,7 +928,17 @@ function buildViewModel(model, config, lang, timeZone, now) {
     };
   }
 
-  const runtimeData = model.runtime || { visible: true, available: false, status: "missing", source: "none", mode: "", seconds: null };
+  let runtimeData;
+  if (runtimeOverride !== undefined && runtimeOverride !== null) {
+    runtimeData = runtimeOverride;
+  } else if (config && config.runtime) {
+    runtimeData = config.runtime.mode === "disabled"
+      ? runtimeDisabledData()
+      : runtimeLoadingData(config.runtime.mode);
+  } else {
+    runtimeData = model.runtime || { visible: true, available: false, status: "missing", source: "none", mode: "", seconds: null };
+  }
+  const runtimeEstimate = runtimeData.estimate === true || runtimeData.source === "estimate";
   let runtime;
   if (runtimeData.visible === false) {
     runtime = {
@@ -723,25 +961,30 @@ function buildViewModel(model, config, lang, timeZone, now) {
       state: "ok",
       source: runtimeData.source || "none",
       mode: runtimeData.mode || "",
-      estimate: runtimeData.source === "estimate",
-      tag: runtimeData.source === "estimate" ? s.runtime_estimate_tag : "",
+      estimate: runtimeEstimate,
+      tag: runtimeEstimate ? s.runtime_estimate_tag : "",
       parts: clockParts(runtimeData.seconds, lang),
       text: formatHms(runtimeData.seconds),
       message: "",
       seconds: runtimeData.seconds,
     };
   } else {
+    const status = runtimeData.status || "unavailable";
     runtime = {
       visible: true,
       available: false,
-      state: runtimeData.status || "unavailable",
+      state: status,
       source: runtimeData.source || "none",
       mode: runtimeData.mode || "",
-      estimate: runtimeData.source === "estimate",
+      estimate: runtimeEstimate,
       tag: "",
       parts: null,
       text: "—",
-      message: runtimeData.status === "no_load" ? s.runtime_no_load : s.runtime_no_data,
+      message: status === "no_load"
+        ? s.runtime_no_load
+        : status === "not_configured"
+          ? s.runtime_not_configured
+          : s.runtime_no_data,
       seconds: null,
     };
   }
@@ -1053,6 +1296,13 @@ class PowerOutagesCard extends HTMLElement {
     this._rendered = false;
     this._viewModel = null;
     this._historyExpanded = true;
+    this._isConnected = false;
+    this._runtimeResult = null;
+    this._runtimeResultKey = "";
+    this._runtimeInputKey = "";
+    this._runtimeDebounceTimer = null;
+    this._runtimeExpiryTimer = null;
+    this._runtimeRequestSeq = 0;
   }
 
   static get version() {
@@ -1060,7 +1310,6 @@ class PowerOutagesCard extends HTMLElement {
   }
 
   static getStubConfig(hass) {
-    void hass;
     return {
       type: `custom:${CARD_TYPE}`,
       title: "",
@@ -1068,6 +1317,7 @@ class PowerOutagesCard extends HTMLElement {
       show_history: true,
       history_limit: 5,
       compact: false,
+      runtime: runtimeStubConfig(hass),
     };
   }
 
@@ -1076,20 +1326,34 @@ class PowerOutagesCard extends HTMLElement {
   }
 
   setConfig(config) {
-    this._config = normalizeConfig(config);
+    const next = normalizeConfig(config);
+    const previousRuntime = this._config ? JSON.stringify(this._config.runtime) : "";
+    const nextRuntime = JSON.stringify(next.runtime);
+    this._config = next;
     this._signature = "";
-    if (this._hass) this._render();
+    if (previousRuntime !== nextRuntime) {
+      this._runtimeResult = null;
+      this._runtimeResultKey = "";
+      this._runtimeInputKey = "";
+      this._clearRuntimeTimers();
+      this._runtimeRequestSeq += 1;
+    }
+    if (this._hass) {
+      this._render();
+      if (this._isConnected) this._syncRuntime();
+    }
   }
 
   getConfig() {
     if (!this._config) return null;
-    return Object.assign({}, this._config, { entities: Object.assign({}, this._config.entities) });
+    return exportCardConfig(this._config);
   }
 
   set hass(hass) {
     this._hass = hass;
     if (!this._config || !hass) return;
     this._render();
+    if (this._isConnected) this._syncRuntime();
   }
 
   get hass() {
@@ -1097,7 +1361,130 @@ class PowerOutagesCard extends HTMLElement {
   }
 
   connectedCallback() {
-    if (this._config && this._hass) this._render();
+    this._isConnected = true;
+    if (this._config && this._hass) {
+      this._render();
+      this._runtimeInputKey = "";
+      this._syncRuntime();
+    }
+  }
+
+  disconnectedCallback() {
+    this._isConnected = false;
+    this._clearRuntimeTimers();
+    this._runtimeRequestSeq += 1;
+    this._runtimeInputKey = "";
+  }
+
+  _clearExpiryTimer() {
+    if (this._runtimeExpiryTimer !== null) {
+      clearTimeout(this._runtimeExpiryTimer);
+      this._runtimeExpiryTimer = null;
+    }
+  }
+
+  _clearRuntimeTimers() {
+    if (this._runtimeDebounceTimer !== null) {
+      clearTimeout(this._runtimeDebounceTimer);
+      this._runtimeDebounceTimer = null;
+    }
+    this._clearExpiryTimer();
+  }
+
+  _runtimeDataForRender() {
+    const runtime = this._config && this._config.runtime;
+    if (!runtime) return null;
+    if (runtime.mode === "disabled") return runtimeDisabledData();
+    const key = JSON.stringify(runtime);
+    if (this._runtimeResult && this._runtimeResultKey === key) {
+      return runtimeDataFromBackend(this._runtimeResult, runtime.mode);
+    }
+    return runtimeLoadingData(runtime.mode);
+  }
+
+  _syncRuntime() {
+    if (!this._isConnected || !this._config || !this._hass) return;
+    const runtime = this._config.runtime;
+    if (!runtime || runtime.mode === "disabled") {
+      this._clearRuntimeTimers();
+      this._runtimeRequestSeq += 1;
+      this._runtimeInputKey = "";
+      return;
+    }
+    const key = `${JSON.stringify(runtime)}|${runtimeWatchSignature(this._hass, runtime)}`;
+    if (key === this._runtimeInputKey) return;
+    this._runtimeInputKey = key;
+    this._scheduleRuntimeEvaluation(RUNTIME_DEBOUNCE_MS);
+  }
+
+  _scheduleRuntimeEvaluation(delay = RUNTIME_DEBOUNCE_MS) {
+    this._clearRuntimeTimers();
+    if (!this._isConnected || !this._config || !this._hass) return;
+    const runtime = this._config.runtime;
+    if (!runtime || runtime.mode === "disabled") return;
+    const seq = ++this._runtimeRequestSeq;
+    this._runtimeDebounceTimer = setTimeout(() => {
+      this._runtimeDebounceTimer = null;
+      if (seq !== this._runtimeRequestSeq) return;
+      this._requestRuntime(seq);
+    }, Math.max(0, delay));
+  }
+
+  _requestRuntime(seq) {
+    if (!this._isConnected || !this._hass || !this._config) return;
+    const runtime = this._config.runtime;
+    if (!runtime || runtime.mode === "disabled") return;
+    const hass = this._hass;
+    if (typeof hass.callWS !== "function") {
+      this._applyRuntimeResult(seq, null);
+      return;
+    }
+    let promise;
+    try {
+      promise = hass.callWS(runtimeRequestPayload(runtime));
+    } catch (error) {
+      this._applyRuntimeResult(seq, null);
+      return;
+    }
+    Promise.resolve(promise).then(
+      (result) => this._applyRuntimeResult(seq, result),
+      () => this._applyRuntimeResult(seq, null),
+    );
+  }
+
+  _applyRuntimeResult(seq, result) {
+    if (!this._isConnected || seq !== this._runtimeRequestSeq || !this._config || !this._hass) return;
+    const runtime = this._config.runtime;
+    if (!runtime || runtime.mode === "disabled") return;
+    const payload = result && typeof result === "object"
+      ? result
+      : {
+        mode: runtime.mode,
+        enabled: true,
+        status: "communication_error",
+        value: null,
+        source: runtime.mode === "calculated" ? "estimate" : "runtime_entity",
+        estimate: runtime.mode === "calculated",
+        valid_until: null,
+      };
+    this._runtimeResult = payload;
+    this._runtimeResultKey = JSON.stringify(runtime);
+    this._clearExpiryTimer();
+    this._scheduleRuntimeExpiry(payload);
+    this._signature = "";
+    this._render();
+  }
+
+  _scheduleRuntimeExpiry(result) {
+    const validUntil = numberOrNull(result && result.valid_until);
+    if (validUntil === null) return;
+    const delayMs = Math.max(0, validUntil * 1000 - Date.now()) + RUNTIME_EXPIRY_MARGIN_MS;
+    if (!Number.isFinite(delayMs) || delayMs > 2147483647) return;
+    this._runtimeExpiryTimer = setTimeout(() => {
+      this._runtimeExpiryTimer = null;
+      if (!this._isConnected) return;
+      this._scheduleRuntimeEvaluation(0);
+    }, delayMs);
   }
 
   getCardSize() {
@@ -1120,7 +1507,14 @@ class PowerOutagesCard extends HTMLElement {
     if (signature === this._signature && this._rendered) return;
     this._signature = signature;
     const model = readMonitorState(this._hass, this._config);
-    this._viewModel = buildViewModel(model, this._config, lang, readTimeZone(this._hass), new Date());
+    this._viewModel = buildViewModel(
+      model,
+      this._config,
+      lang,
+      readTimeZone(this._hass),
+      new Date(),
+      this._runtimeDataForRender(),
+    );
     this.shadowRoot.innerHTML = `<style>${STYLE}</style>${renderMarkup(this._viewModel, this._config, this._historyExpanded)}`;
     const toggle = this.shadowRoot.querySelector("[data-action='toggle-history']");
     if (toggle) toggle.addEventListener("click", () => this._toggleHistory());
@@ -1146,6 +1540,7 @@ class PowerOutagesCardEditor extends HTMLElement {
     this._config = null;
     this._hass = null;
     this._rendered = false;
+    this._editorRuntime = null;
   }
 
   setConfig(config) {
@@ -1155,12 +1550,20 @@ class PowerOutagesCardEditor extends HTMLElement {
   }
 
   getConfig() {
-    return this._config ? Object.assign({}, this._config) : null;
+    return this._config ? exportCardConfig(this._config) : null;
   }
 
   set hass(hass) {
+    const hadHass = Boolean(this._hass);
     this._hass = hass;
-    if (!this._rendered) this._render();
+    if (!this._rendered || !hadHass) {
+      this._rendered = false;
+      this._render();
+      return;
+    }
+    for (const picker of this.shadowRoot.querySelectorAll("ha-entity-picker[data-runtime-field]")) {
+      picker.hass = hass;
+    }
   }
 
   get hass() {
@@ -1171,16 +1574,113 @@ class PowerOutagesCardEditor extends HTMLElement {
     if (this._config && !this._rendered) this._render();
   }
 
+  _effectiveRuntime() {
+    if (!this._config) return null;
+    if (this._config.runtime) return Object.assign({}, this._config.runtime);
+    // Backward-compatible cards without a runtime section display the existing
+    // integration runtime sensor. The editor shows that effective mode until
+    // the user explicitly changes the runtime configuration.
+    return { mode: "sensor", runtime_entity: LEGACY_RUNTIME_ENTITY };
+  }
+
+  _hasHaEntityPicker() {
+    return typeof customElements !== "undefined"
+      && Boolean(customElements)
+      && typeof customElements.get === "function"
+      && Boolean(customElements.get("ha-entity-picker"));
+  }
+
+  _entityOptions(field) {
+    const s = STRINGS[resolveLanguage(this._config, this._hass)] || STRINGS.en;
+    const selected = this._editorRuntime && this._editorRuntime[field] ? this._editorRuntime[field] : "";
+    const states = (this._hass && this._hass.states) || {};
+    const entries = [];
+    for (const [entityId, state] of Object.entries(states)) {
+      if (!entityId.startsWith("sensor.")) continue;
+      const attrs = (state && state.attributes) || {};
+      const friendly = typeof attrs.friendly_name === "string" && attrs.friendly_name.trim()
+        ? attrs.friendly_name.trim()
+        : entityId;
+      entries.push([entityId, friendly]);
+    }
+    entries.sort((a, b) => a[1].localeCompare(b[1]) || a[0].localeCompare(b[0]));
+    const seen = new Set(entries.map(([entityId]) => entityId));
+    if (selected && !seen.has(selected)) entries.unshift([selected, selected]);
+    let html = `<option value="">${escapeHtml(s.editor_runtime_select_entity)}</option>`;
+    for (const [entityId, label] of entries) {
+      const text = label === entityId ? entityId : `${label} (${entityId})`;
+      html += `<option value="${escapeHtml(entityId)}"${entityId === selected ? " selected" : ""}>${escapeHtml(text)}</option>`;
+    }
+    return html;
+  }
+
+  _entityField(field, label, hint, lang) {
+    const s = STRINGS[lang] || STRINGS.en;
+    const value = this._editorRuntime && this._editorRuntime[field] ? this._editorRuntime[field] : "";
+    const id = `po-runtime-${field}`;
+    if (this._hasHaEntityPicker()) {
+      return `<div class="po-field po-runtime-field" data-field-wrap="${field}">`
+        + `<ha-entity-picker id="${id}" data-runtime-field="${field}" data-runtime-kind="entity"></ha-entity-picker>`
+        + `<span class="po-field-help">${escapeHtml(hint)}</span></div>`;
+    }
+    return `<label class="po-field po-runtime-field" data-field-wrap="${field}">`
+      + `<span class="po-field-label">${escapeHtml(label)}</span>`
+      + `<select id="${id}" data-runtime-field="${field}" data-runtime-kind="entity">${this._entityOptions(field)}</select>`
+      + `<span class="po-field-help">${escapeHtml(hint)}</span></label>`;
+  }
+
+  _numberField(field, label, hint) {
+    const range = RUNTIME_NUMBER_RANGES[field];
+    const value = this._editorRuntime && Number.isFinite(this._editorRuntime[field])
+      ? String(this._editorRuntime[field])
+      : "";
+    const placeholder = String(RUNTIME_PROPOSAL_NUMBERS[field]);
+    return `<label class="po-field po-runtime-field" data-field-wrap="${field}">`
+      + `<span class="po-field-label">${escapeHtml(label)}</span>`
+      + `<input type="number" id="po-runtime-${field}" data-runtime-field="${field}" data-runtime-kind="number" min="${range.min}" max="${range.max}" step="${range.step}" value="${escapeHtml(value)}" placeholder="${escapeHtml(placeholder)}" inputmode="decimal">`
+      + `<span class="po-field-help">${escapeHtml(hint)}</span></label>`;
+  }
+
+  _runtimeFieldsMarkup(lang) {
+    const s = STRINGS[lang] || STRINGS.en;
+    const runtime = this._editorRuntime || { mode: "disabled" };
+    if (runtime.mode === "sensor") {
+      return this._entityField(
+        "runtime_entity",
+        s.editor_runtime_entity_label,
+        s.editor_runtime_entity_hint,
+        lang,
+      );
+    }
+    if (runtime.mode === "calculated") {
+      return `<p class="po-field-help po-runtime-calculated-hint">${escapeHtml(s.editor_runtime_calculated_hint)}</p>`
+        + `<div class="po-runtime-calculated" data-runtime-group="calculated">`
+        + this._entityField("load_entity", s.editor_runtime_load_label, s.editor_runtime_load_hint, lang)
+        + this._entityField("soc_entity", s.editor_runtime_soc_label, s.editor_runtime_soc_hint, lang)
+        + this._numberField("capacity_kwh", s.editor_runtime_capacity_label, s.editor_runtime_capacity_hint)
+        + this._numberField("min_soc", s.editor_runtime_min_soc_label, s.editor_runtime_min_soc_hint)
+        + this._numberField("efficiency", s.editor_runtime_efficiency_label, s.editor_runtime_efficiency_hint)
+        + "</div>";
+    }
+    return `<p class="po-field-help po-runtime-disabled">${escapeHtml(s.editor_runtime_disabled_hint)}</p>`;
+  }
+
   _render() {
     if (!this._config || !this.shadowRoot) return;
     const lang = resolveLanguage(this._config, this._hass);
     const s = STRINGS[lang] || STRINGS.en;
     const cfg = this._config;
+    this._editorRuntime = this._effectiveRuntime();
     const titleValue = escapeHtml(cfg.title || "");
     const options = ["auto", "pl", "en"].map((value) => {
       const label = value === "auto" ? s.editor_language_auto : value.toUpperCase();
       return `<option value="${value}"${cfg.language === value ? " selected" : ""}>${escapeHtml(label)}</option>`;
     }).join("");
+    const runtimeModeOptions = [
+      ["sensor", s.editor_runtime_mode_sensor],
+      ["calculated", s.editor_runtime_mode_calculated],
+      ["disabled", s.editor_runtime_mode_disabled],
+    ].map(([value, label]) => `<option value="${value}"${this._editorRuntime.mode === value ? " selected" : ""}>${escapeHtml(label)}</option>`).join("");
     this.shadowRoot.innerHTML = `<style>${STYLE}</style><div class="po-editor" data-lang="${lang}">`
       + `<h3 class="po-editor-title">${escapeHtml(s.editor_title)}</h3>`
       + `<label class="po-field"><span>${escapeHtml(s.editor_title_label)}</span>`
@@ -1190,12 +1690,118 @@ class PowerOutagesCardEditor extends HTMLElement {
       + `<input type="number" data-key="history_limit" min="1" max="25" step="1" value="${cfg.history_limit}"></label>`
       + `<label class="po-field po-field--check"><input type="checkbox" data-key="show_history"${cfg.show_history ? " checked" : ""}><span>${escapeHtml(s.editor_show_history)}</span></label>`
       + `<label class="po-field po-field--check"><input type="checkbox" data-key="compact"${cfg.compact ? " checked" : ""}><span>${escapeHtml(s.editor_compact)}</span></label>`
+      + `<section class="po-editor-section po-runtime-section" data-section="runtime" aria-labelledby="po-runtime-heading">`
+      + `<h4 class="po-editor-section-title" id="po-runtime-heading">${escapeHtml(s.editor_runtime_section)}</h4>`
+      + `<label class="po-field po-runtime-field" data-field-wrap="mode"><span class="po-field-label">${escapeHtml(s.editor_runtime_mode)}</span>`
+      + `<select id="po-runtime-mode" data-runtime-field="mode" data-runtime-kind="mode" aria-describedby="po-runtime-mode-help">${runtimeModeOptions}</select>`
+      + `<span class="po-field-help" id="po-runtime-mode-help">${escapeHtml(s.editor_runtime_mode_hint)}</span></label>`
+      + `<div class="po-runtime-fields" data-runtime-fields>${this._runtimeFieldsMarkup(lang)}</div>`
+      + "</section>"
       + `<p class="po-editor-note">${escapeHtml(s.editor_note)}</p>`
       + "</div>";
     for (const element of this.shadowRoot.querySelectorAll("[data-key]")) {
       element.addEventListener("change", (event) => this._onChange(event));
     }
+    const modeSelect = this.shadowRoot.querySelector('[data-runtime-field="mode"]');
+    if (modeSelect) modeSelect.addEventListener("change", (event) => this._onRuntimeModeChange(event));
+    for (const element of this.shadowRoot.querySelectorAll("[data-runtime-kind='entity']")) {
+      if (element.tagName && element.tagName.toLowerCase() === "select") {
+        element.addEventListener("change", (event) => {
+          this._onRuntimeEntityValue(element.dataset.runtimeField, event.currentTarget ? event.currentTarget.value : element.value);
+        });
+      }
+    }
+    for (const element of this.shadowRoot.querySelectorAll("ha-entity-picker[data-runtime-field]")) {
+      const field = element.dataset.runtimeField;
+      const labelMap = {
+        runtime_entity: s.editor_runtime_entity_label,
+        load_entity: s.editor_runtime_load_label,
+        soc_entity: s.editor_runtime_soc_label,
+      };
+      element.hass = this._hass;
+      element.value = this._editorRuntime && this._editorRuntime[field] ? this._editorRuntime[field] : "";
+      element.includeDomains = ["sensor"];
+      element.label = labelMap[field] || field;
+      element.addEventListener("value-changed", (event) => {
+        const value = event && event.detail && typeof event.detail.value === "string"
+          ? event.detail.value
+          : element.value;
+        this._onRuntimeEntityValue(field, value);
+      });
+    }
+    for (const element of this.shadowRoot.querySelectorAll("[data-runtime-kind='number']")) {
+      element.addEventListener("change", (event) => this._onRuntimeNumberChange(event));
+    }
     this._rendered = true;
+  }
+
+  _emitConfigChanged() {
+    if (!this._config) return;
+    this.dispatchEvent(new CustomEvent("config-changed", {
+      detail: { config: exportCardConfig(this._config) },
+      bubbles: true,
+      composed: true,
+    }));
+  }
+
+  _commitRuntime(runtime, rerender) {
+    if (!this._config) return;
+    try {
+      this._config = normalizeConfig(Object.assign({}, this._config, { runtime }));
+    } catch (error) {
+      return;
+    }
+    this._editorRuntime = this._config.runtime ? Object.assign({}, this._config.runtime) : this._effectiveRuntime();
+    if (rerender) {
+      this._rendered = false;
+      this._render();
+    }
+    this._emitConfigChanged();
+  }
+
+  _onRuntimeModeChange(event) {
+    if (!this._config || !this._editorRuntime) return;
+    const target = event && event.currentTarget ? event.currentTarget : event && event.target;
+    const mode = target && typeof target.value === "string" ? target.value : "";
+    if (!RUNTIME_MODES.includes(mode)) return;
+    const next = runtimeWithProposals(this._hass, Object.assign({}, this._editorRuntime, { mode }));
+    this._commitRuntime(next, true);
+  }
+
+  _onRuntimeEntityValue(field, rawValue) {
+    if (!this._config || !this._editorRuntime || this._editorRuntime.mode === "disabled") return;
+    if (!["runtime_entity", "load_entity", "soc_entity"].includes(field)) return;
+    const next = Object.assign({}, this._editorRuntime);
+    const value = typeof rawValue === "string" ? rawValue.trim() : "";
+    if (value) next[field] = value;
+    else delete next[field];
+    this._commitRuntime(next, false);
+  }
+
+  _onRuntimeNumberChange(event) {
+    if (!this._config || !this._editorRuntime || this._editorRuntime.mode !== "calculated") return;
+    const target = event && event.currentTarget ? event.currentTarget : event && event.target;
+    const field = target && target.dataset ? target.dataset.runtimeField : "";
+    const range = RUNTIME_NUMBER_RANGES[field];
+    if (!range) return;
+    const s = STRINGS[resolveLanguage(this._config, this._hass)] || STRINGS.en;
+    const raw = target.value === null || target.value === undefined ? "" : String(target.value).trim();
+    const next = Object.assign({}, this._editorRuntime);
+    if (raw === "") {
+      if (target.setCustomValidity) target.setCustomValidity("");
+      delete next[field];
+      this._commitRuntime(next, false);
+      return;
+    }
+    const value = Number(raw);
+    if (!Number.isFinite(value) || value < range.min || value > range.max) {
+      if (target.setCustomValidity) target.setCustomValidity(s.editor_runtime_invalid_number);
+      if (typeof target.reportValidity === "function") target.reportValidity();
+      return;
+    }
+    if (target.setCustomValidity) target.setCustomValidity("");
+    next[field] = value;
+    this._commitRuntime(next, false);
   }
 
   _onChange(event) {
@@ -1212,12 +1818,7 @@ class PowerOutagesCardEditor extends HTMLElement {
     } catch (error) {
       return;
     }
-    this._rendered = false;
-    this.dispatchEvent(new CustomEvent("config-changed", {
-      detail: { config: Object.assign({ type: `custom:${CARD_TYPE}` }, this._config) },
-      bubbles: true,
-      composed: true,
-    }));
+    this._emitConfigChanged();
   }
 }
 
@@ -1229,6 +1830,12 @@ const INTERNALS = {
   STRINGS,
   ICONS,
   MDI_ICONS,
+  RUNTIME_MODES,
+  LEGACY_RUNTIME_ENTITY,
+  RUNTIME_WS_TYPE,
+  RUNTIME_PROPOSAL_ENTITIES,
+  RUNTIME_PROPOSAL_NUMBERS,
+  RUNTIME_NUMBER_RANGES,
   mdiIcon,
   normalizeLanguage,
   resolveLanguage,
@@ -1236,6 +1843,16 @@ const INTERNALS = {
   escapeHtml,
   clampInt,
   normalizeConfig,
+  normalizeRuntimeConfig,
+  exportCardConfig,
+  runtimeWithProposals,
+  runtimeStubConfig,
+  runtimeWatchEntities,
+  runtimeWatchSignature,
+  runtimeRequestPayload,
+  runtimeDataFromBackend,
+  runtimeDisabledData,
+  runtimeLoadingData,
   canonicalEntityId,
   discoverEntities,
   readMonitorState,

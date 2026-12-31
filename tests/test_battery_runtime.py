@@ -8,7 +8,6 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from homeassistant import config_entries
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
@@ -164,8 +163,8 @@ def test_estimate_rounds_to_whole_seconds() -> None:
     assert result["value"] == round(3300 / 1234 * 3600)
 
 
-def test_estimate_clamps_soc_below_reserve_to_zero() -> None:
-    floor = runtime.estimate_runtime(
+def test_estimate_rejects_soc_below_reserve_and_allows_equal() -> None:
+    below = runtime.estimate_runtime(
         load_value="1000",
         load_unit="W",
         soc_value="5",
@@ -173,9 +172,8 @@ def test_estimate_clamps_soc_below_reserve_to_zero() -> None:
         capacity_kwh=10,
         min_soc_percent=10,
     )
-    assert floor["status"] == runtime.RUNTIME_STATUS_OK
-    assert floor["available_energy_wh"] == pytest.approx(0.0)
-    assert floor["value"] == 0
+    assert below["status"] == runtime.RUNTIME_STATUS_SOC_BELOW_MIN
+    assert below["value"] is None
     exact = runtime.estimate_runtime(
         load_value="1000",
         load_unit="W",
@@ -184,6 +182,8 @@ def test_estimate_clamps_soc_below_reserve_to_zero() -> None:
         capacity_kwh=10,
         min_soc_percent=10,
     )
+    assert exact["status"] == runtime.RUNTIME_STATUS_OK
+    assert exact["available_energy_wh"] == pytest.approx(0.0)
     assert exact["value"] == 0
 
 
@@ -203,13 +203,14 @@ def test_estimate_clamps_soc_below_reserve_to_zero() -> None:
         ({"soc_value": "80", "soc_unit": "W"}, runtime.RUNTIME_STATUS_INVALID_UNIT),
         ({"soc_value": "-1"}, runtime.RUNTIME_STATUS_INVALID_VALUE),
         ({"soc_value": "101"}, runtime.RUNTIME_STATUS_INVALID_VALUE),
+        ({"soc_value": "5", "min_soc_percent": 10}, runtime.RUNTIME_STATUS_SOC_BELOW_MIN),
         ({"capacity_kwh": None}, runtime.RUNTIME_STATUS_NOT_CONFIGURED),
-        ({"capacity_kwh": 0}, runtime.RUNTIME_STATUS_INVALID_VALUE),
-        ({"capacity_kwh": -16}, runtime.RUNTIME_STATUS_INVALID_VALUE),
-        ({"min_soc_percent": -1}, runtime.RUNTIME_STATUS_INVALID_VALUE),
-        ({"min_soc_percent": 101}, runtime.RUNTIME_STATUS_INVALID_VALUE),
-        ({"efficiency_percent": 0}, runtime.RUNTIME_STATUS_INVALID_VALUE),
-        ({"efficiency_percent": 101}, runtime.RUNTIME_STATUS_INVALID_VALUE),
+        ({"capacity_kwh": 0}, runtime.RUNTIME_STATUS_INVALID_CAPACITY),
+        ({"capacity_kwh": -16}, runtime.RUNTIME_STATUS_INVALID_CAPACITY),
+        ({"min_soc_percent": -1}, runtime.RUNTIME_STATUS_INVALID_MIN_SOC),
+        ({"min_soc_percent": 101}, runtime.RUNTIME_STATUS_INVALID_MIN_SOC),
+        ({"efficiency_percent": 0}, runtime.RUNTIME_STATUS_INVALID_EFFICIENCY),
+        ({"efficiency_percent": 101}, runtime.RUNTIME_STATUS_INVALID_EFFICIENCY),
     ],
 )
 def test_estimate_returns_no_value_for_untrusted_inputs(
@@ -783,696 +784,238 @@ def test_discovery_is_conservative_with_multiple_families_and_pack_only_soc() ->
 
 
 # ---------------------------------------------------------------------------
-# Config flow, options flow and migration
+# Migration, Options Flow and legacy runtime sensor compatibility
 # ---------------------------------------------------------------------------
 
-DEYE_LOAD = "sensor.deye_falownik_load_power"
-DEYE_SOC = "sensor.deye_falownik_battery"
-CUSTOM_LOAD = "sensor.custom_house_load"
-CUSTOM_SOC = "sensor.custom_battery_soc"
 
-
-def _set_deye_states(hass: HomeAssistant, *, load: str = "1504", soc: str = "80") -> None:
-    _set_sensor(
-        hass,
-        DEYE_LOAD,
-        load,
-        "W",
-        device_class="power",
-        state_class="measurement",
-        friendly_name="Deye - Falownik Load Power",
-    )
-    _set_sensor(
-        hass,
-        DEYE_SOC,
-        soc,
-        "%",
-        device_class="battery",
-        state_class="measurement",
-        friendly_name="Deye - Falownik Battery",
-    )
-    _set_sensor(
-        hass,
-        "sensor.deye_falownik_today_energy_import",
-        "12.4",
-        "kWh",
-        device_class="energy",
-        state_class="total_increasing",
-        friendly_name="Deye - Falownik Today Energy Import",
-    )
-    _set_sensor(
-        hass,
-        "sensor.deye_falownik_load_ups_power",
-        "14",
-        "W",
-        device_class="power",
-        state_class="measurement",
-    )
-    _set_sensor(
-        hass,
-        "sensor.deye_falownik_battery_1",
-        "100",
-        "%",
-        device_class="battery",
-        state_class="measurement",
-    )
-
-
-def _suggested_value(schema: Any, field: str) -> Any:
-    for marker, _validator in schema.schema.items():
-        name = getattr(marker, "schema", marker)
-        if name == field:
-            description = getattr(marker, "description", None) or {}
-            return description.get("suggested_value")
-    raise AssertionError(f"field {field} not found in schema")
-
-
-async def _start_user(hass: HomeAssistant):
-    return await hass.config_entries.flow.async_init(
-        DOMAIN, context={"source": config_entries.SOURCE_USER}
-    )
-
-
-async def _user_to_mode_step(
-    hass: HomeAssistant, *, mode: str, grid: str = "binary_sensor.flow_grid"
-):
-    hass.states.async_set(grid, "on")
-    result = await _start_user(hass)
-    return await hass.config_entries.flow.async_configure(
-        result["flow_id"],
-        user_input={
-            CONF_BATTERY_RUNTIME_MODE: mode,
-            "grid_entity": grid,
-            "notify_service": "",
-        },
-    )
-
-
-async def _complete_estimate_flow(
-    hass: HomeAssistant,
+def _legacy_entry(
     *,
-    load: str = LOAD_ENTITY,
-    soc: str = SOC_ENTITY,
-    capacity: Any = 16,
-    min_soc: Any = 10,
-    efficiency: Any = None,
-    grid: str = "binary_sensor.flow_grid",
-):
-    step = await _user_to_mode_step(hass, mode="estimate", grid=grid)
-    assert step["type"] is FlowResultType.FORM and step["step_id"] == "runtime_load"
-    step = await hass.config_entries.flow.async_configure(
-        step["flow_id"], user_input={CONF_LOAD_POWER_ENTITY: load}
-    )
-    assert step["type"] is FlowResultType.FORM and step["step_id"] == "runtime_battery"
-    step = await hass.config_entries.flow.async_configure(
-        step["flow_id"],
-        user_input={
-            CONF_BATTERY_SOC_ENTITY: soc,
-            CONF_BATTERY_CAPACITY_KWH: capacity,
-        },
-    )
-    assert step["type"] is FlowResultType.FORM and step["step_id"] == "runtime_calculation"
-    payload: dict[str, Any] = {}
-    if min_soc is not None:
-        payload[CONF_BATTERY_MIN_SOC] = min_soc
-    if efficiency is not None:
-        payload[CONF_BATTERY_EFFICIENCY] = efficiency
-    return await hass.config_entries.flow.async_configure(step["flow_id"], user_input=payload)
-
-
-async def test_user_flow_existing_runtime_sensor_mode(hass: HomeAssistant) -> None:
-    hass.config.time_zone = "Europe/Warsaw"
-    hass.states.async_set(RUNTIME_ENTITY, "48", {"unit_of_measurement": "min"})
-    step = await _user_to_mode_step(hass, mode="sensor")
-    assert step["type"] is FlowResultType.FORM
-    assert step["step_id"] == "runtime_sensor"
-    assert _suggested_value(step["data_schema"], CONF_RUNTIME_ENTITY) is None
-    assert {getattr(m, "schema", m) for m in step["data_schema"].schema} == {CONF_RUNTIME_ENTITY}
-    configured = await hass.config_entries.flow.async_configure(
-        step["flow_id"], user_input={CONF_RUNTIME_ENTITY: RUNTIME_ENTITY}
-    )
-    assert configured["type"] is FlowResultType.CREATE_ENTRY
-    assert configured["result"].data == {
-        "grid_entity": "binary_sensor.flow_grid",
-        "backup_entity": "",
-        "notify_service": "",
-        "battery_runtime_mode": "sensor",
-        "runtime_entity": RUNTIME_ENTITY,
-        "load_power_entity": "",
-        "battery_soc_entity": "",
-        "battery_capacity_kwh": None,
-        "battery_min_soc": None,
-        "battery_efficiency": None,
-    }
-    await hass.async_block_till_done()
-    state = _runtime_state(hass)
-    assert state.state == "2880"
-    assert state.attributes["source"] == "runtime_entity"
-    assert state.attributes["mode"] == "sensor"
-    assert state.attributes["enabled"] is True
-    assert state.attributes["estimate"] is False
-
-
-async def test_user_flow_disabled_mode_skips_all_runtime_steps(hass: HomeAssistant) -> None:
-    configured = await _user_to_mode_step(hass, mode="disabled")
-    assert configured["type"] is FlowResultType.CREATE_ENTRY
-    assert configured["result"].data[CONF_BATTERY_RUNTIME_MODE] == "disabled"
-    assert configured["result"].data[CONF_RUNTIME_ENTITY] == ""
-    await hass.async_block_till_done()
-    state = _runtime_state(hass)
-    assert state.state == "unknown"
-    assert state.attributes["status"] == "disabled"
-    assert state.attributes["enabled"] is False
-
-
-async def test_user_flow_estimate_mode_uses_unique_deye_suggestions(
-    hass: HomeAssistant,
-) -> None:
-    hass.config.time_zone = "Europe/Warsaw"
-    _set_deye_states(hass, load="1504", soc="80")
-    step = await _user_to_mode_step(hass, mode="estimate")
-    assert step["type"] is FlowResultType.FORM and step["step_id"] == "runtime_load"
-    assert _suggested_value(step["data_schema"], CONF_LOAD_POWER_ENTITY) == DEYE_LOAD
-    assert {getattr(m, "schema", m) for m in step["data_schema"].schema} == {CONF_LOAD_POWER_ENTITY}
-    step = await hass.config_entries.flow.async_configure(
-        step["flow_id"], user_input={CONF_LOAD_POWER_ENTITY: DEYE_LOAD}
-    )
-    assert step["step_id"] == "runtime_battery"
-    assert _suggested_value(step["data_schema"], CONF_BATTERY_SOC_ENTITY) == DEYE_SOC
-    assert _suggested_value(step["data_schema"], CONF_BATTERY_CAPACITY_KWH) is None
-    assert {getattr(m, "schema", m) for m in step["data_schema"].schema} == {
-        CONF_BATTERY_SOC_ENTITY,
-        CONF_BATTERY_CAPACITY_KWH,
-    }
-    step = await hass.config_entries.flow.async_configure(
-        step["flow_id"],
-        user_input={
-            CONF_BATTERY_SOC_ENTITY: DEYE_SOC,
-            CONF_BATTERY_CAPACITY_KWH: 16,
-        },
-    )
-    assert step["step_id"] == "runtime_calculation"
-    assert _suggested_value(step["data_schema"], CONF_BATTERY_MIN_SOC) == 0.0
-    assert _suggested_value(step["data_schema"], CONF_BATTERY_EFFICIENCY) == 100.0
-    assert {getattr(m, "schema", m) for m in step["data_schema"].schema} == {
-        CONF_BATTERY_MIN_SOC,
-        CONF_BATTERY_EFFICIENCY,
-    }
-    configured = await hass.config_entries.flow.async_configure(
-        step["flow_id"],
-        user_input={CONF_BATTERY_MIN_SOC: 10, CONF_BATTERY_EFFICIENCY: 95},
-    )
-    assert configured["type"] is FlowResultType.CREATE_ENTRY
-    entry = configured["result"]
-    assert entry.data[CONF_BATTERY_RUNTIME_MODE] == "estimate"
-    assert entry.data[CONF_LOAD_POWER_ENTITY] == DEYE_LOAD
-    assert entry.data[CONF_BATTERY_SOC_ENTITY] == DEYE_SOC
-    assert entry.data[CONF_BATTERY_CAPACITY_KWH] == 16.0
-    assert entry.data[CONF_BATTERY_MIN_SOC] == 10.0
-    assert entry.data[CONF_BATTERY_EFFICIENCY] == 95.0
-    await hass.async_block_till_done()
-    # 16 * (80 - 10) / 100 * 0.95 = 10.64 kWh; at 1.504 kW -> 25468 s.
-    state = _runtime_state(hass)
-    assert state.state == str(round(16 * 0.7 * 0.95 / 1.504 * 3600))
-    assert state.attributes["source"] == "estimate"
-    assert state.attributes["mode"] == "estimate"
-    assert state.attributes["enabled"] is True
-    assert state.attributes["load_power_w"] == pytest.approx(1504.0)
-    assert state.attributes["soc_percent"] == pytest.approx(80.0)
-    assert state.attributes["available_energy_wh"] == pytest.approx(10640.0)
-
-
-async def test_user_flow_estimate_mode_allows_overriding_deye_suggestions(
-    hass: HomeAssistant,
-) -> None:
-    _set_deye_states(hass)
-    _set_sensor(hass, CUSTOM_LOAD, "2000", "W", device_class="power", state_class="measurement")
-    _set_sensor(hass, CUSTOM_SOC, "80", "%", device_class="battery", state_class="measurement")
-    configured = await _complete_estimate_flow(
-        hass, load=CUSTOM_LOAD, soc=CUSTOM_SOC, capacity=16, min_soc=10, efficiency=95
-    )
-    assert configured["type"] is FlowResultType.CREATE_ENTRY
-    assert configured["result"].data[CONF_LOAD_POWER_ENTITY] == CUSTOM_LOAD
-    assert configured["result"].data[CONF_BATTERY_SOC_ENTITY] == CUSTOM_SOC
-    await hass.async_block_till_done()
-    assert _runtime_state(hass).state == "19152"
-
-
-async def test_user_flow_ambiguous_deye_offers_no_automatic_suggestions(
-    hass: HomeAssistant,
-) -> None:
-    for suffix in ("a", "b"):
-        _set_sensor(
-            hass,
-            f"sensor.deye_{suffix}_load_power",
-            "1000",
-            "W",
-            device_class="power",
-            state_class="measurement",
-        )
-        _set_sensor(
-            hass,
-            f"sensor.deye_{suffix}_battery",
-            "80",
-            "%",
-            device_class="battery",
-            state_class="measurement",
-        )
-    hass.states.async_set("sensor.custom_load", "1000", {"unit_of_measurement": "W"})
-    step = await _user_to_mode_step(hass, mode="estimate")
-    assert step["step_id"] == "runtime_load"
-    assert _suggested_value(step["data_schema"], CONF_LOAD_POWER_ENTITY) is None
-    step = await hass.config_entries.flow.async_configure(
-        step["flow_id"], user_input={CONF_LOAD_POWER_ENTITY: "sensor.custom_load"}
-    )
-    assert step["step_id"] == "runtime_battery"
-    assert _suggested_value(step["data_schema"], CONF_BATTERY_SOC_ENTITY) is None
-
-
-async def test_user_flow_sensor_mode_validates_runtime_entity(hass: HomeAssistant) -> None:
-    hass.states.async_set("binary_sensor.flow_grid", "on")
-    cases = [
-        ("missing", {}, "invalid_entity"),
-        (
-            "wrong_unit",
-            {"sensor.runtime_wrong_unit": ("48", {"unit_of_measurement": "W"})},
-            "invalid_unit",
-        ),
-        (
-            "text",
-            {"sensor.runtime_text": ("n/a", {"unit_of_measurement": "min"})},
-            "invalid_value",
-        ),
-        (
-            "negative",
-            {"sensor.runtime_negative": ("-5", {"unit_of_measurement": "min"})},
-            "invalid_value",
-        ),
-    ]
-    for name, states, expected_error in cases:
-        for entity_id, payload in states.items():
-            value, attributes = payload
-            hass.states.async_set(entity_id, value, attributes)
-        step = await _user_to_mode_step(hass, mode="sensor")
-        entity_input = {} if name == "missing" else {CONF_RUNTIME_ENTITY: next(iter(states))}
-        result = await hass.config_entries.flow.async_configure(
-            step["flow_id"], user_input=entity_input
-        )
-        assert result["type"] is FlowResultType.FORM
-        assert result["step_id"] == "runtime_sensor"
-        assert result["errors"] == {CONF_RUNTIME_ENTITY: expected_error}
-        hass.config_entries.flow.async_abort(result["flow_id"])
-
-
-async def test_user_flow_estimate_mode_validates_each_step(hass: HomeAssistant) -> None:
-    hass.states.async_set("binary_sensor.flow_grid", "on")
-    hass.states.async_set("sensor.load_wrong_unit", "10", {"unit_of_measurement": "%"})
-    hass.states.async_set("sensor.soc_wrong_unit", "80", {"unit_of_measurement": "W"})
-    _set_sensor(hass, LOAD_ENTITY, "2000", "W")
-    _set_sensor(hass, SOC_ENTITY, "80", "%")
-    _set_sensor(
-        hass,
-        "sensor.deye_falownik_today_energy_import",
-        "12.4",
-        "kWh",
-        device_class="energy",
-        state_class="total_increasing",
+    data: dict[str, Any],
+    options: dict[str, Any] | None = None,
+    minor_version: int = 3,
+    unique_id: str = GRID,
+) -> MockConfigEntry:
+    return MockConfigEntry(
+        domain=DOMAIN,
+        title="Power Outages",
+        data=data,
+        options=options or {},
+        unique_id=unique_id,
+        version=1,
+        minor_version=minor_version,
     )
 
-    step = await _user_to_mode_step(hass, mode="estimate")
-    for entity_input, expected in [
-        ({}, "invalid_entity"),
-        ({CONF_LOAD_POWER_ENTITY: "sensor.load_wrong_unit"}, "invalid_unit"),
-        ({CONF_LOAD_POWER_ENTITY: "sensor.load_missing"}, "entity_not_found"),
-        ({CONF_LOAD_POWER_ENTITY: "sensor.deye_falownik_today_energy_import"}, "invalid_unit"),
-    ]:
-        result = await hass.config_entries.flow.async_configure(
-            step["flow_id"], user_input=entity_input
-        )
-        assert result["type"] is FlowResultType.FORM
-        assert result["step_id"] == "runtime_load"
-        assert result["errors"] == {CONF_LOAD_POWER_ENTITY: expected}
-    step = await hass.config_entries.flow.async_configure(
-        step["flow_id"], user_input={CONF_LOAD_POWER_ENTITY: LOAD_ENTITY}
-    )
-    assert step["step_id"] == "runtime_battery"
 
-    for payload, errors in [
-        ({CONF_BATTERY_SOC_ENTITY: SOC_ENTITY}, {CONF_BATTERY_CAPACITY_KWH: "invalid_capacity"}),
-        (
-            {CONF_BATTERY_SOC_ENTITY: SOC_ENTITY, CONF_BATTERY_CAPACITY_KWH: 0},
-            {CONF_BATTERY_CAPACITY_KWH: "invalid_capacity"},
-        ),
-        (
-            {CONF_BATTERY_SOC_ENTITY: SOC_ENTITY, CONF_BATTERY_CAPACITY_KWH: 1001},
-            {CONF_BATTERY_CAPACITY_KWH: "invalid_capacity"},
-        ),
-        (
-            {CONF_BATTERY_SOC_ENTITY: "sensor.soc_wrong_unit", CONF_BATTERY_CAPACITY_KWH: 16},
-            {CONF_BATTERY_SOC_ENTITY: "invalid_unit"},
-        ),
-        ({CONF_BATTERY_CAPACITY_KWH: 16}, {CONF_BATTERY_SOC_ENTITY: "invalid_entity"}),
-    ]:
-        result = await hass.config_entries.flow.async_configure(step["flow_id"], user_input=payload)
-        assert result["type"] is FlowResultType.FORM
-        assert result["step_id"] == "runtime_battery"
-        assert result["errors"] == errors
-    step = await hass.config_entries.flow.async_configure(
-        step["flow_id"],
-        user_input={CONF_BATTERY_SOC_ENTITY: SOC_ENTITY, CONF_BATTERY_CAPACITY_KWH: 16},
-    )
-    assert step["step_id"] == "runtime_calculation"
-
-    for payload, field, error in [
-        ({CONF_BATTERY_MIN_SOC: -1}, CONF_BATTERY_MIN_SOC, "invalid_min_soc"),
-        ({CONF_BATTERY_MIN_SOC: 101}, CONF_BATTERY_MIN_SOC, "invalid_min_soc"),
-        ({CONF_BATTERY_EFFICIENCY: 0}, CONF_BATTERY_EFFICIENCY, "invalid_efficiency"),
-        ({CONF_BATTERY_EFFICIENCY: 101}, CONF_BATTERY_EFFICIENCY, "invalid_efficiency"),
-    ]:
-        result = await hass.config_entries.flow.async_configure(step["flow_id"], user_input=payload)
-        assert result["type"] is FlowResultType.FORM
-        assert result["step_id"] == "runtime_calculation"
-        assert result["errors"] == {field: error}
-    configured = await hass.config_entries.flow.async_configure(
-        step["flow_id"], user_input={CONF_BATTERY_MIN_SOC: 0, CONF_BATTERY_EFFICIENCY: 100}
-    )
-    assert configured["type"] is FlowResultType.CREATE_ENTRY
-
-
-async def test_user_flow_accepts_missing_entity_states_for_estimate_inputs(
-    hass: HomeAssistant,
-) -> None:
-    hass.states.async_set(LOAD_ENTITY, "unavailable", {"unit_of_measurement": "W"})
-    hass.states.async_set(SOC_ENTITY, "unknown", {"unit_of_measurement": "%"})
-    configured = await _complete_estimate_flow(hass)
-    assert configured["type"] is FlowResultType.CREATE_ENTRY
-    await hass.async_block_till_done()
-    state = _runtime_state(hass)
-    assert state.state == "unknown"
-    assert state.attributes["status"] == "unavailable"
-    assert state.attributes["source"] == "estimate"
-
-
-async def test_options_flow_changes_load_entity_and_preserves_history(
+async def test_migration_keeps_legacy_sensor_and_removes_runtime_from_options(
     hass: HomeAssistant, freezer
 ) -> None:
     freezer.move_to("2026-12-30 12:00:00+00:00")
-    hass.config.language = "pl"
-    _set_sensor(hass, LOAD_ENTITY, "2000", "W")
-    _set_sensor(hass, "sensor.replacement_load", "1000", "W")
+    hass.config.time_zone = "Europe/Warsaw"
+    hass.states.async_set(GRID, "on")
+    _set_sensor(hass, LOAD_ENTITY, "2", "kW")
     _set_sensor(hass, SOC_ENTITY, "80", "%")
-    entry, _calls = await setup_monitor(
-        hass,
-        extra_config={
+    entry = _legacy_entry(
+        data={
+            "grid_entity": GRID,
+            "backup_entity": "",
+            "notify_service": "",
+            "battery_runtime_mode": "disabled",
+            "runtime_entity": "",
+            "load_power_entity": "",
+            "battery_soc_entity": "",
+            "battery_capacity_kwh": None,
+            "battery_min_soc": None,
+            "battery_efficiency": None,
+        },
+        options={
+            "grid_entity": GRID,
+            "backup_entity": "",
+            "notify_service": "",
             "battery_runtime_mode": "estimate",
+            "runtime_entity": "",
             "load_power_entity": LOAD_ENTITY,
             "battery_soc_entity": SOC_ENTITY,
             "battery_capacity_kwh": 16.0,
             "battery_min_soc": 10.0,
-            "battery_efficiency": 100.0,
+            "battery_efficiency": 95.0,
         },
     )
-    assert _runtime_state(hass).state == "20160"
-    await hass.services.async_call(
-        DOMAIN, "start_outage", {"start": "2026-12-30T09:00:00+00:00"}, blocking=True
-    )
-    await hass.services.async_call(
-        DOMAIN, "end_outage", {"end": "2026-12-30T09:05:00+00:00"}, blocking=True
-    )
-    event_id = history_events(hass)[0]["id"]
-
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    assert result["type"] is FlowResultType.FORM and result["step_id"] == "init"
-    step = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        user_input={
-            CONF_BATTERY_RUNTIME_MODE: "estimate",
-            "grid_entity": GRID,
-            "backup_entity": BACKUP,
-            "notify_service": "",
-        },
-    )
-    assert step["step_id"] == "runtime_load"
-    assert _suggested_value(step["data_schema"], CONF_LOAD_POWER_ENTITY) == LOAD_ENTITY
-    step = await hass.config_entries.options.async_configure(
-        step["flow_id"], user_input={CONF_LOAD_POWER_ENTITY: "sensor.replacement_load"}
-    )
-    assert step["step_id"] == "runtime_battery"
-    assert _suggested_value(step["data_schema"], CONF_BATTERY_SOC_ENTITY) == SOC_ENTITY
-    assert _suggested_value(step["data_schema"], CONF_BATTERY_CAPACITY_KWH) == 16.0
-    step = await hass.config_entries.options.async_configure(
-        step["flow_id"],
-        user_input={CONF_BATTERY_SOC_ENTITY: SOC_ENTITY, CONF_BATTERY_CAPACITY_KWH: 16},
-    )
-    assert step["step_id"] == "runtime_calculation"
-    assert _suggested_value(step["data_schema"], CONF_BATTERY_MIN_SOC) == 10.0
-    assert _suggested_value(step["data_schema"], CONF_BATTERY_EFFICIENCY) == 100.0
-    configured = await hass.config_entries.options.async_configure(
-        step["flow_id"], user_input={CONF_BATTERY_MIN_SOC: 10, CONF_BATTERY_EFFICIENCY: 100}
-    )
-    assert configured["type"] is FlowResultType.CREATE_ENTRY
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    assert entry.state is config_entries.ConfigEntryState.LOADED
-    assert entry.runtime_data.battery_runtime_mode == "estimate"
-    assert entry.runtime_data.load_power_entity == "sensor.replacement_load"
-    assert entry.runtime_data.battery_capacity_kwh == pytest.approx(16.0)
-    assert _runtime_state(hass).state == "40320"  # 11.2 kWh / 1 kW = 11.2 h
-    events = history_events(hass)
-    assert len(events) == 1 and events[0]["id"] == event_id
-
-
-async def test_options_flow_switches_estimate_to_existing_sensor_and_disabled(
-    hass: HomeAssistant, freezer
-) -> None:
-    freezer.move_to("2026-12-30 12:00:00+00:00")
-    _set_sensor(hass, LOAD_ENTITY, "2000", "W")
-    _set_sensor(hass, SOC_ENTITY, "80", "%")
-    hass.states.async_set(RUNTIME_ENTITY, "48", {"unit_of_measurement": "min"})
-    entry, _calls = await setup_monitor(
-        hass,
-        extra_config={
-            "battery_runtime_mode": "estimate",
-            "load_power_entity": LOAD_ENTITY,
-            "battery_soc_entity": SOC_ENTITY,
-            "battery_capacity_kwh": 16.0,
-        },
-    )
-    assert _runtime_state(hass).state == "23040"
-
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    step = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        user_input={
-            CONF_BATTERY_RUNTIME_MODE: "sensor",
-            "grid_entity": GRID,
-            "backup_entity": BACKUP,
-            "notify_service": "mobile_app_synthetic",
-        },
-    )
-    assert step["step_id"] == "runtime_sensor"
-    assert {getattr(m, "schema", m) for m in step["data_schema"].schema} == {CONF_RUNTIME_ENTITY}
-    configured = await hass.config_entries.options.async_configure(
-        step["flow_id"], user_input={CONF_RUNTIME_ENTITY: RUNTIME_ENTITY}
-    )
-    assert configured["type"] is FlowResultType.CREATE_ENTRY
-    await hass.async_block_till_done()
-    state = _runtime_state(hass)
-    assert state.state == "2880"
-    assert state.attributes["source"] == "runtime_entity"
-    assert state.attributes["estimate"] is False
-    assert entry.runtime_data._runtime_entities == [RUNTIME_ENTITY]
-    await _update_sensor(hass, LOAD_ENTITY, "500", "W")
-    assert _runtime_state(hass).state == "2880"
-
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    configured = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        user_input={
-            CONF_BATTERY_RUNTIME_MODE: "disabled",
-            "grid_entity": GRID,
-            "backup_entity": BACKUP,
-            "notify_service": "mobile_app_synthetic",
-        },
-    )
-    assert configured["type"] is FlowResultType.CREATE_ENTRY
-    await hass.async_block_till_done()
-    state = _runtime_state(hass)
-    assert state.state == "unknown"
-    assert state.attributes["status"] == "disabled"
-    assert state.attributes["enabled"] is False
-    manager = entry.runtime_data
-    assert manager.battery_runtime_mode == "disabled"
-    assert manager._runtime_entities == []
-    assert manager._unsub_runtime_states is None
-    assert manager._unsub_runtime_stale is None
-    assert manager.runtime_entity == RUNTIME_ENTITY
-    await _update_sensor(hass, RUNTIME_ENTITY, "10", "min")
-    assert _runtime_state(hass).state == "unknown"
-    assert _runtime_state(hass).attributes["status"] == "disabled"
-
-
-async def test_options_flow_validation_preserves_previous_runtime_options(
-    hass: HomeAssistant,
-) -> None:
-    _set_sensor(hass, LOAD_ENTITY, "2000", "W")
-    _set_sensor(hass, SOC_ENTITY, "80", "%")
-    entry, _calls = await setup_monitor(
-        hass,
-        extra_config={
-            "battery_runtime_mode": "estimate",
-            "load_power_entity": LOAD_ENTITY,
-            "battery_soc_entity": SOC_ENTITY,
-            "battery_capacity_kwh": 16.0,
-        },
-    )
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    step = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        user_input={
-            CONF_BATTERY_RUNTIME_MODE: "estimate",
-            "grid_entity": GRID,
-            "backup_entity": BACKUP,
-            "notify_service": "",
-        },
-    )
-    step = await hass.config_entries.options.async_configure(
-        step["flow_id"], user_input={CONF_LOAD_POWER_ENTITY: LOAD_ENTITY}
-    )
-    invalid = await hass.config_entries.options.async_configure(
-        step["flow_id"],
-        user_input={CONF_BATTERY_SOC_ENTITY: SOC_ENTITY, CONF_BATTERY_CAPACITY_KWH: -4},
-    )
-    assert invalid["type"] is FlowResultType.FORM
-    assert invalid["step_id"] == "runtime_battery"
-    assert invalid["errors"] == {CONF_BATTERY_CAPACITY_KWH: "invalid_capacity"}
-    assert entry.options == {}
-    assert entry.runtime_data.battery_capacity_kwh == pytest.approx(16.0)
-    assert entry.runtime_data.load_power_entity == LOAD_ENTITY
-    hass.config_entries.options.async_abort(invalid["flow_id"])
-
-    result = await hass.config_entries.options.async_init(entry.entry_id)
-    step = await hass.config_entries.options.async_configure(
-        result["flow_id"],
-        user_input={
-            CONF_BATTERY_RUNTIME_MODE: "estimate",
-            "grid_entity": GRID,
-            "backup_entity": BACKUP,
-            "notify_service": "",
-        },
-    )
-    step = await hass.config_entries.options.async_configure(
-        step["flow_id"], user_input={CONF_LOAD_POWER_ENTITY: LOAD_ENTITY}
-    )
-    step = await hass.config_entries.options.async_configure(
-        step["flow_id"],
-        user_input={CONF_BATTERY_SOC_ENTITY: SOC_ENTITY, CONF_BATTERY_CAPACITY_KWH: 16},
-    )
-    invalid = await hass.config_entries.options.async_configure(
-        step["flow_id"],
-        user_input={CONF_BATTERY_MIN_SOC: 101, CONF_BATTERY_EFFICIENCY: 150},
-    )
-    assert invalid["errors"] == {
-        CONF_BATTERY_MIN_SOC: "invalid_min_soc",
-        CONF_BATTERY_EFFICIENCY: "invalid_efficiency",
+    assert entry.version == 1
+    assert entry.minor_version == 4
+    # Legacy data stays available to the existing sensor, but Options Flow has
+    # no runtime settings and entry.options no longer carries them.
+    assert entry.data[CONF_BATTERY_RUNTIME_MODE] == "estimate"
+    assert entry.data[CONF_LOAD_POWER_ENTITY] == LOAD_ENTITY
+    assert entry.data[CONF_BATTERY_SOC_ENTITY] == SOC_ENTITY
+    assert entry.data[CONF_BATTERY_CAPACITY_KWH] == 16.0
+    assert entry.data[CONF_BATTERY_MIN_SOC] == 10.0
+    assert entry.data[CONF_BATTERY_EFFICIENCY] == 95.0
+    assert entry.options == {
+        "grid_entity": GRID,
+        "backup_entity": "",
+        "notify_service": "",
     }
-    assert entry.options == {}
-    assert entry.runtime_data.battery_efficiency is None
+    state = _runtime_state(hass)
+    assert state.state == "19152"
+    assert state.attributes["status"] == "ok"
+    assert state.attributes["mode"] == "estimate"
+    # Existing entity IDs/unique IDs are preserved.
+    assert (
+        er.async_get(hass).async_get(RUNTIME_SENSOR).unique_id
+        == f"{entry.entry_id}_battery_runtime"
+    )
+    assert hass.states.get("sensor.power_outages_history") is not None
 
 
-async def test_migration_infers_runtime_modes_for_existing_entries(
+async def test_migration_infers_legacy_modes_for_pre_2_0_1_entries(
     hass: HomeAssistant,
 ) -> None:
     hass.config.time_zone = "Europe/Warsaw"
-    hass.states.async_set(GRID, "on")
-    hass.states.async_set(BACKUP, "off")
+    hass.states.async_set("binary_sensor.grid_1", "on")
+    hass.states.async_set("binary_sensor.grid_2", "on")
+    hass.states.async_set("binary_sensor.grid_3", "on")
     hass.states.async_set(RUNTIME_ENTITY, "30", {"unit_of_measurement": "min"})
     _set_sensor(hass, LOAD_ENTITY, "2000", "W")
     _set_sensor(hass, SOC_ENTITY, "80", "%")
 
-    sensor_entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Power Outages",
+    sensor_entry = _legacy_entry(
         data={
-            "grid_entity": GRID,
-            "backup_entity": BACKUP,
+            "grid_entity": "binary_sensor.grid_1",
+            "backup_entity": "",
             "notify_service": "",
             "runtime_entity": RUNTIME_ENTITY,
             "load_power_entity": LOAD_ENTITY,
             "battery_soc_entity": SOC_ENTITY,
             "battery_capacity_kwh": 16.0,
-            "battery_min_soc": None,
-            "battery_efficiency": None,
         },
-        unique_id=GRID,
-        version=1,
         minor_version=2,
+        unique_id="binary_sensor.grid_1",
     )
-    sensor_entry.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(sensor_entry.entry_id)
-    await hass.async_block_till_done()
-    assert sensor_entry.minor_version == 3
-    assert sensor_entry.data[CONF_BATTERY_RUNTIME_MODE] == "sensor"
-    assert _runtime_state(hass).state == "1800"
-
-    entry_options = MockConfigEntry(
-        domain=DOMAIN,
-        title="Power Outages 2",
-        data={"grid_entity": "binary_sensor.grid_2", "backup_entity": "", "notify_service": ""},
+    estimate_entry = _legacy_entry(
+        data={
+            "grid_entity": "binary_sensor.grid_2",
+            "backup_entity": "",
+            "notify_service": "",
+        },
         options={
             "load_power_entity": LOAD_ENTITY,
             "battery_soc_entity": SOC_ENTITY,
             "battery_capacity_kwh": 16.0,
         },
-        unique_id="binary_sensor.grid_2",
-        version=1,
         minor_version=2,
+        unique_id="binary_sensor.grid_2",
     )
-    hass.states.async_set("binary_sensor.grid_2", "on")
-    entry_options.add_to_hass(hass)
-    assert await hass.config_entries.async_setup(entry_options.entry_id)
+    idle_entry = _legacy_entry(
+        data={
+            "grid_entity": "binary_sensor.grid_3",
+            "backup_entity": "",
+            "notify_service": "",
+        },
+        minor_version=1,
+        unique_id="binary_sensor.grid_3",
+    )
+    for entry in (sensor_entry, estimate_entry, idle_entry):
+        entry.add_to_hass(hass)
+        assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    assert entry_options.minor_version == 3
-    assert entry_options.data[CONF_BATTERY_RUNTIME_MODE] == "estimate"
+    for entry in (sensor_entry, estimate_entry, idle_entry):
+        assert entry.minor_version == 4
+    assert sensor_entry.data[CONF_BATTERY_RUNTIME_MODE] == "sensor"
+    assert sensor_entry.data[CONF_RUNTIME_ENTITY] == RUNTIME_ENTITY
+    assert sensor_entry.options == {}
+    assert estimate_entry.data[CONF_BATTERY_RUNTIME_MODE] == "estimate"
+    assert estimate_entry.options == {}
+    assert idle_entry.data[CONF_BATTERY_RUNTIME_MODE] == "disabled"
+    # Existing runtime sensor continues to work for the legacy entry.
+    sensors = [
+        state
+        for state in hass.states.async_all("sensor")
+        if state.entity_id.startswith("sensor.power_outages_battery_runtime")
+    ]
+    assert len(sensors) == 3
+    values = {state.state for state in sensors}
+    assert "1800" in values
+    assert any(state.attributes.get("status") == "disabled" for state in sensors)
 
 
-async def test_migration_backfills_disabled_mode_for_unconfigured_entries(
+async def test_options_flow_only_contains_integration_settings_and_preserves_legacy_runtime(
     hass: HomeAssistant,
 ) -> None:
     hass.config.time_zone = "Europe/Warsaw"
     hass.states.async_set(GRID, "on")
-    hass.states.async_set(BACKUP, "off")
-    entry = MockConfigEntry(
-        domain=DOMAIN,
-        title="Power Outages",
-        data={"grid_entity": GRID, "backup_entity": BACKUP, "notify_service": ""},
-        unique_id=GRID,
-        version=1,
-        minor_version=1,
+    hass.states.async_set("binary_sensor.new_grid", "on")
+    _set_sensor(hass, LOAD_ENTITY, "2000", "W")
+    _set_sensor(hass, SOC_ENTITY, "80", "%")
+    entry = _legacy_entry(
+        data={
+            "grid_entity": GRID,
+            "backup_entity": "",
+            "notify_service": "",
+        },
+        options={
+            "load_power_entity": LOAD_ENTITY,
+            "battery_soc_entity": SOC_ENTITY,
+            "battery_capacity_kwh": 16.0,
+        },
+        minor_version=3,
     )
     entry.add_to_hass(hass)
-    assert entry.version == 1 and entry.minor_version == 1
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    assert entry.version == 1
-    assert entry.minor_version == 3
-    assert entry.data == {
-        "grid_entity": GRID,
-        "backup_entity": BACKUP,
-        "notify_service": "",
-        "battery_runtime_mode": "disabled",
-        "runtime_entity": "",
-        "load_power_entity": "",
-        "battery_soc_entity": "",
-        "battery_capacity_kwh": None,
-        "battery_min_soc": None,
-        "battery_efficiency": None,
+    assert _runtime_state(hass).state == "23040"
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] is FlowResultType.FORM
+    assert result["step_id"] == "init"
+    schema_fields = {getattr(marker, "schema", marker) for marker in result["data_schema"].schema}
+    assert schema_fields == {
+        "grid_entity",
+        "backup_entity",
+        "notify_service",
     }
-    assert entry.state is config_entries.ConfigEntryState.LOADED
-    assert hass.states.get("sensor.power_outages_power_source").state == "grid"
-    state = _runtime_state(hass)
-    assert state.state == "unknown"
-    assert state.attributes["status"] == "disabled"
-    assert state.attributes["mode"] == "disabled"
+    assert "battery_runtime_mode" not in schema_fields
+    configured = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        user_input={"grid_entity": "binary_sensor.new_grid"},
+    )
+    assert configured["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options == {
+        "grid_entity": "binary_sensor.new_grid",
+        "backup_entity": "",
+        "notify_service": "",
+    }
+    assert entry.data[CONF_LOAD_POWER_ENTITY] == LOAD_ENTITY
+    assert entry.data[CONF_BATTERY_CAPACITY_KWH] == 16.0
+    await hass.async_block_till_done()
+    # Existing legacy sensor keeps working after the Options Flow reload.
+    assert _runtime_state(hass).state == "23040"
+    assert entry.runtime_data.grid_entity == "binary_sensor.new_grid"
+    assert history_events(hass) == []
+
+
+async def test_options_flow_validation_does_not_expose_runtime_errors(
+    hass: HomeAssistant,
+) -> None:
+    hass.states.async_set(GRID, "on")
+    entry, _calls = await setup_monitor(hass)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    invalid = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        user_input={
+            "grid_entity": GRID,
+            "backup_entity": GRID,
+            "notify_service": "bad service",
+        },
+    )
+    assert invalid["type"] is FlowResultType.FORM
+    assert invalid["errors"] == {
+        "backup_entity": "same_entity",
+        "notify_service": "invalid_notify_service",
+    }
+    assert "battery_runtime_mode" not in invalid["data_schema"].schema
+    assert entry.options == {}
 
 
 async def test_stale_estimate_inputs_stop_producing_a_value(hass: HomeAssistant, freezer) -> None:

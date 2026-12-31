@@ -4,6 +4,85 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## 2.1.0 — 2026-12-31
+
+Battery runtime configuration moves from the integration Options Flow to each Lovelace card,
+with a complete visual editor, independent per-card backend calculation, stricter validation
+and a new original brand icon.
+
+### Added
+
+- Per-card runtime configuration in the card visual editor under **Czas podtrzymania / Backup
+  runtime**, and the same model in card YAML under `runtime:` (`mode: calculated | sensor |
+  disabled`). Every card has independent entities, capacity, reserve and efficiency settings.
+- Dedicated `power_outages/runtime_calculate` WebSocket operation registered once by the
+  integration. The card sends the settings of its instance; the backend reads current states,
+  validates all values and returns a structured result. No JavaScript calculator, no global
+  sensor or config entry per card, no persisted card settings in the integration.
+- Complete editor support: all five automatic-calculation fields (home load, battery SOC,
+  usable capacity kWh, minimum SOC %, efficiency %) on the same screen with no extra
+  confirmation step; localized labels and short explanations; native searchable
+  `ha-entity-picker` selectors in Home Assistant (with native select fallback in standalone
+  environments); numeric min/max/step/unit validation; values restored when reopening the
+  editor; mode switching hides irrelevant fields without discarding stored values.
+- Initial proposals for Deye installations when the preferred entities exist: load
+  `sensor.deye_falownik_load_power`, SOC `sensor.deye_falownik_battery`, capacity 16 kWh,
+  minimum SOC 10 % and efficiency 95 %. Every field can be changed; no identifiers or numbers
+  are runtime fallbacks or hard-coded settings.
+- Backend WebSocket command enforces Home Assistant per-entity read permissions
+  (`filter_entity_ids_by_permission` with `POLICY_READ`); restricted users cannot use it to
+  probe unreadable entity values or metadata — denied entities behave like missing states.
+- New original brand icon: amber lightning bolt in a blue house badge on a deep navy squircle.
+  Exports `custom_components/power_outages/brand/icon.png` (256×256) and `icon@2x.png`
+  (512×512), vector source `docs/branding/power-outages-icon.svg`, high-resolution master
+  `docs/branding/power-outages-icon-1024.png` and preview `docs/images/power-outages-icon-preview.png`.
+  Home Assistant 2026.3+ loads local brand assets automatically; no separate `home-assistant/brands`
+  PR is needed. Marketplace icon sync is handled from the latest GitHub release.
+
+### Changed
+
+- Integration Config Flow is a single form for mains grid, optional backup entity and optional
+  notify service. Options Flow contains only those three integration settings; runtime wizard
+  steps, mode selector and runtime errors were removed from config/options translations.
+- Automatic migration from config entry minor version `3` to `4`: legacy runtime settings are
+  preserved in `entry.data` for the existing `sensor.power_outages_battery_runtime` and old cards
+  (2.0.x compatibility), and removed from `entry.options`. No card is created or modified
+  automatically; no entity, unique ID, archive, service or notification is removed.
+- Backend validation returns precise statuses: `invalid_capacity`, `invalid_min_soc`,
+  `invalid_efficiency`, `soc_below_min`, `invalid_entity`, `invalid_mode`, `no_load`,
+  `not_configured`, `stale`, `unavailable`, `invalid_unit`, `invalid_value`, `disabled` and
+  `ok`. `soc_below_min` yields no value; SOC equal to the reserve yields a valid zero-second
+  runtime. Energy counters (`kWh`, `device_class: energy`) are rejected as load.
+- Runtime results include `valid_until`; the card refreshes at the expiry deadline (5-minute
+  input freshness), debounces input bursts (80 ms), ignores out-of-order responses via a request
+  sequence, shows no old value when stale/unavailable, and cancels debounce/expiry timers and
+  in-flight responses on disconnect. Disabled mode makes zero backend calls and hides the tile,
+  label and runtime placeholder.
+- Card runtime states: `HH:MM:SS`, `Brak obciążenia / No load`, `Nie skonfigurowano / Not
+  configured`, `Brak danych / No data`. Raw backend errors are never displayed.
+- Card header, unified recent-outages panel with `mdi:history` and accessible animated
+  disclosure from 2.0.1 remain unchanged.
+
+### Tests
+
+- New `tests/test_runtime_api.py` covers the WebSocket command, control example, W/kW,
+  invalid units, energy-counting rejection, SOC/min-SOC boundaries, capacity/eff/min boundary,
+  zero load, unavailable/stale inputs, multiple independent configurations and communication
+  errors.
+- Rewritten runtime/legacy tests cover migration preserving legacy sensor and removing runtime
+  from Options Flow, Options Flow schema without runtime fields, legacy sensor compatibility,
+  pure algorithm statuses and discovery helpers.
+- New `tests/test_brand_icon.py` validates PNG dimensions/structure/transparency, contrast and
+  readability on light/dark and at 32 px, SVG source and preview.
+- New `tests/card-runtime.cjs` async Node tests cover config/YAML round-trip, mode visibility,
+  all fields on one screen, suggestions/overrides, validation, persistence and backend result
+  mapping; extended Firefox suite covers 23 token profiles × 12 states × 4 widths = 1,104
+  visual combinations, 11 browser tests including real editor DOM workflow and multi-instance
+  runtime independence.
+- Updated functional card tests, distribution validator and documentation links for 2.1.0.
+
+[2.1.0]: https://github.com/marcpst/ha-power-outages/releases/tag/v2.1.0
+
 ## 2.0.1 — 2026-12-31
 
 UI polish for the header and „Ostatnie awarie” section, explicit runtime modes with conservative

@@ -27,12 +27,12 @@ Power Outages obserwuje zasilanie Twojego domu w Home Assistant. Zapisuje histor
 - Czujnik binarny informujący, czy sieć energetyczna jest dostępna (`on` = zasilanie z sieci, `off` = awaria). Czujnik mocy lub energii w watach albo kWh nie nadaje się do tego celu.
 - Opcjonalnie: czujnik binarny informujący, że dom pracuje z zasilania zapasowego lub baterii.
 - Opcjonalnie: usługa powiadomień dla Twojego telefonu, na przykład `notify.mobile_app_moj_telefon`.
-- Opcjonalnie do kafelka czasu podtrzymania: istniejący sensor czasu podtrzymania albo sensor obciążenia domu, sensor poziomu naładowania magazynu i pojemność użytkowa magazynu. Jednoznaczna para sensorów obciążenia i SOC falownika Deye jest proponowana automatycznie w krokach szacowania; każdą propozycję można zmienić. Szczegóły: [Czas podtrzymania](#czas-podtrzymania).
+- Opcjonalnie do kafelka czasu podtrzymania: istniejący sensor czasu podtrzymania albo sensor obciążenia domu, sensor poziomu naładowania magazynu i pojemność użytkowa magazynu. Czas podtrzymania konfiguruje się osobno dla każdej karty w edytorze karty Lovelace; gdy istnieją jednoznaczne sensory obciążenia i SOC falownika Deye, są one proponowane jako wartości początkowe, a każdą propozycję można zmienić. Szczegóły: [Czas podtrzymania](#czas-podtrzymania).
 
 ### HACS lub Home Assistant Marketplace
 
 1. Otwórz **HACS → Integracje**, znajdź **Power Outages** (albo dodaj `https://github.com/marcpst/ha-power-outages` jako niestandardowe repozytorium typu *Integration*).
-2. Zainstaluj wersję **2.0.1**.
+2. Zainstaluj wersję **2.1.0**.
 3. Uruchom ponownie Home Assistant, jeśli zostaniesz o to poproszony.
 
 ### Instalacja ręczna
@@ -46,41 +46,48 @@ Skopiuj folder `custom_components/power_outages` do folderu `custom_components` 
 3. Wybierz czujnik binarny dostępności sieci energetycznej.
 4. Opcjonalnie wybierz czujnik binarny zasilania zapasowego. Może to być ten sam rodzaj czujnika, którego używasz do sprawdzania, czy dom pracuje z baterii.
 5. Opcjonalnie wpisz usługę powiadomień, na przykład `notify.mobile_app_moj_telefon`. Pozostaw pole puste, aby wyłączyć powiadomienia z integracji Power Outages.
-6. Wybierz tryb czasu podtrzymania: **istniejący sensor**, **automatyczne szacowanie** lub **wyłączone**. Kolejne kroki pokazują tylko pola wymagane w wybranym trybie; opis w sekcji [Czas podtrzymania](#czas-podtrzymania).
-7. Zakończ konfigurację. Historia i encje są gotowe od razu.
+6. Zakończ konfigurację. Historia i encje są gotowe od razu.
 
-Aby później zmienić te ustawienia, otwórz **Ustawienia → Urządzenia i usługi → Power Outages → Konfiguruj**. Zapis nie usuwa historii i nie wymaga usuwania ani ponownego dodawania integracji. Options Flow prowadzi przez te same kroki trybu i sekcji: tryb pracy, obciążenie domu, magazyn energii i parametry obliczeń.
+Options Flow integracji zarządza wyłącznie monitorowanymi encjami sieci i zasilania zapasowego oraz usługą powiadomień. **Czas podtrzymania nie jest tam konfigurowany**: każda karta Lovelace ma własne ustawienia czasu podtrzymania w edytorze karty (zobacz [Czas podtrzymania](#czas-podtrzymania)). Aby później zmienić encje integracji, otwórz **Ustawienia → Urządzenia i usługi → Power Outages → Konfiguruj**. Zapis zachowuje historię i nie wymaga usuwania ani ponownego dodawania integracji.
 
 ## Czas podtrzymania
 
 Kafelek **Czas podtrzymania** (`Backup runtime` w wersji angielskiej) pokazuje, jak długo magazyn energii może podtrzymywać dom przy aktualnym obciążeniu. To szacunek przy obecnym poborze mocy, a nie gwarantowany czas pracy: zmiany obciążenia, zużycie baterii, temperatura, ustawienia rezerwy i zachowanie falownika mogą zmienić rzeczywisty czas.
 
-W **Ustawienia → Urządzenia i usługi → Power Outages → Konfiguruj** (Options Flow) lub podczas dodawania integracji wybierz jeden z trzech trybów:
+Konfiguracja czasu podtrzymania należy do **konkretnej instancji karty** i jest edytowana w wizualnym edytorze Lovelace w sekcji **Czas podtrzymania** (`Backup runtime`), albo w YAML pod kluczem `runtime:`. Oba sposoby korzystają z tego samego modelu danych. Zmiana trybu, encji, pojemności lub parametrów obliczeń w jednej karcie nigdy nie zmienia innej karty. Obliczenie wykonuje integracja przez dedykowaną operację WebSocket `power_outages/runtime_calculate`: karta przekazuje wyłącznie ustawienia tej instancji, a backend odczytuje bieżące stany encji, waliduje wartości i zwraca ustrukturyzowany wynik. W JavaScript nie ma drugiego kalkulatora; nie powstaje też globalny sensor ani wpis konfiguracji dla każdej karty.
 
-1. **Istniejący sensor czasu podtrzymania.** Wskaż sensor, który już podaje czas podtrzymania całego domu (jednostki `s`, `min`, `h` lub `d`). W tym trybie pokazywane jest tylko pole sensora czasu podtrzymania; pola obciążenia, SOC, pojemności i parametrów obliczeń są ukryte. Wartość jest prezentowana bez przeliczania, a kafelek nie ma etykiety szacunku. Wybieraj tylko sensor czasu podtrzymania całego domu, a nie pojedynczego UPS-a ani urządzenia.
-2. **Automatyczne obliczanie.** Integracja oblicza czas podtrzymania z bieżącego obciążenia domu w **W lub kW**, poziomu naładowania magazynu w **%**, **pojemności użytkowej w kWh** podanej przez Ciebie oraz parametrów obliczeń:
-   - **minimalny SOC / rezerwa (%)** — część baterii wyłączona z energii dostępnej (0–100 %, puste lub `0` oznacza brak rezerwy; nigdy nie jest odczytywana z ustawień falownika),
-   - **sprawność przetwarzania energii (%)** — straty konwersji energii użytkowej (`> 0` i `≤ 100 %`; puste lub `100` oznacza brak strat).
+**Trzy tryby.** Wszystkie są dostępne w edytorze karty; przełączenie trybu ukrywa niepotrzebne pola, ale zachowuje pozostałe ustawienia:
 
-   Konfiguracja jest podzielona na osobne kroki: tryb pracy, obciążenie domu, magazyn energii i parametry obliczeń; każde pole ma krótkie wyjaśnienie, a ukryte pola innych trybów nie są wymagane. Dla falownika Deye/Solarman integracja ostrożnie proponuje łączny sensor **Load Power** (`sensor.deye_falownik_load_power`, W, `power`, `measurement`) oraz główny sensor **Battery** SOC (`sensor.deye_falownik_battery`, %, `battery`, `measurement`), gdy każdy z nich można jednoznacznie zidentyfikować. Nigdy nie proponuje energii skumulowanej, importu z sieci, wyjścia UPS, mocy pojedynczych faz, sensorów tylko jednego modułu baterii ani niejednoznacznych sensorów z wielu falowników; każdą propozycję można zmienić.
-3. **Wyłączone.** Kafelek nie jest w ogóle renderowany, nie pojawia się komunikat „Brak danych”, a integracja nie subskrybuje wejść czasu podtrzymania, nie planuje sprawdzeń aktualności i nie oblicza szacunków.
+1. **Istniejący sensor** (`mode: sensor`). Wskaż istniejącą encję podającą czas podtrzymania całego domu (jednostki `s`, `min`, `h` lub `d`, na przykład `sensor.power_outages_battery_runtime`). Pokazywane jest tylko pole sensora czasu podtrzymania. Wartość jest prezentowana bez przeliczania i bez etykiety szacunku. Niedostępne, nieprawidłowe lub nieaktualne dane dają brak wartości.
+2. **Automatyczne obliczanie** (`mode: calculated`). Wszystkie pięć pól pojawia się razem na tym samym ekranie edytora — nie ma dodatkowego kroku zatwierdzania trybu:
+   - **Sensor obciążenia domu** — chwilowa moc czynna w **W lub kW** (zalecane `device_class: power`). Wartość w `kW` jest przeliczana na `W` po stronie backendu. Liczniki energii w `kWh`/`Wh`, energia skumulowana i import z sieci nigdy nie są używane jako obciążenie domu.
+   - **Sensor SOC baterii** — poziom naładowania w **%**, wartość `0–100`.
+   - **Pojemność użytkowa magazynu (kWh)** — większa od `0` i maksymalnie `1000` kWh; pojemność użytkową podajesz samodzielnie.
+   - **Minimalny SOC / rezerwa (%)** — `0–100 %`; nie może przekraczać bieżącego SOC. Gdy bieżący SOC jest niższy od rezerwy, czas nie jest wyświetlany.
+   - **Sprawność przetwarzania (%)** — większa od `0` i maksymalnie `100 %`.
 
-**Obliczenia.** `energia dostępna [kWh] = pojemność użytkowa × (SOC − rezerwa) / 100 × sprawność / 100`, następnie `czas [h] = energia dostępna / bieżące obciążenie [kW]`, prezentowany jako `HH:MM:SS`. Przykład: 16 kWh, 80 % SOC, 10 % rezerwy i 95 % sprawności dają `16 × 70 / 100 × 0,95 = 10,64 kWh`; przy 2 kW to `5,32 h` = **05:19:12**. Szacunek używa tylko bieżących wartości i nie zakłada stałego obciążenia w przyszłości. Pojemność nigdy nie jest zgadywana: wartości Deye w Ah, napięcie nominalne ani szacunek kWh `Battery Capacity` (liczony tylko podczas ładowania/rozładowania) nie są wiarygodną pojemnością użytkową, a wiarygodna encja bezpośredniej energii dostępnej nie jest używana.
+   Każde pole ma krótkie wyjaśnienie. Selektory encji korzystają z wyszukiwalnego selektora Home Assistant i pokazują dostępne encje; pola liczbowe mają zakresy, kroki, jednostki i walidację. Dla instalacji Deye/Solarman edytor proponuje łączny sensor **Load Power** (`sensor.deye_falownik_load_power`, W, `power`, `measurement`), główny sensor **Battery** SOC (`sensor.deye_falownik_battery`, %, `battery`, `measurement`) oraz początkowe wartości liczbowe **16 kWh**, **10 %** i **95 %**, ale tylko wtedy, gdy te preferowane encje istnieją. Propozycje są wartościami początkowymi, a nie zaszytymi ustawieniami ani fallbackami; każde pole można zmienić i wybrać inne encje. W innych instalacjach pola encji pozostają puste, żeby można było wybrać własne sensory.
+3. **Wyłączone** (`mode: disabled`). Kafelek czasu podtrzymania i jego etykieta nie są renderowane, nie pojawia się komunikat „Brak danych”, a karta nie wykonuje żadnych wywołań backendu ani obliczeń związanych z tym mechanizmem. Wybranie **Wyłączone** ukrywa wszystkie pozostałe pola sekcji.
 
-**Sensory Deye.** Do obciążenia domu używaj łącznego sensora chwilowej mocy **Load Power** (`sensor.deye_falownik_load_power`). **Nie** używaj `Today Energy Import` ani żadnego sensora energii w kWh jako obciążenia: energia skumulowana to nie moc. **Nie** zakładaj, że import z sieci równa się obciążeniu domu — `Grid Power` zawiera też ładowanie baterii — i nie używaj `Load UPS Power` (tylko wyjście backup) ani sensorów faz. Używaj głównego sensora SOC baterii (`sensor.deye_falownik_battery`), a nie sensorów pojedynczych modułów. Przykład na danych syntetycznych: obciążenie 1,504 kW, SOC 80 % i 16 kWh pojemności użytkowej — szacunek zmienia się automatycznie wraz ze zmianą obciążenia lub SOC.
+Te same trzy tryby są dostępne w YAML (jeden przykład ze wszystkimi polami obliczeń znajduje się w sekcji [Dodanie karty do dashboardu](#dodanie-karty-do-dashboardu)). Częściowe lub nieznane klucze runtime są odrzucane albo zgłaszane jako brak konfiguracji; żadna niepodana pojemność, rezerwa ani sprawność nie jest zgadywana.
 
-**Aktualność i brak danych.** Bieżące obciążenie i SOC muszą mieć raport z ostatnich **5 minut**; starsze dane są nieaktualne i dają brak wartości. Brakujące, nieznane, niedostępne, ujemne, poza zakresem, źle otagowane jednostkowo lub nieaktualne dane pokazują **—** i **Brak danych**. Zerowe obciążenie domu pokazuje **Brak obciążenia** zamiast nieskończonego czasu. Integracja nigdy nie wymyśla pojemności ani rezerwy. Tworzy jeden sensor `sensor.power_outages_battery_runtime` z atrybutami `mode`, `enabled`, `source`, `status`, `estimate` i danymi wejściowymi; nie duplikuje istniejącego sensora.
+**Obliczenia.** Jeden wspólny algorytm backendu w `custom_components/power_outages/runtime.py` to `energia dostępna [kWh] = pojemność użytkowa × (SOC − rezerwa) / 100 × sprawność / 100` oraz `czas [h] = energia dostępna / bieżące obciążenie [kW]`; wynik jest zwracany w sekundach i prezentowany w karcie jako `HH:MM:SS`. Przykład: 16 kWh, 80 % SOC, 10 % rezerwy, 95 % sprawności i 2 kW dają `16 × (80 − 10) / 100 × 0,95 = 10,64 kWh`; `10,64 / 2 = 5,32 h` = **05:19:12**. Szacunek używa tylko bieżących wartości i nie zakłada stałego obciążenia w przyszłości. Pojemność nigdy nie jest zgadywana: wartości Deye w Ah, napięcie nominalne ani szacunek kWh `Battery Capacity` (liczony tylko podczas ładowania/rozładowania) nie są wiarygodną pojemnością użytkową, a wiarygodna encja bezpośredniej energii dostępnej nie jest używana.
 
-**Praca z sieci i z magazynu.** Gdy dom pracuje z sieci, obliczona wartość to hipotetyczny czas podtrzymania przy bieżącym obciążeniu i jest wyraźnie oznaczona **Szacunek**, a nie rzeczywistym pozostałym czasem pracy. Gdy dom pracuje z magazynu, kafelek pokazuje szacowany pozostały czas wynikający z energii dostępnej. Istniejący sensor czasu podtrzymania jest pokazywany bez etykiety szacunku. Po wyłączeniu funkcji kafelek i jego etykieta nie są renderowane.
+**Sensory Deye.** Do obciążenia domu używaj łącznego sensora chwilowej mocy **Load Power** (`sensor.deye_falownik_load_power`). **Nie** używaj `Today Energy Import` ani żadnego sensora energii w kWh jako obciążenia: energia skumulowana to nie moc. **Nie** zakładaj, że import z sieci równa się obciążeniu domu — `Grid Power` zawiera też ładowanie baterii — i nie używaj `Load UPS Power` (tylko wyjście backup) ani sensorów faz. Używaj głównego sensora SOC baterii (`sensor.deye_falownik_battery`), a nie sensorów pojedynczych modułów.
+
+**Walidacja, aktualność i brak danych.** Backend waliduje każdy parametr i stan encji: obciążenie musi być nieujemną liczbą skończoną w `W`/`kW` (liczniki energii i nieobsługiwane jednostki są odrzucane); SOC musi mieścić się w `0–100 %`; pojemność musi być `> 0` i `≤ 1000 kWh`; minimalny SOC `0–100 %`; sprawność `> 0` i `≤ 100 %`. Wartości `unknown`, `unavailable`, `none`, nieliczbowe, ujemne, poza zakresem lub z błędną jednostką nigdy nie dają czasu. Raporty obciążenia i SOC starsze niż **5 minut** są nieaktualne; karta planuje odświeżenie w chwili wygaśnięcia ważności i czyści starą wartość. Stany kafelka: `HH:MM:SS` dla poprawnego wyniku, **— / Brak obciążenia** dla zerowego obciążenia (nigdy `Infinity` ani `NaN`), **— / Nie skonfigurowano** dla niekompletnej konfiguracji oraz **— / Brak danych** dla danych niedostępnych, nieprawidłowych, nieaktualnych lub błędu komunikacji. Karta nie pokazuje surowych wyjątków backendu. Dotychczasowy sensor `sensor.power_outages_battery_runtime` zostaje zachowany dla kompatybilności: działa z zapisanymi ustawieniami z wersji 2.0.1 i może być wybrany w trybie **Istniejący sensor**.
+
+**Praca z sieci i z magazynu.** Gdy dom pracuje z sieci, obliczona wartość to hipotetyczny czas podtrzymania przy bieżącym obciążeniu i jest wyraźnie oznaczona **Szacunek**, a nie rzeczywistym pozostałym czasem pracy. Gdy dom pracuje z magazynu, kafelek pokazuje szacowany pozostały czas wynikający z energii dostępnej. Istniejący sensor czasu podtrzymania jest pokazywany bez etykiety szacunku.
 
 ## Dodanie karty do dashboardu
 
 1. Otwórz dashboard i wybierz **Edytuj** (ikonę ołówka).
 2. Wybierz **Dodaj kartę**, wyszukaj **Power Outages** i wybierz ją.
 3. Dostosuj opcjonalne ustawienia w edytorze wizualnym: tytuł, język, liczbę wierszy historii, widoczność historii i kompaktowe odstępy.
-4. Zapisz dashboard.
+4. W sekcji **Czas podtrzymania** (`Backup runtime`) wybierz tryb i wypełnij potrzebne pola. Przy automatycznym obliczaniu wszystkie pięć pól pojawia się na jednym ekranie; selektory encji są wyszukiwalne, pola liczbowe mają jednostki i walidację, a zmiany są zapisywane od razu bez dodatkowego zatwierdzania. Ponowne otwarcie edytora przywraca zapisane wartości.
+5. Zapisz dashboard.
 
-Zaawansowani użytkownicy mogą dodać kartę także w YAML:
+Karta jest konfigurowana dla każdej instancji osobno, więc możesz dodać kilka kart z różnymi ustawieniami czasu podtrzymania (np. inną pojemnością magazynu lub innymi sensorami). Zaawansowani użytkownicy mogą dodać kartę w YAML, korzystając z tego samego modelu danych co edytor wizualny:
 
 ```yaml
 type: custom:power-outages-card
@@ -89,9 +96,18 @@ language: auto        # auto | en | pl
 show_history: true
 history_limit: 5      # od 1 do 25 wierszy
 compact: false
+runtime:
+  mode: calculated    # calculated | sensor | disabled
+  load_entity: sensor.deye_falownik_load_power
+  soc_entity: sensor.deye_falownik_battery
+  capacity_kwh: 16
+  min_soc: 10
+  efficiency: 95
+# Istniejący sensor: runtime: {mode: sensor, runtime_entity: sensor.power_outages_battery_runtime}
+# Tryb wyłączony:    runtime: {mode: disabled}
 ```
 
-Jeśli masz więcej niż jedną integrację Power Outages, zobacz [docs/TECHNICAL.md](docs/TECHNICAL.md), aby ustawić własne encje.
+Jeśli masz więcej niż jedną integrację Power Outages lub chcesz nadpisać inną encję, zobacz [docs/TECHNICAL.md](docs/TECHNICAL.md).
 
 ## Wygląd
 
@@ -105,6 +121,8 @@ Karta jest jednym, czytelnym układem w stylu karty PowerWalker UPS:
 - **Ostatnie awarie.** Jeden panel na jednolitym tle z ikoną historii (bez znaku zachęty terminala). Klikalny nagłówek rozwija i zwija sekcję: animowana strzałka wskazuje w dół przy rozwiniętej sekcji i w górę przy zwiniętej, stan początkowy jest rozwinięty, obsługiwane są Enter/Spacja i widoczny fokus klawiatury, atrybuty `aria-expanded`/`aria-controls`, a `prefers-reduced-motion` wyłącza animację. Zwinięcie ukrywa tylko zawartość i zachowuje wczytane dane. Każde zdarzenie zachowuje wiersz **Start** i **Stop** z datami wyrównanymi do lewej w tej samej kolumnie, czas trwania `HH:MM:SS` z etykietami `h / min / s` po prawej oraz pastylkę statusu.
 - **Dostępność zasilania.** Trzy kafelki: dzisiaj, bieżący miesiąc i bieżący rok (nazwy zmieniają się dynamicznie), z podsumowaniem awarii i kolorową kropką statusu. Usunięto poziome paski postępu.
 - **Statystyki awarii.** Trzy kafelki: ostatnia awaria (data i godzina w osobnych wierszach), średni czas (`HH:MM:SS` z etykietami jednostek) oraz łącznie awarie z łącznym czasem pod liczbą.
+
+**Ikona integracji.** Power Outages 2.1.0 dostarcza nową autorską ikonę w stylu ikony aplikacji: świecąca pomarańczowo-złota błyskawica w niebieskiej tarczy w kształcie domu na głębokim granatowym tle zaokrąglonego kwadratu. Home Assistant 2026.3+ automatycznie wczytuje lokalne zasoby marki z `custom_components/power_outages/brand/` (`icon.png` 256×256 i `icon@2x.png` 512×512), więc ikona pojawia się na liście integracji i w Home Assistant po instalacji. Edytowalne źródło wektorowe to [`docs/branding/power-outages-icon.svg`](docs/branding/power-outages-icon.svg), wersja wysokiej rozdzielczości [`docs/branding/power-outages-icon-1024.png`](docs/branding/power-outages-icon-1024.png), a podgląd rozmiarów na jasnym i ciemnym tle [`docs/images/power-outages-icon-preview.png`](docs/images/power-outages-icon-preview.png). Ścieżka ikony Home Assistant Marketplace (`brands.home-assistant.io/marketplace/power_outages/icon.png`) jest zasilana z najnowszego wydania GitHub przez synchronizację Home Assistant; dla obsługiwanych wersji Home Assistant nie jest wymagany osobny PR do repozytorium `home-assistant/brands`. Szczegóły publikacji opisano w [docs/TECHNICAL.md](docs/TECHNICAL.md).
 
 Halcyon jest opcjonalny. Bez niego karta korzysta ze standardowego motywu Home Assistant, w tym z jasnego i ciemnego wariantu. Każdy styl Halcyon ma odpowiednik w standardowym motywie Home Assistant, więc karta pozostaje czytelna z dowolnym motywem. Na wąskich kartach kafelki dostępności i statystyk układają się w jedną kolumnę, a daty w historii mieszczą się bez przewijania.
 
@@ -139,7 +157,7 @@ Sprawdź, czy wybrane czujniki są dostępne w Home Assistant i podają wartośc
 
 **Kafelek czasu podtrzymania pokazuje „Brak danych” zamiast czasu.**
 
-Integracja nigdy nie wymyśla danych. Sensor obciążenia lub magazynu może być niedostępny albo nieznany, jednostka może być nieobsługiwana, może brakować pojemności, wartość może być poza zakresem albo raport obciążenia/SOC może być starszy niż 5 minut (nieaktualny). Otwórz **Konfiguruj** i sprawdź wybrane encje oraz wartości. Jeśli kafelek w ogóle się nie pojawia, tryb czasu podtrzymania jest **Wyłączony** — włącz istniejący sensor albo automatyczne obliczanie w **Konfiguruj**.
+Backend nigdy nie wymyśla danych. Sensor obciążenia lub magazynu może być niedostępny albo nieznany, jednostka może być nieobsługiwana, może brakować pojemności, wartość może być poza zakresem, minimalny SOC może przekraczać bieżący SOC albo raport obciążenia/SOC może być starszy niż 5 minut (nieaktualny). Otwórz edytor karty, sekcję **Czas podtrzymania** (`Backup runtime`), i sprawdź wybrane encje oraz parametry tej karty. Jeśli kafelek w ogóle się nie pojawia, tryb czasu podtrzymania tej karty jest **Wyłączony** — wybierz **Istniejący sensor** albo **Automatyczne obliczanie** w edytorze karty. Jeśli kafelek pokazuje **Nie skonfigurowano**, uzupełnij wszystkie wymagane pola automatycznego obliczania (encję obciążenia, encję SOC i pojemność użytkową).
 
 **Kafelek czasu podtrzymania pokazuje „Brak obciążenia”.**
 
@@ -147,7 +165,7 @@ Sensor obciążenia domu podaje zero watów, więc nie ma aktualnego poboru, prz
 
 **Które sensory Deye wybrać do szacowania?**
 
-Użyj `sensor.deye_falownik_load_power` dla obciążenia domu (łączna moc W wszystkich faz, `measurement`) oraz `sensor.deye_falownik_battery` dla SOC (%, `battery`, `measurement`). Nie używaj `today_energy_import` ani innych sensorów energii w kWh jako obciążenia, importu z sieci (obejmuje też ładowanie baterii), `load_ups_power` (tylko wyjście backup) ani sensorów pojedynczych modułów, np. `battery_1`. Pojemność użytkową w kWh wpisz samodzielnie. W **Konfiguruj → Automatyczne obliczanie** jednoznaczne sensory Deye obciążenia i SOC są proponowane automatycznie; każde pole możesz zmienić.
+Użyj `sensor.deye_falownik_load_power` dla obciążenia domu (łączna moc W wszystkich faz, `measurement`) oraz `sensor.deye_falownik_battery` dla SOC (%, `battery`, `measurement`). Nie używaj `today_energy_import` ani innych sensorów energii w kWh jako obciążenia, importu z sieci (obejmuje też ładowanie baterii), `load_ups_power` (tylko wyjście backup) ani sensorów pojedynczych modułów, np. `battery_1`. Pojemność użytkową w kWh wpisz samodzielnie. W edytorze karty tryb **Automatyczne obliczanie** proponuje te jednoznaczne sensory Deye oraz początkowe wartości 16 kWh / 10 % / 95 %, gdy encje istnieją; każde pole możesz zmienić i wybrać inne encje.
 
 **Czy czas podtrzymania jest gwarantowany?**
 
@@ -171,7 +189,7 @@ Automatycznie w pamięci Home Assistant. Pozostaje zachowana po restarcie, prze�
 
 ## Aktualizacja
 
-Zaktualizuj Power Outages przez HACS lub Home Assistant Marketplace albo zastąp folder integracji przy instalacji ręcznej. Uruchom ponownie Home Assistant, jeśli zostaniesz o to poproszony. Historia, ustawienia i identyfikatory encji są zachowywane między aktualizacjami. Istniejąca konfiguracja jest automatycznie migrowana do wersji 2.0.1: wpis z sensorem czasu podtrzymania nadal go używa, wpis z danymi szacowania nadal szacuje, a wpis bez konfiguracji czasu podtrzymania przechodzi w tryb **Wyłączony** (kafelek ukryty). Tryb możesz zmienić w dowolnym momencie w **Konfiguruj**, bez usuwania integracji.
+Zaktualizuj Power Outages przez HACS lub Home Assistant Marketplace albo zastąp folder integracji przy instalacji ręcznej. Uruchom ponownie Home Assistant, jeśli zostaniesz o to poproszony. Historia, ustawienia i identyfikatory encji są zachowywane między aktualizacjami; ponowne dodawanie integracji nie jest potrzebne. Migracja 2.1.0 zachowuje dotychczasowe ustawienia czasu podtrzymania w wpisie konfiguracji, dzięki czemu istniejący sensor `sensor.power_outages_battery_runtime` oraz stare karty bez sekcji `runtime` nadal działają, a jednocześnie usuwa ustawienia czasu podtrzymania z **Konfiguruj** (Options Flow). Istniejące karty nie są modyfikowane automatycznie. Aby korzystać z nowego obliczania per karta, otwórz każdą kartę w edytorze wizualnym, wybierz tryb w sekcji **Czas podtrzymania** (`Backup runtime`) i zapisz; karty pozostawione bez zmian nadal wyświetlają dotychczasowy sensor integracji.
 
 ## Podziękowania
 

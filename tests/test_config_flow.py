@@ -83,14 +83,13 @@ async def test_user_flow_creates_entry_and_normalizes_notify(hass: HomeAssistant
         "grid_entity": "binary_sensor.example_grid",
         "backup_entity": "binary_sensor.example_backup",
         "notify_service": "mobile_app_example",
-        "battery_runtime_mode": "disabled",
-        "runtime_entity": "",
-        "load_power_entity": "",
-        "battery_soc_entity": "",
-        "battery_capacity_kwh": None,
-        "battery_min_soc": None,
-        "battery_efficiency": None,
     }
+    assert entry.options == {}
+    assert entry.minor_version == 4
+    # New entries have no runtime configuration in the integration; the
+    # legacy integration runtime sensor stays disabled until a card configures
+    # its own backend calculation.
+    assert entry.runtime_data.battery_runtime_mode == "disabled"
     assert entry.unique_id == "binary_sensor.example_grid"
     await hass.async_block_till_done()
     assert entry.state is config_entries.ConfigEntryState.LOADED
@@ -113,13 +112,6 @@ async def test_user_flow_allows_optional_fields(hass: HomeAssistant, freezer) ->
         "grid_entity": "binary_sensor.only_grid",
         "backup_entity": "",
         "notify_service": "",
-        "battery_runtime_mode": "disabled",
-        "runtime_entity": "",
-        "load_power_entity": "",
-        "battery_soc_entity": "",
-        "battery_capacity_kwh": None,
-        "battery_min_soc": None,
-        "battery_efficiency": None,
     }
     await hass.async_block_till_done()
     assert hass.states.get("binary_sensor.power_outages_backup_power").state == "unavailable"
@@ -320,13 +312,6 @@ async def test_options_flow_reconfigures_entities_and_preserves_history(
         "grid_entity": new_grid,
         "backup_entity": new_backup,
         "notify_service": "replacement_phone",
-        "battery_runtime_mode": "disabled",
-        "runtime_entity": "",
-        "load_power_entity": "",
-        "battery_soc_entity": "",
-        "battery_capacity_kwh": None,
-        "battery_min_soc": None,
-        "battery_efficiency": None,
     }
     await hass.async_block_till_done()
     assert entry.state is config_entries.ConfigEntryState.LOADED

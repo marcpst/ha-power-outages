@@ -69,6 +69,10 @@ REQUIRED_SCENARIOS = {
     "runtime_no_load",
     "runtime_disabled",
     "degraded",
+    "runtime_calculated",
+    "runtime_not_configured",
+    "runtime_communication_error",
+    "runtime_sensor_mode",
 }
 
 
@@ -395,20 +399,126 @@ def _active_outage_scenario() -> dict:
     return {"states": states}
 
 
-def _runtime_no_load_scenario() -> dict:
+def _runtime_input_states() -> dict:
     states = _base_states()
-    states["sensor.power_outages_battery_runtime"] = _state(
-        "unknown", source="estimate", status="no_load", estimate=True, mode="estimate", enabled=True
+    states["sensor.synthetic_house_load"] = _state(
+        "2000", unit_of_measurement="W", device_class="power", state_class="measurement"
     )
-    return {"states": states}
+    states["sensor.synthetic_battery_soc"] = _state(
+        "80", unit_of_measurement="%", device_class="battery", state_class="measurement"
+    )
+    states["sensor.synthetic_house_runtime"] = _state("48", unit_of_measurement="min")
+    return states
+
+
+def _calculated_config(**overrides) -> dict:
+    runtime = {
+        "mode": "calculated",
+        "load_entity": "sensor.synthetic_house_load",
+        "soc_entity": "sensor.synthetic_battery_soc",
+        "capacity_kwh": 16,
+        "min_soc": 10,
+        "efficiency": 95,
+    }
+    runtime.update(overrides)
+    return {"runtime": runtime}
+
+
+def _runtime_no_load_scenario() -> dict:
+    return {
+        "states": _runtime_input_states(),
+        "config": _calculated_config(),
+        "runtime": {
+            "result": {
+                "mode": "calculated",
+                "enabled": True,
+                "status": "no_load",
+                "value": None,
+                "source": "estimate",
+                "estimate": True,
+                "load_power_w": 0,
+                "valid_until": None,
+            }
+        },
+    }
 
 
 def _runtime_disabled_scenario() -> dict:
     states = _base_states()
-    states["sensor.power_outages_battery_runtime"] = _state(
-        "unknown", source="none", status="disabled", estimate=False, mode="disabled", enabled=False
-    )
-    return {"states": states}
+    # Even a legacy runtime sensor value must not be displayed when this card
+    # explicitly disables the runtime feature.
+    return {"states": states, "config": {"runtime": {"mode": "disabled"}}}
+
+
+def _runtime_calculated_scenario() -> dict:
+    return {
+        "states": _runtime_input_states(),
+        "config": _calculated_config(),
+        "runtime": {
+            "result": {
+                "mode": "calculated",
+                "enabled": True,
+                "status": "ok",
+                "value": 19152,
+                "source": "estimate",
+                "estimate": True,
+                "load_power_w": 2000,
+                "soc_percent": 80,
+                "available_energy_wh": 10640,
+                "capacity_kwh": 16,
+                "min_soc_percent": 10,
+                "efficiency_percent": 95,
+                "valid_until": None,
+            }
+        },
+    }
+
+
+def _runtime_not_configured_scenario() -> dict:
+    return {
+        "states": _runtime_input_states(),
+        "config": _calculated_config(capacity_kwh=None),
+        "runtime": {
+            "result": {
+                "mode": "calculated",
+                "enabled": True,
+                "status": "not_configured",
+                "value": None,
+                "source": "estimate",
+                "estimate": True,
+                "valid_until": None,
+            }
+        },
+    }
+
+
+def _runtime_communication_error_scenario() -> dict:
+    return {
+        "states": _runtime_input_states(),
+        "config": _calculated_config(),
+        "runtime": {"error": "synthetic websocket failure"},
+    }
+
+
+def _runtime_sensor_mode_scenario() -> dict:
+    return {
+        "states": _runtime_input_states(),
+        "config": {
+            "runtime": {"mode": "sensor", "runtime_entity": "sensor.synthetic_house_runtime"}
+        },
+        "runtime": {
+            "result": {
+                "mode": "sensor",
+                "enabled": True,
+                "status": "ok",
+                "value": 2880,
+                "source": "runtime_entity",
+                "runtime_entity": "sensor.synthetic_house_runtime",
+                "estimate": False,
+                "valid_until": None,
+            }
+        },
+    }
 
 
 def _degraded_scenario() -> dict:
@@ -435,6 +545,10 @@ def _scenarios() -> dict:
         "runtime_no_load": _runtime_no_load_scenario(),
         "runtime_disabled": _runtime_disabled_scenario(),
         "degraded": _degraded_scenario(),
+        "runtime_calculated": _runtime_calculated_scenario(),
+        "runtime_not_configured": _runtime_not_configured_scenario(),
+        "runtime_communication_error": _runtime_communication_error_scenario(),
+        "runtime_sensor_mode": _runtime_sensor_mode_scenario(),
     }
 
 
@@ -472,6 +586,51 @@ METRICS_JS = r"""
   window.addEventListener("error", (e) => errors.push(String(e.message || e.error || "error")));
   window.addEventListener("unhandledrejection", (e) => errors.push(String(e.reason || "rejection")));
 
+  // Minimal test double for Home Assistant's native searchable entity picker.
+  // It implements the public ha-entity-picker interface used by the editor
+  // (hass, value, includeDomains, label and value-changed events) so the real
+  // editor DOM workflow can be exercised in standalone Firefox.
+  if (!customElements.get("ha-entity-picker")) {
+    class MockEntityPicker extends HTMLElement {
+      constructor() {
+        super();
+        this.attachShadow({ mode: "open" });
+        this._hass = null;
+        this._value = "";
+        this._domains = [];
+        this._label = "";
+      }
+      connectedCallback() { this._render(); }
+      set hass(value) { this._hass = value; this._render(); }
+      get hass() { return this._hass; }
+      set value(value) { this._value = typeof value === "string" ? value : ""; this._render(); }
+      get value() { return this._value; }
+      set includeDomains(value) { this._domains = Array.isArray(value) ? value : []; this._render(); }
+      get includeDomains() { return this._domains; }
+      set label(value) { this._label = typeof value === "string" ? value : ""; this._render(); }
+      get label() { return this._label; }
+      _render() {
+        if (!this.shadowRoot) return;
+        const states = (this._hass && this._hass.states) || {};
+        const ids = Object.keys(states)
+          .filter((id) => id.startsWith("sensor.") && (!this._domains.length || this._domains.includes(id.split(".")[0])))
+          .sort();
+        if (!this.shadowRoot.querySelector("input")) {
+          this.shadowRoot.innerHTML = '<label style="display:flex;flex-direction:column;gap:4px"><span class="mock-picker-label"></span><input type="search" list="mock-picker-list" autocomplete="off" style="width:100%;box-sizing:border-box"><datalist id="mock-picker-list"></datalist></label>';
+          const input = this.shadowRoot.querySelector("input");
+          input.addEventListener("change", () => {
+            this._value = input.value || "";
+            this.dispatchEvent(new CustomEvent("value-changed", { detail: { value: this._value }, bubbles: true, composed: true }));
+          });
+        }
+        this.shadowRoot.querySelector(".mock-picker-label").textContent = this._label;
+        this.shadowRoot.querySelector("datalist").innerHTML = ids.map((id) => `<option value="${id}"></option>`).join("");
+        this.shadowRoot.querySelector("input").value = this._value;
+      }
+    }
+    customElements.define("ha-entity-picker", MockEntityPicker);
+  }
+
   function frames() { return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))); }
   function applyProfile(name) {
     for (const prop of applied) document.documentElement.style.removeProperty(prop);
@@ -485,16 +644,31 @@ METRICS_JS = r"""
       applied.push(prop);
     }
   }
-  function applyScenario(name) {
+  async function applyScenario(name) {
     const scenario = scenarios[name];
     const config = Object.assign({}, baseConfig, scenario.config || {});
     card.setConfig(config);
-    card.hass = {
+    const hass = {
       states: JSON.parse(JSON.stringify(scenario.states)),
       language: "pl",
       locale: { language: "pl" },
       config: { time_zone: "Europe/Warsaw" },
     };
+    if (scenario.runtime) {
+      hass.callWS = () => {
+        if (scenario.runtime.error) return Promise.reject(new Error(scenario.runtime.error));
+        return Promise.resolve(JSON.parse(JSON.stringify(scenario.runtime.result)));
+      };
+    }
+    card.hass = hass;
+    if (config.runtime && config.runtime.mode !== "disabled") {
+      // Tests verify the debounce separately in Node; force the same WS path
+      // immediately so every theme/width combo renders the backend result.
+      if (card._runtimeDebounceTimer !== null) card._clearRuntimeTimers();
+      card._scheduleRuntimeEvaluation(0);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      await frames();
+    }
   }
   function parseColor(text) {
     if (!text) return null;
@@ -804,6 +978,8 @@ METRICS_JS = r"""
       runtimeActive: root.querySelector('[data-role="battery-runtime"]')?.getAttribute("data-active") || "",
       runtimeState: root.querySelector('[data-role="battery-runtime"]')?.getAttribute("data-state") || "",
       runtimeSource: root.querySelector('[data-role="battery-runtime"]')?.getAttribute("data-source") || "",
+      runtimeMode: root.querySelector('[data-role="battery-runtime"]')?.getAttribute("data-mode") || "",
+      runtimeEstimate: root.querySelector('[data-role="battery-runtime"]')?.getAttribute("data-estimate") || "",
       runtimeText: textOf(root.querySelector('[data-role="battery-runtime"]')),
       runtimeClock: root.querySelector(".po-runtime-clock")?.getAttribute("aria-label") || "",
       runtimeClockMetrics: clockMetrics(root.querySelector(".po-runtime-clock")),
@@ -958,6 +1134,234 @@ METRICS_JS = r"""
     input.blur();
     return { root: styleOf(editor.shadowRoot.querySelector(".po-editor"), ["color", "fontFamily", "fontSize"]), fieldLabel: styleOf(editor.shadowRoot.querySelector(".po-field"), ["color", "fontSize"]), focused };
   }
+  function editorSnapshot(editor) {
+    const root = editor.shadowRoot;
+    const q = (sel) => root.querySelector(sel);
+    const pickers = [...root.querySelectorAll("ha-entity-picker[data-runtime-field]")].map((picker) => ({
+      field: picker.dataset.runtimeField,
+      hasHass: Boolean(picker.hass && picker.hass.states),
+      domains: Array.isArray(picker.includeDomains) ? picker.includeDomains.slice() : [],
+      label: picker.label || "",
+      value: picker.value || "",
+      inputValue: picker.shadowRoot && picker.shadowRoot.querySelector("input")
+        ? picker.shadowRoot.querySelector("input").value
+        : null,
+      optionCount: picker.shadowRoot && picker.shadowRoot.querySelector("datalist")
+        ? picker.shadowRoot.querySelector("datalist").querySelectorAll("option").length
+        : 0,
+    }));
+    const numbers = [...root.querySelectorAll("[data-runtime-kind='number']")].map((input) => ({
+      field: input.dataset.runtimeField,
+      value: input.value,
+      min: input.getAttribute("min"),
+      max: input.getAttribute("max"),
+      step: input.getAttribute("step"),
+      placeholder: input.getAttribute("placeholder"),
+    }));
+    const fields = [...root.querySelectorAll("[data-runtime-field]")].map((el) => el.dataset.runtimeField);
+    const section = q(".po-runtime-section");
+    const editorRoot = q(".po-editor");
+    return {
+      hasSection: Boolean(section),
+      heading: textOf(q(".po-editor-section-title")),
+      modeValue: q("#po-runtime-mode") ? q("#po-runtime-mode").value : "",
+      modeOptions: q("#po-runtime-mode") ? [...q("#po-runtime-mode").options].map((o) => o.value) : [],
+      modeOptionLabels: q("#po-runtime-mode") ? [...q("#po-runtime-mode").options].map((o) => textOf(o)) : [],
+      pickers,
+      numbers,
+      fields,
+      fieldCount: fields.length,
+      sectionText: textOf(section),
+      hasSubmitOrNext: Boolean(q("button[type='submit'], .po-runtime-next, [data-action='next']")),
+      config: JSON.parse(JSON.stringify(editor.getConfig())),
+      editorOverflow: Boolean(section && editorRoot && (section.scrollWidth > section.clientWidth + 1 || editorRoot.scrollWidth > editorRoot.clientWidth + 1)),
+    };
+  }
+
+  async function exerciseEditor() {
+    const host = document.createElement("div");
+    editorStage.appendChild(host);
+    const editor = document.createElement("power-outages-card-editor");
+    host.appendChild(editor);
+    const events = [];
+    editor.addEventListener("config-changed", (event) => events.push(JSON.parse(JSON.stringify(event.detail.config))));
+    const states = JSON.parse(JSON.stringify(scenarios.runtime_calculated.states));
+    states["sensor.deye_falownik_load_power"] = { state: "1504", attributes: { friendly_name: "Deye Load Power", unit_of_measurement: "W", device_class: "power", state_class: "measurement" }, last_changed: "2026-12-31T10:00:00.000Z", last_updated: "2026-12-31T10:00:00.000Z", last_reported: "2026-12-31T10:00:00.000Z" };
+    states["sensor.deye_falownik_battery"] = { state: "80", attributes: { friendly_name: "Deye Battery", unit_of_measurement: "%", device_class: "battery", state_class: "measurement" }, last_changed: "2026-12-31T10:00:00.000Z", last_updated: "2026-12-31T10:00:00.000Z", last_reported: "2026-12-31T10:00:00.000Z" };
+    const hass = { states, language: "pl", locale: { language: "pl" }, config: { time_zone: "Europe/Warsaw" } };
+    editor.setConfig({ title: "Synthetic editor", language: "pl", show_history: true, history_limit: 5, compact: false });
+    editor.hass = hass;
+    await frames();
+    const initial = editorSnapshot(editor);
+
+    // Switch to automatic calculation directly on the same screen.
+    let modeSelect = editor.shadowRoot.querySelector("#po-runtime-mode");
+    modeSelect.value = "calculated";
+    modeSelect.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+    await frames();
+    const calculated = editorSnapshot(editor);
+    const calcEventCount = events.length;
+
+    // Change both entity pickers through real DOM value-changed events.
+    for (const [field, value] of [["load_entity", "sensor.custom_house_load"], ["soc_entity", "sensor.custom_battery_soc"]]) {
+      const picker = editor.shadowRoot.querySelector(`ha-entity-picker[data-runtime-field='${field}']`);
+      const input = picker.shadowRoot.querySelector("input");
+      input.value = value;
+      input.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+      await frames();
+    }
+    // Change numeric inputs through real change events; invalid value is rejected first.
+    const setNumber = async (field, value) => {
+      const input = editor.shadowRoot.querySelector(`[data-runtime-kind='number'][data-runtime-field='${field}']`);
+      input.focus();
+      input.value = value;
+      input.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+      await frames();
+      return { validity: input.validationMessage || "", value: input.value };
+    };
+    const invalidCapacity = await setNumber("capacity_kwh", "0");
+    const invalidEventCount = events.length;
+    const invalidConfig = JSON.parse(JSON.stringify(editor.getConfig()));
+    const capacityInput = editor.shadowRoot.querySelector("[data-runtime-kind='number'][data-runtime-field='capacity_kwh']");
+    capacityInput.focus();
+    await new Promise((resolve) => setTimeout(resolve, 260));
+    await frames();
+    const numberFocus = {
+      active: editor.shadowRoot.activeElement === capacityInput,
+      outlineStyle: getComputedStyle(capacityInput).outlineStyle,
+      outlineWidth: getComputedStyle(capacityInput).outlineWidth,
+      outlineOffset: getComputedStyle(capacityInput).outlineOffset,
+      outlineColor: getComputedStyle(capacityInput).outlineColor,
+    };
+    await setNumber("capacity_kwh", "10");
+    await setNumber("min_soc", "20");
+    await setNumber("efficiency", "90");
+    const edited = editorSnapshot(editor);
+
+    // Re-open the saved config in a fresh editor: values must be restored.
+    const host2 = document.createElement("div");
+    editorStage.appendChild(host2);
+    const reopened = document.createElement("power-outages-card-editor");
+    host2.appendChild(reopened);
+    reopened.setConfig(JSON.parse(JSON.stringify(editor.getConfig())));
+    reopened.hass = hass;
+    await frames();
+    const reopenedSnapshot = editorSnapshot(reopened);
+
+    // Sensor and disabled modes hide irrelevant fields but keep stored values.
+    modeSelect = reopened.shadowRoot.querySelector("#po-runtime-mode");
+    modeSelect.value = "sensor";
+    modeSelect.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+    await frames();
+    const sensorMode = editorSnapshot(reopened);
+    modeSelect = reopened.shadowRoot.querySelector("#po-runtime-mode");
+    modeSelect.value = "disabled";
+    modeSelect.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+    await frames();
+    const disabledMode = editorSnapshot(reopened);
+    modeSelect = reopened.shadowRoot.querySelector("#po-runtime-mode");
+    modeSelect.value = "calculated";
+    modeSelect.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
+    await frames();
+    const backToCalculated = editorSnapshot(reopened);
+
+    // Narrow viewport: runtime section must not overflow the editor.
+    editorStage.style.width = "380px";
+    await frames();
+    const narrow = editorSnapshot(editor);
+    editorStage.style.width = "";
+
+    return {
+      initial,
+      calculated,
+      calcEventCount,
+      edited,
+      eventsCount: events.length,
+      invalidCapacity,
+      invalidEventCount,
+      invalidConfig,
+      numberFocus,
+      reopened: reopenedSnapshot,
+      sensorMode,
+      disabledMode,
+      backToCalculated,
+      narrow,
+      lastEventConfig: events.length ? events[events.length - 1] : null,
+    };
+  }
+
+  async function exerciseRuntimeCards() {
+    const host = document.createElement("div");
+    host.id = "runtime-stage";
+    host.style.width = "820px";
+    host.style.maxWidth = "100%";
+    host.style.margin = "24px auto 0";
+    document.body.appendChild(host);
+    const calls = [];
+    const baseStates = JSON.parse(JSON.stringify(scenarios.runtime_calculated.states));
+    const makeHass = (label, loadValue, socValue, result, fail) => {
+      const states = JSON.parse(JSON.stringify(baseStates));
+      states["sensor.house_a_load"] = { state: loadValue, attributes: { unit_of_measurement: "W", device_class: "power" }, last_updated: "2026-12-31T10:00:00.000Z" };
+      states["sensor.house_a_soc"] = { state: socValue, attributes: { unit_of_measurement: "%", device_class: "battery" }, last_updated: "2026-12-31T10:00:00.000Z" };
+      return {
+        states,
+        language: "pl",
+        locale: { language: "pl" },
+        config: { time_zone: "Europe/Warsaw" },
+        callWS: (payload) => {
+          calls.push({ label, payload: JSON.parse(JSON.stringify(payload)) });
+          if (fail) return Promise.reject(new Error("synthetic transport error"));
+          return Promise.resolve(JSON.parse(JSON.stringify(result)));
+        },
+      };
+    };
+    const configA = { runtime: { mode: "calculated", load_entity: "sensor.house_a_load", soc_entity: "sensor.house_a_soc", capacity_kwh: 16, min_soc: 10, efficiency: 95 } };
+    const configB = { runtime: { mode: "calculated", load_entity: "sensor.house_a_load", soc_entity: "sensor.house_a_soc", capacity_kwh: 10, min_soc: 20, efficiency: 90 } };
+    const cardA = document.createElement("power-outages-card");
+    const cardB = document.createElement("power-outages-card");
+    const cardError = document.createElement("power-outages-card");
+    const cardDisabled = document.createElement("power-outages-card");
+    for (const el of [cardA, cardB, cardError, cardDisabled]) host.appendChild(el);
+    cardA.setConfig(Object.assign({ title: "Card A" }, configA));
+    cardB.setConfig(Object.assign({ title: "Card B" }, configB));
+    cardError.setConfig(Object.assign({ title: "Card error" }, configA));
+    cardDisabled.setConfig({ title: "Card disabled", runtime: { mode: "disabled" } });
+    const resultA = { mode: "calculated", enabled: true, status: "ok", value: 19152, source: "estimate", estimate: true, valid_until: null };
+    const resultB = { mode: "calculated", enabled: true, status: "ok", value: 25920, source: "estimate", estimate: true, valid_until: null };
+    cardA.hass = makeHass("A", "2000", "80", resultA, false);
+    cardB.hass = makeHass("B", "500", "60", resultB, false);
+    cardError.hass = makeHass("error", "2000", "80", resultA, true);
+    cardDisabled.hass = makeHass("disabled", "2000", "80", resultA, false);
+    await new Promise((resolve) => setTimeout(resolve, 140));
+    await frames();
+    const snapshot = (el) => {
+      const root = el.shadowRoot;
+      const tile = root.querySelector('[data-role="battery-runtime"]');
+      return {
+        title: textOf(root.querySelector(".po-title")),
+        hasTile: Boolean(tile),
+        state: tile ? tile.getAttribute("data-state") : "",
+        mode: tile ? tile.getAttribute("data-mode") : "",
+        estimate: tile ? tile.getAttribute("data-estimate") : "",
+        clock: root.querySelector(".po-runtime-clock") ? root.querySelector(".po-runtime-clock").getAttribute("aria-label") : "",
+        tag: textOf(root.querySelector(".po-runtime-tag")),
+        text: textOf(tile),
+      };
+    };
+    const before = { a: snapshot(cardA), b: snapshot(cardB), error: snapshot(cardError), disabled: snapshot(cardDisabled) };
+    const callsBeforeDisable = calls.length;
+    cardA.setConfig(Object.assign({ title: "Card A" }, configA, { runtime: { mode: "disabled" } }));
+    await new Promise((resolve) => setTimeout(resolve, 140));
+    await frames();
+    const afterDisable = { a: snapshot(cardA), b: snapshot(cardB), callsAdded: calls.length - callsBeforeDisable };
+    return {
+      before,
+      afterDisable,
+      calls,
+      errors: errors.slice(),
+    };
+  }
+
   async function run() {
     const records = [];
     const profileNames = Object.keys(profiles);
@@ -968,7 +1372,7 @@ METRICS_JS = r"""
       for (const width of widths) {
         stage.style.width = width + "px";
         for (const scenario of scenarioNames) {
-          applyScenario(scenario);
+          await applyScenario(scenario);
           await frames();
           const root = card.shadowRoot;
           const record = {
@@ -986,16 +1390,18 @@ METRICS_JS = r"""
     }
     applyProfile("halcyon-modern-dark");
     stage.style.width = "820px";
-    applyScenario("healthy");
+    await applyScenario("healthy");
     await frames();
     const editor = await measureEditor();
-    return { records, editor, errors, profileCount: profileNames.length, scenarioNames };
+    const editorRuntime = await exerciseEditor();
+    const runtimeCards = await exerciseRuntimeCards();
+    return { records, editor, editorRuntime, runtimeCards, errors, profileCount: profileNames.length, scenarioNames };
   }
   window.__PO_TEST_HOOK__ = {
     prepHover: async (profile, scenario, width, selector) => {
       applyProfile(profile);
       stage.style.width = width + "px";
-      applyScenario(scenario);
+      await applyScenario(scenario);
       await frames();
       window.scrollTo(0, 0);
       const el = card.shadowRoot.querySelector(selector);
@@ -1015,7 +1421,7 @@ METRICS_JS = r"""
     prepareDisclosure: async (profile, scenario, width) => {
       applyProfile(profile);
       stage.style.width = width + "px";
-      applyScenario(scenario);
+      await applyScenario(scenario);
       await frames();
       // Let the history toggle's 160ms theme transition settle before sampling.
       await new Promise((resolve) => setTimeout(resolve, 260));
@@ -1607,6 +2013,61 @@ def test_all_profiles_widths_and_states_render_without_overflow_or_clipping(
                 failures.append(
                     f"{label}: disabled runtime changed availability values {layout['periodValues']}"
                 )
+        elif scenario == "runtime_calculated":
+            if layout["runtimeActive"] != "true" or layout["activeTiles"] != 1:
+                failures.append(f"{label}: calculated runtime tile should be active")
+            if layout["runtimeState"] != "ok" or layout["runtimeMode"] != "calculated":
+                failures.append(
+                    f"{label}: calculated runtime state/mode {layout['runtimeState']!r}/{layout['runtimeMode']!r}"
+                )
+            if layout["runtimeSource"] != "estimate" or layout["runtimeEstimate"] != "true":
+                failures.append(f"{label}: calculated runtime must be marked as estimate")
+            if layout["runtimeTag"] != "Szacunek" or layout["runtimeClock"] != "05:19:12":
+                failures.append(
+                    f"{label}: calculated runtime tile {layout['runtimeTag']!r}/{layout['runtimeClock']!r}"
+                )
+            if layout["lastDate"] != "30.06.2026" or layout["periodValues"] != [
+                "100,00%",
+                "99,42%",
+                "98,91%",
+            ]:
+                failures.append(f"{label}: calculated runtime altered other card sections")
+        elif scenario == "runtime_sensor_mode":
+            if layout["runtimeActive"] != "true" or layout["activeTiles"] != 1:
+                failures.append(f"{label}: sensor-mode runtime tile should be active")
+            if layout["runtimeState"] != "ok" or layout["runtimeMode"] != "sensor":
+                failures.append(
+                    f"{label}: sensor-mode runtime state/mode {layout['runtimeState']!r}/{layout['runtimeMode']!r}"
+                )
+            if layout["runtimeSource"] != "runtime_entity" or layout["runtimeEstimate"] != "false":
+                failures.append(f"{label}: sensor mode must not be marked as estimate")
+            if layout["runtimeTag"] != "" or layout["runtimeClock"] != "00:48:00":
+                failures.append(
+                    f"{label}: sensor-mode runtime tile {layout['runtimeTag']!r}/{layout['runtimeClock']!r}"
+                )
+        elif scenario == "runtime_not_configured":
+            if layout["runtimeActive"] != "false" or layout["activeTiles"] != 0:
+                failures.append(f"{label}: incomplete runtime config must not highlight tiles")
+            if layout["runtimeState"] != "not_configured":
+                failures.append(f"{label}: not-configured runtime state {layout['runtimeState']!r}")
+            if (
+                "Nie skonfigurowano" not in layout["runtimeText"]
+                or "—" not in layout["runtimeText"]
+            ):
+                failures.append(
+                    f"{label}: not-configured message missing: {layout['runtimeText']!r}"
+                )
+        elif scenario == "runtime_communication_error":
+            if layout["runtimeActive"] != "false" or layout["activeTiles"] != 0:
+                failures.append(f"{label}: communication error must not highlight tiles")
+            if layout["runtimeState"] != "communication_error":
+                failures.append(f"{label}: communication error state {layout['runtimeState']!r}")
+            if "Brak danych" not in layout["runtimeText"] or "—" not in layout["runtimeText"]:
+                failures.append(
+                    f"{label}: communication error placeholder missing: {layout['runtimeText']!r}"
+                )
+            if "synthetic websocket failure" in layout["runtimeText"]:
+                failures.append(f"{label}: raw backend error leaked into the card")
         elif scenario == "unavailable":
             if layout["activeTiles"] != 0:
                 failures.append(f"{label}: unavailable state must not highlight tiles")
@@ -1788,7 +2249,14 @@ def test_runtime_and_average_clocks_align_units_under_digits(browser_metrics: di
             continue
         layout = rec["layout"]
         label = f"{rec['profile']} {rec['width']}px {rec['scenario']}"
-        if rec["scenario"] in ("healthy", "active_outage", "runtime_no_load", "unavailable"):
+        if rec["scenario"] in (
+            "healthy",
+            "active_outage",
+            "runtime_no_load",
+            "unavailable",
+            "runtime_calculated",
+            "runtime_sensor_mode",
+        ):
             runtime = layout.get("runtimeClockMetrics")
             if runtime:
                 for part in runtime["parts"]:
@@ -1797,7 +2265,7 @@ def test_runtime_and_average_clocks_align_units_under_digits(browser_metrics: di
                         or abs(part["digitsCenter"] - part["labelCenter"]) > 1.2
                     ):
                         failures.append(f"{label}: runtime unit {part['label']!r} misaligned")
-            elif rec["scenario"] == "healthy":
+            elif rec["scenario"] in ("healthy", "runtime_calculated", "runtime_sensor_mode"):
                 failures.append(f"{label}: runtime clock metrics missing")
         average = layout["averageClock"]
         if rec["scenario"] == "healthy" and average:
@@ -3031,3 +3499,216 @@ def test_active_outage_and_hover_focus_styles_follow_halcyon(browser_metrics: di
     assert _first_family(editor["root"]["fontFamily"]) == _first_family(
         _token(modern_dark, "halcyon-font")
     )
+
+
+def test_visual_editor_runtime_workflow_and_accessibility(browser_metrics: dict) -> None:
+    """Real Firefox DOM interaction with the complete visual editor runtime section.
+
+    Home Assistant's native ha-entity-picker is represented by a test double
+    implementing its public property/event interface; native mode and numeric
+    controls are exercised through real DOM events.
+    """
+    result = browser_metrics.get("editorRuntime") or {}
+    assert result, "editor runtime workflow results missing"
+    assert browser_metrics.get("errors") == []
+
+    initial = result["initial"]
+    assert initial["hasSection"] is True
+    assert initial["heading"] == "Czas podtrzymania"
+    assert initial["modeOptions"] == ["sensor", "calculated", "disabled"]
+    assert initial["modeOptionLabels"] == [
+        "Istniejący sensor",
+        "Automatyczne obliczanie",
+        "Wyłączone",
+    ]
+    assert initial["modeValue"] == "sensor"
+    assert initial["fields"] == ["mode", "runtime_entity"]
+    assert initial["hasSubmitOrNext"] is False
+    runtime_picker = initial["pickers"][0]
+    assert runtime_picker["field"] == "runtime_entity"
+    assert runtime_picker["hasHass"] is True
+    assert runtime_picker["domains"] == ["sensor"]
+    assert runtime_picker["label"] == "Sensor czasu podtrzymania"
+    assert runtime_picker["value"] == "sensor.power_outages_battery_runtime"
+    assert runtime_picker["optionCount"] >= 10
+    assert initial["config"].get("runtime") is None
+    assert initial["config"]["title"] == "Synthetic editor"
+
+    calculated = result["calculated"]
+    assert calculated["modeValue"] == "calculated"
+    assert calculated["modeOptionLabels"] == [
+        "Istniejący sensor",
+        "Automatyczne obliczanie",
+        "Wyłączone",
+    ]
+    assert calculated["fields"] == [
+        "mode",
+        "load_entity",
+        "soc_entity",
+        "capacity_kwh",
+        "min_soc",
+        "efficiency",
+    ]
+    assert calculated["hasSubmitOrNext"] is False
+    assert result["calcEventCount"] == 1
+    assert calculated["config"]["runtime"]["mode"] == "calculated"
+    assert calculated["config"]["runtime"]["load_entity"] == "sensor.deye_falownik_load_power"
+    assert calculated["config"]["runtime"]["soc_entity"] == "sensor.deye_falownik_battery"
+    assert calculated["config"]["runtime"]["capacity_kwh"] == 16
+    assert calculated["config"]["runtime"]["min_soc"] == 10
+    assert calculated["config"]["runtime"]["efficiency"] == 95
+    assert calculated["config"]["title"] == "Synthetic editor"
+    pickers = {picker["field"]: picker for picker in calculated["pickers"]}
+    assert set(pickers) == {"load_entity", "soc_entity"}
+    assert pickers["load_entity"]["hasHass"] is True
+    assert pickers["load_entity"]["domains"] == ["sensor"]
+    assert pickers["load_entity"]["label"] == "Sensor obciążenia domu"
+    assert pickers["load_entity"]["value"] == "sensor.deye_falownik_load_power"
+    assert pickers["load_entity"]["inputValue"] == "sensor.deye_falownik_load_power"
+    assert pickers["load_entity"]["optionCount"] >= 10
+    assert pickers["soc_entity"]["label"] == "Sensor SOC baterii"
+    assert pickers["soc_entity"]["value"] == "sensor.deye_falownik_battery"
+    numbers = {item["field"]: item for item in calculated["numbers"]}
+    assert set(numbers) == {"capacity_kwh", "min_soc", "efficiency"}
+    assert [numbers[field]["value"] for field in ("capacity_kwh", "min_soc", "efficiency")] == [
+        "16",
+        "10",
+        "95",
+    ]
+    assert numbers["capacity_kwh"]["min"] == "0.01"
+    assert numbers["capacity_kwh"]["max"] == "1000"
+    assert numbers["capacity_kwh"]["step"] == "0.1"
+    assert numbers["min_soc"]["min"] == "0"
+    assert numbers["min_soc"]["max"] == "100"
+    assert numbers["efficiency"]["max"] == "100"
+    for label in (
+        "Pojemność użytkowa magazynu (kWh)",
+        "Minimalny SOC / rezerwa (%)",
+        "Sprawność przetwarzania (%)",
+        "Chwilowe obciążenie domu w W lub kW",
+        "Poziom naładowania baterii w %",
+        "Rezerwa pozostawiana w baterii",
+        "Sprawność systemu większa od 0",
+    ):
+        assert label in calculated["sectionText"]
+
+    assert result["invalidCapacity"]["validity"]
+    assert result["invalidConfig"]["runtime"]["capacity_kwh"] == 16
+    assert result["invalidEventCount"] == result["calcEventCount"] + 2
+    focus = result["numberFocus"]
+    assert focus["active"] is True
+    assert focus["outlineStyle"] == "solid"
+    assert focus["outlineWidth"] == "2px"
+    assert focus["outlineOffset"] == "2px"
+    assert focus["outlineColor"] not in ("", "rgba(0, 0, 0, 0)", "transparent")
+
+    edited = result["edited"]["config"]["runtime"]
+    assert edited["mode"] == "calculated"
+    assert edited["load_entity"] == "sensor.custom_house_load"
+    assert edited["soc_entity"] == "sensor.custom_battery_soc"
+    assert edited["capacity_kwh"] == 10
+    assert edited["min_soc"] == 20
+    assert edited["efficiency"] == 90
+    assert result["eventsCount"] == 6
+    assert result["lastEventConfig"]["type"] == "custom:power-outages-card"
+    assert result["lastEventConfig"]["title"] == "Synthetic editor"
+
+    reopened = result["reopened"]
+    assert reopened["modeValue"] == "calculated"
+    assert reopened["config"]["runtime"] == edited
+    reopened_pickers = {picker["field"]: picker for picker in reopened["pickers"]}
+    assert reopened_pickers["load_entity"]["value"] == "sensor.custom_house_load"
+    assert reopened_pickers["load_entity"]["inputValue"] == "sensor.custom_house_load"
+    assert reopened_pickers["soc_entity"]["value"] == "sensor.custom_battery_soc"
+    reopened_numbers = {item["field"]: item["value"] for item in reopened["numbers"]}
+    assert reopened_numbers == {"capacity_kwh": "10", "min_soc": "20", "efficiency": "90"}
+
+    sensor_mode = result["sensorMode"]
+    assert sensor_mode["modeValue"] == "sensor"
+    assert sensor_mode["fields"] == ["mode", "runtime_entity"]
+    assert sensor_mode["config"]["runtime"]["mode"] == "sensor"
+    assert sensor_mode["config"]["runtime"]["load_entity"] == "sensor.custom_house_load"
+    assert sensor_mode["config"]["runtime"]["capacity_kwh"] == 10
+
+    disabled_mode = result["disabledMode"]
+    assert disabled_mode["modeValue"] == "disabled"
+    assert disabled_mode["fields"] == ["mode"]
+    assert disabled_mode["pickers"] == []
+    assert disabled_mode["numbers"] == []
+    assert "Kafelek czasu podtrzymania jest ukryty" in disabled_mode["sectionText"]
+    assert disabled_mode["config"]["runtime"]["mode"] == "disabled"
+    assert disabled_mode["config"]["runtime"]["capacity_kwh"] == 10
+
+    back = result["backToCalculated"]
+    assert back["modeValue"] == "calculated"
+    assert back["fields"] == calculated["fields"]
+    assert {p["field"]: p["value"] for p in back["pickers"]} == {
+        "load_entity": "sensor.custom_house_load",
+        "soc_entity": "sensor.custom_battery_soc",
+    }
+    assert {item["field"]: item["value"] for item in back["numbers"]} == {
+        "capacity_kwh": "10",
+        "min_soc": "20",
+        "efficiency": "90",
+    }
+    assert result["narrow"]["editorOverflow"] is False
+
+
+def test_real_browser_multiple_runtime_cards_are_independent(browser_metrics: dict) -> None:
+    result = browser_metrics.get("runtimeCards") or {}
+    assert result, "runtime card interaction results missing"
+    assert result.get("errors") == []
+    before = result["before"]
+    assert before["a"] == {
+        "title": "Card A",
+        "hasTile": True,
+        "state": "ok",
+        "mode": "calculated",
+        "estimate": "true",
+        "clock": "05:19:12",
+        "tag": "Szacunek",
+        "text": before["a"]["text"],
+    }
+    assert "05h:19min:12s" in before["a"]["text"]
+    assert before["b"] == {
+        "title": "Card B",
+        "hasTile": True,
+        "state": "ok",
+        "mode": "calculated",
+        "estimate": "true",
+        "clock": "07:12:00",
+        "tag": "Szacunek",
+        "text": before["b"]["text"],
+    }
+    assert "07h:12min:00s" in before["b"]["text"]
+    assert before["error"]["hasTile"] is True
+    assert before["error"]["state"] == "communication_error"
+    assert "Brak danych" in before["error"]["text"]
+    assert "synthetic transport error" not in before["error"]["text"]
+    assert before["disabled"]["title"] == "Card disabled"
+    assert before["disabled"]["hasTile"] is False
+    assert before["disabled"]["clock"] == ""
+    assert before["disabled"]["text"] == ""
+    by_label = {}
+    for call in result["calls"]:
+        by_label.setdefault(call["label"], []).append(call["payload"])
+    assert set(by_label) == {"A", "B", "error"}
+    assert len(by_label["A"]) == len(by_label["B"]) == len(by_label["error"]) == 1
+    assert by_label["A"][0] == {
+        "type": "power_outages/runtime_calculate",
+        "mode": "calculated",
+        "load_entity": "sensor.house_a_load",
+        "soc_entity": "sensor.house_a_soc",
+        "capacity_kwh": 16,
+        "min_soc": 10,
+        "efficiency": 95,
+    }
+    assert by_label["B"][0]["capacity_kwh"] == 10
+    assert by_label["B"][0]["min_soc"] == 20
+    assert by_label["B"][0]["efficiency"] == 90
+    after = result["afterDisable"]
+    assert after["a"]["hasTile"] is False
+    assert after["a"]["clock"] == ""
+    assert after["b"]["clock"] == before["b"]["clock"]
+    assert after["b"]["text"] == before["b"]["text"]
+    assert after["callsAdded"] == 0

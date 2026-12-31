@@ -89,7 +89,7 @@ function count(haystack, needle) {
 // ---------------------------------------------------------------------------
 // Registration & metadata
 // ---------------------------------------------------------------------------
-ok(I.VERSION === pkg.version && pkg.version === "2.0.1", "runtime version matches package.json");
+ok(I.VERSION === pkg.version && pkg.version === "2.1.0", "runtime version matches package.json");
 ok(I.CARD_TYPE === "power-outages-card" && I.EDITOR_TYPE === "power-outages-card-editor", "custom element names");
 equal(definedElements.map(([name]) => name), ["power-outages-card", "power-outages-card-editor"], "custom elements registered");
 ok(context.window.customCards.length === 1, "customCards entry registered");
@@ -97,7 +97,8 @@ ok(context.window.customCards[0].type === "power-outages-card" && context.window
 equal(Object.keys(I.STRINGS.en).sort(), Object.keys(I.STRINGS.pl).sort(), "translation keys match between languages");
 equal(Object.keys(I.ROLE_KEYS).length, 23, "23 integration roles mapped");
 ok(I.ROLE_KEYS.battery_runtime[0] === "sensor" && I.ROLE_KEYS.battery_runtime[1] === "battery_runtime", "battery runtime role mapped");
-ok(!source.includes("PGE") && !source.includes("Deye"), "no vendor-specific references in the card");
+ok(!source.includes("PGE"), "no installation-specific PGE references in the card");
+ok(!source.includes("available_Wh =") && !source.includes("runtime_seconds ="), "card does not implement the backend runtime formula");
 
 // ---------------------------------------------------------------------------
 // Pure helpers
@@ -680,7 +681,7 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
     "sensor.power_outages_battery_runtime": state("unknown", { source: "none", status: "not_configured", estimate: false }),
   }), {}, NOW).vm.runtime;
   equal(notConfigured.available, false, "unconfigured runtime is unavailable");
-  equal(notConfigured.message, "Brak danych", "unconfigured runtime message");
+  equal(notConfigured.message, "Nie skonfigurowano", "unconfigured runtime message");
 }
 
 // ---------------------------------------------------------------------------
@@ -841,7 +842,8 @@ equal(literalColors, ["#2b8a5f", "#2f6fa8", "#96721f", "#c6453f"], "hard-coded c
 ok(/:hover/.test(css) && /:focus-visible/.test(css), "hover and keyboard focus states are styled");
 ok(/--po-focus:\s*var\(--halcyon-accent-text/.test(css), "focus indicator uses Halcyon accent text token with fallback");
 ok(!/--halcyon-(?:font|text|surface|on|grid|accent)/.test(jsSource), "JavaScript does not detect or require Halcyon");
-ok(!/\bfetch\s*\(|XMLHttpRequest|EventSource|new WebSocket|\.callService\s*\(|\.callWS\s*\(/.test(source), "card is read-only with no network or service calls");
+ok(!/\bfetch\s*\(|XMLHttpRequest|EventSource|new WebSocket|\.callService\s*\(/.test(source), "card makes no direct network or service calls");
+ok(source.includes('RUNTIME_WS_TYPE = "power_outages/runtime_calculate"') && source.includes("hass.callWS("), "card uses the dedicated runtime WebSocket command");
 ok(!/^\s*(?:import|export)\s/m.test(source) && !/\brequire\s*\(/.test(source), "distribution has no imports or runtime dependencies");
 
 // ---------------------------------------------------------------------------

@@ -17,6 +17,12 @@ RUNTIME_STATUS_NOT_CONFIGURED = "not_configured"
 RUNTIME_STATUS_UNAVAILABLE = "unavailable"
 RUNTIME_STATUS_INVALID_UNIT = "invalid_unit"
 RUNTIME_STATUS_INVALID_VALUE = "invalid_value"
+RUNTIME_STATUS_INVALID_CAPACITY = "invalid_capacity"
+RUNTIME_STATUS_INVALID_MIN_SOC = "invalid_min_soc"
+RUNTIME_STATUS_INVALID_EFFICIENCY = "invalid_efficiency"
+RUNTIME_STATUS_SOC_BELOW_MIN = "soc_below_min"
+RUNTIME_STATUS_INVALID_ENTITY = "invalid_entity"
+RUNTIME_STATUS_INVALID_MODE = "invalid_mode"
 RUNTIME_STATUS_NO_LOAD = "no_load"
 RUNTIME_STATUS_DISABLED = "disabled"
 RUNTIME_STATUS_STALE = "stale"
@@ -39,6 +45,7 @@ LOAD_UNIT_WATTS: dict[str, float] = {
 SOC_UNIT = "%"
 DEFAULT_MIN_SOC_PERCENT = 0.0
 DEFAULT_EFFICIENCY_PERCENT = 100.0
+MAX_RUNTIME_CAPACITY_KWH = 1000.0
 
 _MISSING_STATES = frozenset({"", "unknown", "unavailable", "none"})
 
@@ -159,9 +166,9 @@ def estimate_runtime(
     load_unit: str | None,
     soc_value: Any,
     soc_unit: str | None,
-    capacity_kwh: float | None,
-    min_soc_percent: float | None = None,
-    efficiency_percent: float | None = None,
+    capacity_kwh: Any,
+    min_soc_percent: Any = None,
+    efficiency_percent: Any = None,
     load_reported_at: Any = None,
     soc_reported_at: Any = None,
     now: Any = None,
@@ -170,7 +177,7 @@ def estimate_runtime(
     """Estimate the remaining hold-up time from stored energy and current load.
 
     ``seconds = available energy [Wh] / load [W] * 3600`` where the available
-    energy is ``capacity [kWh] * 1000 * max(0, SOC - reserve) / 100 * efficiency``.
+    energy is ``capacity [kWh] * 1000 * (SOC - reserve) / 100 * efficiency / 100``.
     Every failure mode returns ``value=None`` with a machine-readable status.
     """
     result: dict[str, Any] = {
@@ -187,26 +194,28 @@ def estimate_runtime(
     if capacity_kwh is None:
         return result
     capacity = parse_state_number(capacity_kwh)
-    if capacity is None or capacity <= 0:
-        result["status"] = RUNTIME_STATUS_INVALID_VALUE
+    if capacity is None or capacity <= 0 or capacity > MAX_RUNTIME_CAPACITY_KWH:
+        result["status"] = RUNTIME_STATUS_INVALID_CAPACITY
         return result
     result["capacity_kwh"] = capacity
 
     min_soc = (
-        DEFAULT_MIN_SOC_PERCENT if min_soc_percent is None else parse_state_number(min_soc_percent)
+        DEFAULT_MIN_SOC_PERCENT
+        if min_soc_percent in (None, "")
+        else parse_state_number(min_soc_percent)
     )
     if min_soc is None or min_soc < 0 or min_soc > 100:
-        result["status"] = RUNTIME_STATUS_INVALID_VALUE
+        result["status"] = RUNTIME_STATUS_INVALID_MIN_SOC
         return result
     result["min_soc_percent"] = min_soc
 
     efficiency = (
         DEFAULT_EFFICIENCY_PERCENT
-        if efficiency_percent is None
+        if efficiency_percent in (None, "")
         else parse_state_number(efficiency_percent)
     )
     if efficiency is None or efficiency <= 0 or efficiency > 100:
-        result["status"] = RUNTIME_STATUS_INVALID_VALUE
+        result["status"] = RUNTIME_STATUS_INVALID_EFFICIENCY
         return result
     result["efficiency_percent"] = efficiency
 
@@ -228,11 +237,15 @@ def estimate_runtime(
         result["status"] = RUNTIME_STATUS_STALE
         return result
 
+    if soc < min_soc:
+        result["status"] = RUNTIME_STATUS_SOC_BELOW_MIN
+        return result
+
     if load_watts == 0:
         result["status"] = RUNTIME_STATUS_NO_LOAD
         return result
 
-    usable_fraction = max(0.0, (soc - min_soc) / 100.0)
+    usable_fraction = (soc - min_soc) / 100.0
     available_wh = capacity * 1000.0 * usable_fraction * (efficiency / 100.0)
     seconds = available_wh / load_watts * 3600.0
     if not math.isfinite(seconds):

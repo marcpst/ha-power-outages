@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "power_outages"
 NAME = "Power Outages"
-VERSION = "2.0.1"
+VERSION = "2.1.0"
 
 CONF_GRID_ENTITY = "grid_entity"
 CONF_BACKUP_ENTITY = "backup_entity"
@@ -25,13 +25,27 @@ RUNTIME_MODE_ESTIMATE = "estimate"
 RUNTIME_MODES = (RUNTIME_MODE_DISABLED, RUNTIME_MODE_SENSOR, RUNTIME_MODE_ESTIMATE)
 DEFAULT_BATTERY_RUNTIME_MODE = RUNTIME_MODE_DISABLED
 
+# Per-card runtime modes used by the Lovelace card configuration and the
+# dedicated WebSocket calculation command. The integration no longer stores
+# these settings; the values above remain only for legacy runtime sensor
+# compatibility with pre-2.1.0 entries.
+CARD_RUNTIME_MODE_SENSOR = "sensor"
+CARD_RUNTIME_MODE_CALCULATED = "calculated"
+CARD_RUNTIME_MODE_DISABLED = "disabled"
+CARD_RUNTIME_MODES = (
+    CARD_RUNTIME_MODE_SENSOR,
+    CARD_RUNTIME_MODE_CALCULATED,
+    CARD_RUNTIME_MODE_DISABLED,
+)
+WS_TYPE_RUNTIME_CALCULATE = "power_outages/runtime_calculate"
+
 # Optional battery runtime settings; absent keys in older entries use these defaults.
 MAX_BATTERY_CAPACITY_KWH = 1000.0
 DEFAULT_MIN_SOC_PERCENT = 0.0
 DEFAULT_EFFICIENCY_PERCENT = 100.0
 
 CONFIG_ENTRY_VERSION = 1
-CONFIG_ENTRY_MINOR_VERSION = 3
+CONFIG_ENTRY_MINOR_VERSION = 4
 
 # Detection timings (seconds) preserved from the reference implementation.
 START_CONFIRM_DELAY = 10

@@ -29,6 +29,7 @@ from .frontend import (
     async_schedule_frontend_registration,
 )
 from .manager import OutageManager, infer_runtime_mode
+from .runtime_api import async_register_runtime_api
 from .services import async_register_services
 
 PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.BINARY_SENSOR]
@@ -53,11 +54,17 @@ _RUNTIME_DEFAULTS: dict[str, object] = {
 
 
 async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Backfill battery runtime options and infer the mode for older entries.
+    """Preserve legacy runtime settings and detach them from entry options.
 
-    Pre-2.0.1 entries had no explicit mode. A configured runtime sensor maps to
-    ``sensor``, any estimate input maps to ``estimate`` and an untouched entry
-    maps to ``disabled`` (no tile, no subscriptions, no computations).
+    Version 2.0.1 stored runtime settings in config entry data/options and used
+    them for the integration-level battery runtime sensor. Version 2.1.0 moves
+    configuration to per-card settings in the Lovelace editor, but the existing
+    runtime sensor and old cards must keep working. Legacy runtime keys are
+    therefore retained in ``entry.data`` (read-only compatibility for the
+    sensor) and removed from ``entry.options`` so the Options Flow no longer
+    carries a competing runtime configuration. Pre-2.0.1 entries get their
+    runtime mode inferred from the old values exactly as before. No values are
+    copied into a card automatically.
     """
     if entry.version != CONFIG_ENTRY_VERSION:
         return False
@@ -65,11 +72,19 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         merged = {**entry.data, **entry.options}
         data = dict(entry.data)
         for key, default in _RUNTIME_DEFAULTS.items():
-            data.setdefault(key, default)
-        if not merged.get(CONF_BATTERY_RUNTIME_MODE):
-            data[CONF_BATTERY_RUNTIME_MODE] = infer_runtime_mode(merged)
+            if key == CONF_BATTERY_RUNTIME_MODE:
+                value = merged.get(key) or infer_runtime_mode(merged)
+            else:
+                value = merged.get(key, default)
+            data[key] = value
+        options = {
+            key: value for key, value in entry.options.items() if key not in _RUNTIME_DEFAULTS
+        }
         hass.config_entries.async_update_entry(
-            entry, data=data, minor_version=CONFIG_ENTRY_MINOR_VERSION
+            entry,
+            data=data,
+            options=options,
+            minor_version=CONFIG_ENTRY_MINOR_VERSION,
         )
     return True
 
@@ -78,6 +93,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     """Register domain services and prepare runtime storage."""
     hass.data.setdefault(DOMAIN, {}).setdefault("entries", {})
     async_register_services(hass)
+    async_register_runtime_api(hass)
     return True
 
 
