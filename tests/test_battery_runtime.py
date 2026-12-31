@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -13,7 +12,7 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.power_outages import discovery, runtime
+from custom_components.power_outages import runtime
 from custom_components.power_outages.const import (
     CONF_BATTERY_CAPACITY_KWH,
     CONF_BATTERY_EFFICIENCY,
@@ -553,7 +552,7 @@ async def test_runtime_sensor_uses_the_existing_update_mechanism(hass: HomeAssis
 
 
 # ---------------------------------------------------------------------------
-# Pure estimation example, freshness and Deye discovery
+# Pure estimation example and freshness
 # ---------------------------------------------------------------------------
 
 
@@ -602,186 +601,6 @@ def test_estimate_rejects_stale_load_or_soc() -> None:
         None,
         "stale",
     )
-
-
-def _deye_state(
-    entity_id: str,
-    state: str,
-    *,
-    unit: str,
-    device_class: str,
-    state_class: str = "measurement",
-    friendly_name: str | None = None,
-) -> SimpleNamespace:
-    return SimpleNamespace(
-        entity_id=entity_id,
-        state=state,
-        attributes={
-            "unit_of_measurement": unit,
-            "device_class": device_class,
-            "state_class": state_class,
-            "friendly_name": friendly_name or "",
-        },
-    )
-
-
-def _deye_fixture_states() -> list[Any]:
-    prefix = "sensor.deye_falownik"
-    return [
-        _deye_state(
-            f"{prefix}_load_power",
-            "1504",
-            unit="W",
-            device_class="power",
-            friendly_name="Deye - Falownik Load Power",
-        ),
-        _deye_state(f"{prefix}_load_l1_power", "302", unit="W", device_class="power"),
-        _deye_state(f"{prefix}_load_l2_power", "183", unit="W", device_class="power"),
-        _deye_state(f"{prefix}_load_l3_power", "1019", unit="W", device_class="power"),
-        _deye_state(
-            f"{prefix}_load_ups_power",
-            "14",
-            unit="W",
-            device_class="power",
-            friendly_name="Deye - Falownik Load UPS Power",
-        ),
-        _deye_state(
-            f"{prefix}_grid_power",
-            "1504",
-            unit="W",
-            device_class="power",
-            friendly_name="Deye - Falownik Grid Power",
-        ),
-        _deye_state(f"{prefix}_external_power", "1504", unit="W", device_class="power"),
-        _deye_state(f"{prefix}_internal_power", "14", unit="W", device_class="power"),
-        _deye_state(f"{prefix}_power", "0", unit="W", device_class="power"),
-        _deye_state(f"{prefix}_pv_power", "0", unit="W", device_class="power"),
-        _deye_state(f"{prefix}_battery_power", "86", unit="W", device_class="power"),
-        _deye_state(
-            f"{prefix}_today_energy_import",
-            "12.4",
-            unit="kWh",
-            device_class="energy",
-            state_class="total_increasing",
-        ),
-        _deye_state(
-            f"{prefix}_today_load_consumption",
-            "11.3",
-            unit="kWh",
-            device_class="energy",
-            state_class="total_increasing",
-        ),
-        _deye_state(
-            f"{prefix}_battery_capacity",
-            "unknown",
-            unit="kWh",
-            device_class="energy_storage",
-        ),
-        _deye_state(
-            f"{prefix}_battery",
-            "100",
-            unit="%",
-            device_class="battery",
-            friendly_name="Deye - Falownik Battery",
-        ),
-        _deye_state(
-            f"{prefix}_battery_1",
-            "100",
-            unit="%",
-            device_class="battery",
-            friendly_name="Deye - Falownik Battery 1",
-        ),
-        SimpleNamespace(
-            entity_id="number.deye_falownik_battery_capacity",
-            state="314",
-            attributes={
-                "unit_of_measurement": "Ah",
-                "friendly_name": "Deye - Falownik Battery Capacity",
-            },
-        ),
-    ]
-
-
-def test_discovery_selects_load_power_and_primary_battery_soc() -> None:
-    suggestions = discovery.suggest_runtime_entities(_deye_fixture_states())
-    assert suggestions.load_power_entity == "sensor.deye_falownik_load_power"
-    assert suggestions.battery_soc_entity == "sensor.deye_falownik_battery"
-    assert suggestions.as_dict() == {
-        "load_power_entity": "sensor.deye_falownik_load_power",
-        "battery_soc_entity": "sensor.deye_falownik_battery",
-    }
-
-
-def test_discovery_accepts_kw_load_power() -> None:
-    states = [
-        _deye_state("sensor.deye_load_power", "1.5", unit="kW", device_class="power"),
-        _deye_state("sensor.deye_battery", "75", unit="%", device_class="battery"),
-    ]
-    suggestions = discovery.suggest_runtime_entities(states)
-    assert suggestions.load_power_entity == "sensor.deye_load_power"
-    assert suggestions.battery_soc_entity == "sensor.deye_battery"
-
-
-def test_discovery_never_uses_cumulative_energy_or_non_load_sensors() -> None:
-    states = [
-        _deye_state(
-            "sensor.deye_today_energy_import",
-            "12.4",
-            unit="kWh",
-            device_class="energy",
-            state_class="total_increasing",
-        ),
-        _deye_state(
-            "sensor.deye_today_load_consumption",
-            "11.3",
-            unit="kWh",
-            device_class="energy",
-            state_class="total_increasing",
-        ),
-        _deye_state("sensor.deye_grid_power", "1504", unit="W", device_class="power"),
-        _deye_state("sensor.deye_load_ups_power", "14", unit="W", device_class="power"),
-        _deye_state("sensor.deye_load_l1_power", "302", unit="W", device_class="power"),
-        _deye_state("sensor.deye_battery", "80", unit="%", device_class="battery"),
-    ]
-    suggestions = discovery.suggest_runtime_entities(states)
-    assert suggestions.load_power_entity is None
-    assert suggestions.battery_soc_entity == "sensor.deye_battery"
-
-
-def test_discovery_rejects_wrong_semantics_units_and_non_deye_devices() -> None:
-    states = [
-        _deye_state(
-            "sensor.deye_load_power",
-            "1504",
-            unit="W",
-            device_class="power",
-            state_class="total_increasing",
-        ),
-        _deye_state("sensor.deye_battery", "80", unit="W", device_class="battery"),
-        _deye_state("sensor.other_inverter_load_power", "1000", unit="W", device_class="power"),
-        _deye_state("sensor.other_inverter_battery", "80", unit="%", device_class="battery"),
-    ]
-    suggestions = discovery.suggest_runtime_entities(states)
-    assert suggestions.load_power_entity is None
-    assert suggestions.battery_soc_entity is None
-
-
-def test_discovery_is_conservative_with_multiple_families_and_pack_only_soc() -> None:
-    two_inverters = [
-        _deye_state("sensor.deye_a_load_power", "1000", unit="W", device_class="power"),
-        _deye_state("sensor.deye_a_battery", "80", unit="%", device_class="battery"),
-        _deye_state("sensor.deye_b_load_power", "900", unit="W", device_class="power"),
-        _deye_state("sensor.deye_b_battery", "70", unit="%", device_class="battery"),
-    ]
-    assert discovery.suggest_runtime_entities(two_inverters) == discovery.RuntimeSuggestions()
-    pack_only = [
-        _deye_state("sensor.deye_load_power", "1000", unit="W", device_class="power"),
-        _deye_state("sensor.deye_battery_1", "80", unit="%", device_class="battery"),
-        _deye_state("sensor.deye_battery_2", "80", unit="%", device_class="battery"),
-    ]
-    suggestions = discovery.suggest_runtime_entities(pack_only)
-    assert suggestions.load_power_entity == "sensor.deye_load_power"
-    assert suggestions.battery_soc_entity is None
 
 
 # ---------------------------------------------------------------------------

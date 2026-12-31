@@ -56,58 +56,82 @@ for (const retired of ["po-brand", "po-subtitle", "po-status-strip", "po-meter",
   check(!source.includes(retired), `retired card element removed: ${retired}`);
 }
 check(source.includes('power_pill_grid: "Praca z sieci"') && source.includes('power_pill_grid: "Running on grid"'), "grid operation pill strings in both languages");
-check(source.includes('runtime_label: "Czas podtrzymania"') && source.includes('runtime_label: "Backup runtime"'), "battery runtime tile label in both languages");
+check(source.includes('runtime_label: "Czas zasilania z magazynu"') && source.includes('runtime_label: "Battery backup time"'), "battery runtime tile label in both languages");
 check(source.includes('stat_last: "Ostatnio"') && source.includes('stat_average: "Średnio"') && source.includes('stat_total: "Łącznie"'), "Polish statistics labels");
 check(source.includes('runtime_no_load: "Brak obciążenia"') && source.includes('runtime_no_data: "Brak danych"'), "runtime empty-state messages");
-check(source.includes('runtime_not_configured: "Nie skonfigurowano"') && source.includes('runtime_not_configured: "Not configured"'), "not-configured runtime message in both languages");
-check(source.includes('status === "disabled"') && source.includes('vm.runtime.visible'), "disabled runtime mode hides the tile");
+check(source.includes('runtime_not_configured: "Brak danych"') && source.includes('runtime_not_configured: "No data"'), "not-configured runtime message in both languages");
+check(source.includes("runtimeDisabledData()") && source.includes("vm.runtime.visible"), "disabled runtime mode hides the tile");
 for (const marker of [
-  'const RUNTIME_MODES = ["sensor", "calculated", "disabled"];',
+  'const RUNTIME_SCHEMA_VERSION = 3;',
   'const RUNTIME_WS_TYPE = "power_outages/runtime_calculate";',
+  'const SETTINGS_GET_WS_TYPE = "power_outages/settings_get";',
+  'const SETTINGS_SAVE_WS_TYPE = "power_outages/settings_save";',
   'function normalizeRuntimeConfig(',
+  'function normalizeNotificationConfig(',
   'function runtimeRequestPayload(',
   'function runtimeDataFromBackend(',
+  'function defaultRuntimeConfig(',
+  'function newSocNotification(',
   'disconnectedCallback()',
   'clearTimeout(',
   'data-section="runtime"',
-  'data-runtime-field="mode"',
+  'data-section="notifications"',
   'data-runtime-field="${field}"',
   'this._entityField(',
   'this._selectField(',
   'this._numberField(',
   '"runtime_entity",',
+  '"capacity_source"',
+  '"capacity_value"',
+  '"soc_entity"',
+  '"min_soc_source"',
+  '"max_soc_source"',
+  '"load_entity"',
   'ha-entity-picker',
-  'runtimeWithProposals',
-  'RUNTIME_PROFILE_FALLBACK',
-  'CAPACITY_SOURCES',
-  'SOC_SOURCES',
-  'MIN_SOC_SOURCES',
-  'EFFICIENCY_SOURCES',
   'runtimeSourceLabel(',
   'formatKwh(',
   'data-runtime-group="measurements"',
   'data-runtime-group="storage"',
-  'data-runtime-group="advanced"',
-  'data-runtime-advanced',
-  'data-runtime-profile-slot',
-  'data-runtime-sources-slot',
-  'editor_runtime_section: "Czas zasilania z magazynu"',
-  'editor_runtime_section: "Battery backup time"',
-  'editor_runtime_mode_calculated: "Automatyczne obliczanie"',
-  'editor_runtime_mode_calculated: "Automatic calculation"',
-  'editor_runtime_description: "Określ, jak szacować czas zasilania domu z baterii podczas awarii sieci."',
-  'editor_runtime_description: "Choose how to estimate how long the house runs on battery during a grid outage."',
-  'editor_runtime_profile_unknown_title',
-  'editor_runtime_advanced_title',
-  'editor_runtime_source_profile',
-  'SE-F16-C LV',
-  'capacity_source',
-  'soc_source',
-  'min_soc_source',
-  'efficiency_source',
+  'data-notify-card="${kind}"',
+  'data-notify-card="soc"',
+  'data-action="add-threshold"',
+  'data-action="delete-threshold"',
+  'data-runtime-metric="${escapeHtml(metric.key)}"',
+  'editor_section_runtime: "Czas zasilania z magazynu"',
+  'editor_section_runtime: "Battery backup time"',
+  'editor_runtime_description: "Określ, jak oszacować czas zasilania domu z magazynu podczas awarii sieci przy bieżącym obciążeniu."',
+  'editor_runtime_description: "Estimate how long the home can run from energy storage during a power outage at the current load."',
+  'editor_notify_add: "Dodaj powiadomienie"',
+  'editor_notify_add: "Add notification"',
+  'editor_notifications_title: "Powiadomienia"',
+  'editor_notifications_title: "Notifications"',
+  'editor_grid_hint:',
+  'editor_load_hint:',
+  'editor_soc_hint:',
+  'editor_capacity_hint:',
+  'editor_min_soc_hint:',
+  'editor_max_soc_hint:',
 ]) {
   check(source.includes(marker), `per-card runtime/editor marker present: ${marker}`);
 }
+for (const retired of [
+  'const RUNTIME_MODES =',
+  'runtimeWithProposals',
+  'RUNTIME_PROFILE_FALLBACK',
+  'RUNTIME_PROPOSAL_ENTITIES',
+  'CAPACITY_CALCULATIONS',
+  'EFFICIENCY_SOURCES',
+  'data-runtime-field="mode"',
+  'data-runtime-group="advanced"',
+  'data-runtime-profile-slot',
+  'editor_runtime_profile_unknown_title',
+  'efficiency_source',
+  'SE-F16-C LV',
+  'sensor.deye_falownik_load_power',
+]) {
+  check(!source.includes(retired), `removed profile/device-recognition marker absent: ${retired}`);
+}
+check(!source.toLowerCase().includes("deye"), "card source has no vendor-specific Deye references");
 check(source.includes("hass.callWS(runtimeRequestPayload(runtime))"), "card calls the dedicated backend WS operation for this instance");
 check(source.includes("RUNTIME_DEBOUNCE_MS") && source.includes("_runtimeRequestSeq") && source.includes("_applyRuntimeResult(seq"), "runtime requests are debounced and stale responses are ignored");
 check(source.includes("valid_until") && source.includes("_scheduleRuntimeExpiry"), "backend freshness deadline schedules refreshes");
@@ -151,7 +175,13 @@ check(/\.po-panel\s*\{[^}]*background:\s*var\(--po-surface-tile\)/.test(css) && 
 check(/\.po-history-toggle:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--po-focus\)/.test(css), "history disclosure header has a visible focus ring");
 check(/\.po-history-toggle\[aria-expanded="false"\]\s*\.po-history-chevron\s*\{[^}]*rotate\(180deg\)/.test(css), "history chevron rotates to point up when collapsed");
 check(/\.po-history-chevron\s*\{[^}]*transition:\s*transform var\(--po-motion-duration\)/.test(css) && /prefers-reduced-motion:\s*reduce[\s\S]*?\.po-history-chevron\s*\{[^}]*transition:\s*none !important/.test(css), "history chevron animation respects reduced motion");
-check(/\.po-editor[^{]*:focus-visible|input:focus-visible|select:focus-visible|\.po-field input:focus-visible/.test(css), "theme-aware keyboard focus styles are defined");
+check(/\.po-input:focus-visible|\.po-select:focus-visible|\.po-textarea:focus-visible|\.po-btn:focus-visible|\.po-field--check input/.test(css), "theme-aware keyboard focus styles are defined");
+check(/--po-form-bg:\s*var\(--ha-color-form-background,\s*var\(--halcyon-surface-3,\s*var\(--input-fill-color,\s*var\(--po-surface-tile\)\)\)\)/.test(css), "form background follows Halcyon/HA/fallback token chain");
+check(/--po-form-radius:\s*var\(--ha-border-radius-md,\s*var\(--po-radius-control\)\)/.test(css), "form radius follows Halcyon geometry token");
+check(/--po-error-color:\s*var\(--halcyon-red,\s*var\(--error-color,\s*var\(--po-tone-outage\)\)\)/.test(css), "form error color follows Halcyon/HA error tokens");
+check(/\.po-runtime-group\s*\{[^}]*display:\s*block/.test(css) && !/\.po-runtime-group\s*\{[^}]*display:\s*flex/.test(css), "fieldset uses block layout with separated body");
+check(/\.po-runtime-details\s*\{[^}]*grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(112px,/.test(css), "runtime metrics styled in compact responsive grid");
+check(!css.includes(".po-runtime-profile") && !css.includes(".po-runtime-advanced"), "obsolete profile/advanced editor CSS removed");
 check(/\.po-tile:not\(\.po-tile--active\):hover|\.po-period:hover|--po-surface-raised/.test(css), "theme-aware hover styles are defined");
 check(/--po-fw-number:\s*calc\(var\(--halcyon-number-weight,\s*var\(--halcyon-num-weight/.test(css), "numeric weight reads Halcyon tokens with fallback");
 check(/--po-gap:\s*calc\(12px \* var\(--halcyon-gap,\s*1\)\)/.test(css) && /--po-pad:\s*calc\(16px \* var\(--halcyon-pad,\s*1\)\)/.test(css), "Halcyon density multipliers have neutral fallbacks");
@@ -164,8 +194,18 @@ check(!/--halcyon-(?:font|text|surface|on|grid|accent)/.test(source), "JavaScrip
 // the dedicated WebSocket runtime calculation command.
 check(!/\bfetch\s*\(|XMLHttpRequest|EventSource|new WebSocket|\.callService\s*\(/.test(source), "no direct network or service calls in source");
 check(!/\bfetch\s*\(|XMLHttpRequest|EventSource|new WebSocket|\.callService\s*\(/.test(dist), "no direct network or service calls in distribution");
-check(source.includes("hass.callWS(runtimeRequestPayload(runtime))") && dist.includes("hass.callWS(runtimeRequestPayload(runtime))"), "only dedicated backend runtime WS call is used");
-check(!/\.callWS\s*\(\s*(?!runtimeRequestPayload\(runtime\))/.test(source), "no arbitrary WebSocket commands are invoked");
+check(source.includes("hass.callWS(runtimeRequestPayload(runtime))") && dist.includes("hass.callWS(runtimeRequestPayload(runtime))"), "card calls dedicated backend runtime WS operation");
+const wsArguments = [...source.matchAll(/\.callWS\s*\(([^\n]*)\)/g)].map((match) => match[1].trim());
+const allowedWsArguments = new Set([
+  "runtimeRequestPayload(runtime)",
+  "runtimeRequestPayload(this._editorRuntime)",
+  "{ type: SETTINGS_GET_WS_TYPE }",
+  "payload",
+]);
+for (const argument of wsArguments) {
+  check(allowedWsArguments.has(argument), `only dedicated runtime/settings WS calls are invoked: ${argument}`);
+}
+check(wsArguments.length >= 4, "runtime preview and settings mirroring WS calls present");
 check(!/^\s*(?:import|export)\s/m.test(source) && !/\brequire\s*\(/.test(source), "source has no imports or runtime dependencies");
 check(!/^\s*(?:import|export)\s/m.test(dist) && !/\brequire\s*\(/.test(dist), "distribution has no imports or runtime dependencies");
 check(!/<script/i.test(source) && !/eval\s*\(/.test(source), "card does not evaluate scripts");
@@ -177,6 +217,19 @@ const credits = read("CREDITS.md");
 const halcyonRepo = "https://github.com/M1ck0/halcyon";
 const mainShot = "docs/images/power-outages-halcyon.png";
 const fallbackShot = "docs/images/power-outages-home-assistant.png";
+const screenshotFiles = [
+  mainShot,
+  fallbackShot,
+  "docs/images/power-outages-halcyon-light.png",
+  "docs/images/power-outages-ha-default-dark.png",
+  "docs/images/power-outages-runtime-editor-halcyon.png",
+  "docs/images/power-outages-runtime-editor-ha-dark.png",
+  "docs/images/power-outages-runtime-editor-ha-light.png",
+  "docs/images/power-outages-editor-mobile.png",
+  "docs/images/power-outages-soc-single.png",
+  "docs/images/power-outages-soc-multiple.png",
+  "docs/images/power-outages-notifications-outage-restore.png",
+];
 for (const [name, file] of [["README.md", readme], ["README.pl.md", readmePl]]) {
   check(file.includes(pkg.version), `${name} documents current version ${pkg.version}`);
   check(file.includes(`](${mainShot})`), `${name} embeds the main Halcyon screenshot`);
@@ -199,6 +252,25 @@ for (const file of [readme, readmePl]) {
     check(!file.includes(internal), `main README omits internal section ${internal}`);
   }
   check((file.match(/^```/gm) || []).length === 2, "README has one short optional YAML example");
+  for (const expected of [
+    "capacity_source: manual",
+    "capacity_value: 16",
+    "capacity_unit: kWh",
+    "soc_entity: sensor.battery_soc",
+    "load_entity: sensor.house_load_power",
+    "min_soc_source: manual",
+    "max_soc_source: manual",
+    "power_outages/runtime_calculate",
+    "runtime_entity: sensor.power_outages_battery_runtime",
+  ]) {
+    check(file.includes(expected), `README documents ${expected}`);
+  }
+  for (const removed of ["deye_se_f16_c_lv", "sensor.deye_falownik_load_power", "SE-F16-C LV", "efficiency_source"]) {
+    check(!file.includes(removed), `README omits removed vendor/profile example ${removed}`);
+  }
+}
+for (const shot of screenshotFiles) {
+  check(fs.existsSync(path.join(root, shot)), `required documentation screenshot exists: ${shot}`);
 }
 check(credits.includes(halcyonRepo) && credits.includes("M1ck0") && credits.includes(mainShot), "CREDITS.md attributes Halcyon with author, repository and screenshot");
 check(read(`docs/release-notes/${pkg.version}.en.md`).includes(halcyonRepo) && read(`docs/release-notes/${pkg.version}.pl.md`).includes(halcyonRepo), "release notes credit Halcyon in both languages");
@@ -210,4 +282,4 @@ if (problems.length) {
   for (const problem of problems) console.error(` - ${problem}`);
   process.exit(1);
 }
-console.log(`OK Power Outages Card ${pkg.version}: source/dist integrity, Halcyon fallbacks, layout, per-card runtime, visual editor and backend WS surface validated (${optionalUses.length} token uses)`);
+console.log(`OK Power Outages Card ${pkg.version}: source/dist integrity, Halcyon fallbacks, layout, schema-3 runtime, notifications, rebuilt visual editor and backend WS surface validated (${optionalUses.length} token uses)`);

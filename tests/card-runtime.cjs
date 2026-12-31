@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 "use strict";
 
-// Async frontend tests for per-card runtime configuration, backend communication,
-// editor behaviour and lifecycle cleanup. All data is synthetic.
+// Frontend tests for the simplified schema-3 runtime model, legacy compatibility,
+// editor form markup, notifications and backend settings mirroring. All data is synthetic.
 
 const fs = require("node:fs");
 const path = require("node:path");
@@ -13,6 +13,8 @@ const source = fs.readFileSync(
   path.join(root, "custom_components", "power_outages", "frontend", "power-outages-card.js"),
   "utf8",
 );
+const jsSource = fs.readFileSync(path.join(root, "src", "power-outages-card.js"), "utf8");
+const css = fs.readFileSync(path.join(root, "src", "power-outages-card.css"), "utf8");
 const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
 
 class FakeEvent {
@@ -29,25 +31,47 @@ class FakeElement {
     this._shadow = null;
     this.lastEvent = null;
     this.listeners = {};
+    this._connected = false;
   }
   attachShadow() {
     let html = "";
     const nodes = new Map();
-    const listeners = this.listeners;
-    this._shadow = {
+    const shadow = {
       get innerHTML() { return html; },
-      set innerHTML(value) { html = String(value); nodes.clear(); },
+      set innerHTML(value) { html = String(value); nodes.clear(); shadow._pickers = []; },
       get activeElement() { return null; },
+      _pickers: [],
       querySelectorAll(selector) {
         if (selector === "[data-runtime-kind='number']") {
           const fields = [...html.matchAll(/<input[^>]*data-runtime-field="([^"]+)"[^>]*data-runtime-kind="number"[^>]*>/g)];
           return fields.map((match) => {
             const key = `number:${match[1]}`;
             if (!nodes.has(key)) {
-              nodes.set(key, { dataset: { runtimeField: match[1] }, tagName: "INPUT", value: "", valid: "", addEventListener() {} });
+              nodes.set(key, { dataset: { runtimeField: match[1] }, tagName: "INPUT", value: "", addEventListener() {} });
             }
             return nodes.get(key);
           });
+        }
+        if (selector === "ha-entity-picker[data-runtime-field]") {
+          const matches = [...html.matchAll(/<ha-entity-picker\b([^>]*)>/g)];
+          if (shadow._pickers.length === matches.length && shadow._pickers.length > 0) {
+            return shadow._pickers;
+          }
+          const pickers = matches.map((match) => {
+            const attrs = match[1];
+            const fieldMatch = attrs.match(/data-runtime-field="([^"]+)"/);
+            const labelMatch = attrs.match(/\blabel="([^"]*)"/);
+            const picker = {
+              tagName: "HA-ENTITY-PICKER",
+              dataset: { runtimeField: fieldMatch ? fieldMatch[1] : "" },
+              initialLabel: labelMatch ? labelMatch[1] : "",
+              listeners: {},
+              addEventListener(type, listener) { this.listeners[type] = listener; },
+            };
+            return picker;
+          });
+          shadow._pickers = pickers;
+          return pickers;
         }
         return [];
       },
@@ -56,18 +80,22 @@ class FakeElement {
           nodes.set(selector, {
             attrs: {},
             hidden: false,
+            innerHTML: "",
+            dataset: {},
             listeners: {},
             setAttribute(name, value) { this.attrs[name] = String(value); },
             addEventListener(type, listener) { this.listeners[type] = listener; },
+            remove() {},
           });
         }
         return nodes.get(selector);
       },
     };
-    return this._shadow;
+    this._shadow = shadow;
+    return shadow;
   }
   get shadowRoot() { return this._shadow; }
-  get isConnected() { return false; }
+  get isConnected() { return this._connected; }
   dispatchEvent(event) { this.lastEvent = event; return true; }
   setAttribute() {}
 }
@@ -85,13 +113,21 @@ function loadCard(options = {}) {
     console,
     setTimeout,
     clearTimeout,
+    document: {
+      createElement: () => ({
+        dataset: {},
+        setAttribute() {},
+        remove() {},
+        textContent: "",
+      }),
+    },
   };
   vm.createContext(context);
   vm.runInContext(source, context, { filename: "power-outages-card.js" });
   return { I: context.PowerOutagesCardInternals, context };
 }
 
-const { I, context } = loadCard();
+const { I } = loadCard();
 
 let assertions = 0;
 function ok(condition, message) {
@@ -111,9 +147,15 @@ function throws(fn, pattern, message) {
   if (!thrown || !pattern.test(thrown.message)) throw new Error(message);
 }
 function sleep(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
-async function flush() { await Promise.resolve(); await Promise.resolve(); }
+async function flush() { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); }
 function visibleMarkup(card) {
   return String(card.shadowRoot.innerHTML || "").replace(/^<style>[\s\S]*?<\/style>/, "");
+}
+function blockFor(html, marker) {
+  const start = html.indexOf(marker);
+  if (start < 0) return "";
+  const end = html.indexOf("</div>", start);
+  return end < 0 ? html.slice(start) : html.slice(start, end + 6);
 }
 
 function state(value, attributes = {}) {
@@ -128,6 +170,7 @@ function state(value, attributes = {}) {
 
 function baseStates() {
   return {
+    "binary_sensor.synthetic_grid": state("on", { friendly_name: "Zasilanie z sieci", device_class: "power" }),
     "sensor.power_outages_power_source": state("grid", { grid_state: "on" }),
     "sensor.power_outages_status": state("none"),
     "binary_sensor.power_outages_ongoing": state("off", { duration_seconds: 0 }),
@@ -147,9 +190,12 @@ function baseStates() {
     "sensor.power_outages_uptime_month": state("100", { uptime_text: "100,00%", outage_seconds: 0, count: 0, warnings: [] }),
     "sensor.power_outages_uptime_year": state("100", { uptime_text: "100,00%", outage_seconds: 0, count: 0, warnings: [] }),
     "sensor.power_outages_history": state("0", { total_events: 0, events: [], last_events: [], ongoing: false }),
-    "sensor.power_outages_battery_runtime": state("16520", { source: "estimate", status: "ok", estimate: true, mode: "estimate", enabled: true }),
-    "sensor.synthetic_house_load": state("2000", { unit_of_measurement: "W", device_class: "power", state_class: "measurement", friendly_name: "House load" }),
-    "sensor.synthetic_battery_soc": state("80", { unit_of_measurement: "%", device_class: "battery", state_class: "measurement", friendly_name: "Battery SOC" }),
+    "sensor.power_outages_battery_runtime": state("16520", { source: "estimate", status: "ok", estimate: true, enabled: true }),
+    "sensor.synthetic_house_load": state("2000", { unit_of_measurement: "W", device_class: "power", state_class: "measurement", friendly_name: "Obciążenie domu" }),
+    "sensor.synthetic_battery_soc": state("80", { unit_of_measurement: "%", device_class: "battery", state_class: "measurement", friendly_name: "SOC baterii" }),
+    "sensor.synthetic_battery_capacity": state("16000", { unit_of_measurement: "Wh", friendly_name: "Pojemność baterii" }),
+    "number.synthetic_min_soc": state("10", { unit_of_measurement: "%", friendly_name: "Minimalny SOC" }),
+    "sensor.synthetic_max_soc": state("95", { unit_of_measurement: "%", friendly_name: "Maksymalny SOC" }),
     "sensor.synthetic_house_runtime": state("48", { unit_of_measurement: "min", friendly_name: "House runtime" }),
   };
 }
@@ -165,1023 +211,711 @@ function makeHass(callWS, stateOverrides = {}) {
   };
 }
 
-function calculatedConfig(overrides = {}) {
-  return {
-    type: "custom:power-outages-card",
-    runtime: Object.assign({
-      mode: "calculated",
-      load_entity: "sensor.synthetic_house_load",
-      soc_entity: "sensor.synthetic_battery_soc",
-      capacity_kwh: 16,
-      min_soc: 10,
-      efficiency: 95,
-    }, overrides),
-  };
+function newRuntimeConfig(overrides = {}) {
+  return Object.assign({
+    capacity_source: "manual",
+    capacity_value: 16,
+    capacity_unit: "kWh",
+    soc_entity: "sensor.synthetic_battery_soc",
+    min_soc_source: "manual",
+    min_soc: 10,
+    max_soc_source: "manual",
+    max_soc: 100,
+    load_entity: "sensor.synthetic_house_load",
+  }, overrides);
 }
 
-function okResult(seconds = 19152, extra = {}) {
+function okResult(seconds = 20160, extra = {}) {
   return Object.assign({
+    schema_version: 3,
     mode: "calculated",
     enabled: true,
     status: "ok",
     value: seconds,
     source: "estimate",
     estimate: true,
-    load_power_w: 2000,
-    soc_percent: 80,
-    available_energy_wh: 10640,
-    capacity_kwh: 16,
-    min_soc_percent: 10,
-    efficiency_percent: 95,
     valid_until: null,
+    capacity_kwh: 16,
+    capacity_source: "manual",
+    capacity_details: { source: "manual", raw_value: 16, unit: "kWh", capacity_kwh: 16 },
+    available_energy_kwh: 11.2,
+    soc_percent: 80,
+    min_soc_percent: 10,
+    max_soc_percent: 100,
+    effective_soc_percent: 80,
+    available_soc_percent: 70,
+    load_power_w: 2000,
+    load_power_kw: 2,
+    sources: {
+      load: { source: "entity", label_key: "entity", entity_id: "sensor.synthetic_house_load", value: 2000, unit: "W" },
+      soc: { source: "entity", label_key: "entity", entity_id: "sensor.synthetic_battery_soc", value: 80, unit: "%" },
+      capacity: { source: "manual", label_key: "manual", value: 16, unit: "kWh", capacity_kwh: 16 },
+      min_soc: { source: "manual", label_key: "manual", value: 10, unit: "%" },
+      max_soc: { source: "manual", label_key: "manual", value: 100, unit: "%" },
+    },
   }, extra);
 }
 
 // ---------------------------------------------------------------------------
-// Configuration model and YAML round-trip
+// Configuration model, migration and schema-3 payloads
 // ---------------------------------------------------------------------------
 {
   ok(I.VERSION === pkg.version, "card version matches package.json");
-  ok(I.normalizeConfig({}).runtime === null, "missing runtime keeps 2.0.x compatibility mode");
+  ok(I.normalizeConfig({}).runtime === null, "missing runtime keeps legacy integration sensor compatibility");
   ok(I.normalizeConfig({ runtime: null }).runtime === null, "null runtime is legacy compatibility");
   throws(() => I.normalizeConfig({ runtime: "calculated" }), /runtime configuration must be an object/, "runtime must be an object");
-  throws(() => I.normalizeConfig({ runtime: { mode: "surprise" } }), /Unsupported Power Outages runtime mode/, "invalid runtime mode rejected");
-  throws(() => I.normalizeConfig({ runtime: {} }), /Unsupported Power Outages runtime mode/, "missing runtime mode rejected");
 
-  const calculated = I.normalizeConfig(calculatedConfig());
-  equal(calculated.runtime.mode, "calculated", "calculated mode normalized");
-  equal(calculated.runtime.load_entity, "sensor.synthetic_house_load", "load entity kept");
-  equal(calculated.runtime.capacity_kwh, 16, "capacity kept as number");
-  const numericStrings = I.normalizeConfig({
-    runtime: { mode: "calculated", capacity_kwh: "16", min_soc: "10", efficiency: "95" },
-  });
-  equal([numericStrings.runtime.capacity_kwh, numericStrings.runtime.min_soc, numericStrings.runtime.efficiency], [16, 10, 95], "numeric YAML strings normalized");
-  const sensor = I.normalizeConfig({
-    runtime: { mode: "sensor", runtime_entity: " sensor.custom_runtime ", load_entity: "sensor.hidden_load", capacity_kwh: 16 },
-  });
-  equal(sensor.runtime.runtime_entity, "sensor.custom_runtime", "sensor entity trimmed");
-  equal(sensor.runtime.load_entity, "sensor.hidden_load", "inactive runtime fields are preserved but ignored");
-  const disabled = I.normalizeConfig({ runtime: { mode: "disabled" } });
-  equal(disabled.runtime, { mode: "disabled" }, "disabled YAML round-trips");
-  equal(I.exportCardConfig(calculated).runtime, calculated.runtime, "export keeps runtime for YAML");
-  equal(I.normalizeConfig(I.exportCardConfig(sensor)).runtime, sensor.runtime, "export -> normalize YAML round-trip");
+  const legacySensor = I.normalizeConfig({ runtime: { mode: "sensor", runtime_entity: " sensor.custom_runtime " } });
+  equal(legacySensor.runtime, { legacy_sensor: true, mode: "sensor", runtime_entity: "sensor.custom_runtime" }, "legacy sensor mode preserved explicitly");
+  equal(I.runtimeRequestPayload(legacySensor.runtime), {
+    type: "power_outages/runtime_calculate",
+    mode: "sensor",
+    runtime_entity: "sensor.custom_runtime",
+  }, "legacy sensor payload unchanged");
+  equal(I.runtimeWatchEntities(legacySensor.runtime), ["sensor.custom_runtime"], "legacy sensor watches runtime entity");
+  equal(I.normalizeConfig({ runtime: { mode: "disabled" } }).runtime, { disabled: true }, "legacy disabled mode hides runtime tile");
 
-  const dEyeStates = {
-    "sensor.deye_falownik_load_power": state("1504", { unit_of_measurement: "W", device_class: "power" }),
-    "sensor.deye_falownik_battery": state("80", { unit_of_measurement: "%", device_class: "battery" }),
-  };
-  const stub = I.runtimeStubConfig({ states: dEyeStates });
-  equal(stub.mode, "calculated", "stub proposes calculation when Deye entities exist");
-  equal([stub.load_entity, stub.soc_entity], ["sensor.deye_falownik_load_power", "sensor.deye_falownik_battery"], "stub proposes unambiguous Deye entities");
-  equal([stub.soc_source, stub.capacity_source, stub.min_soc_source, stub.efficiency_source], ["entity", "auto", "default", "default"], "stub proposes source-driven configuration without manual capacity");
-  equal([stub.min_soc, stub.efficiency], [10, 95], "stub proposes default reserve and efficiency");
-  ok(!Object.prototype.hasOwnProperty.call(stub, "capacity_kwh"), "stub does not invent a manual capacity when a profile can be auto-recognised");
-  equal(stub.profile, undefined, "stub leaves battery profile to backend automatic recognition");
-  equal(I.runtimeStubConfig({ states: {} }), { mode: "disabled" }, "stub disabled when suggestions do not exist");
-  equal(I.getStubRuntime ? I.getStubRuntime() : I.runtimeStubConfig({ states: { "sensor.deye_falownik_load_power": dEyeStates["sensor.deye_falownik_load_power"] } }), { mode: "disabled" }, "partial Deye presence is not auto-configured");
-
-  const fullYaml = I.normalizeConfig({
+  const migrated = I.normalizeConfig({
     runtime: {
       mode: "calculated",
-      load_entity: " sensor.deye_falownik_load_power ",
+      load_entity: " sensor.deye_load ",
       soc_source: "manual",
       soc_value: "75",
-      capacity_source: "calculated",
+      soc_entity: "sensor.ignored_manual_soc",
+      capacity_source: "profile",
       profile: "deye_se_f16_c_lv",
       capacity_calculation: "voltage_ah",
       nominal_voltage_v: "51.2",
       capacity_ah: "314",
-      capacity_ah_scope: "module",
-      capacity_topology: "series",
       modules: "2",
-      capacity_entity: "sensor.battery_capacity",
       capacity_kwh: "16",
-      min_soc_source: "manual",
-      min_soc: "20",
-      efficiency_source: "entity",
-      efficiency_entity: "sensor.efficiency",
-      efficiency: "90",
-      min_soc_entity: "number.min_soc",
+      min_soc_source: "default",
+      efficiency: 95,
+      efficiency_source: "manual",
     },
   }).runtime;
-  equal(fullYaml.load_entity, "sensor.deye_falownik_load_power", "2.2 string field trimmed");
-  equal([fullYaml.soc_value, fullYaml.nominal_voltage_v, fullYaml.capacity_ah, fullYaml.modules, fullYaml.min_soc, fullYaml.efficiency], [75, 51.2, 314, 2, 20, 90], "2.2 numeric YAML strings normalized");
-  equal([fullYaml.capacity_source, fullYaml.capacity_calculation, fullYaml.capacity_ah_scope, fullYaml.capacity_topology], ["calculated", "voltage_ah", "module", "series"], "2.2 source enums retained");
-  equal(I.exportCardConfig(I.normalizeConfig({ runtime: fullYaml })).runtime, fullYaml, "2.2 source config round-trips through YAML export");
-  equal(I.normalizeConfig({ runtime: { mode: "calculated", capacity_source: "profile" } }).runtime.capacity_source, "auto", "profile alias normalizes to auto");
-  equal(I.normalizeConfig({ runtime: { mode: "calculated", capacity_source: "bogus" } }).runtime.capacity_source, undefined, "invalid source value is not emitted");
-  equal(
-    I.runtimeRequestPayload(fullYaml),
-    {
-      type: "power_outages/runtime_calculate",
-      mode: "calculated",
-      load_entity: "sensor.deye_falownik_load_power",
-      soc_source: "manual",
-      capacity_source: "calculated",
-      profile: "deye_se_f16_c_lv",
-      capacity_entity: "sensor.battery_capacity",
-      capacity_calculation: "voltage_ah",
-      capacity_ah_scope: "module",
-      capacity_topology: "series",
-      min_soc_source: "manual",
-      min_soc_entity: "number.min_soc",
-      efficiency_source: "entity",
-      efficiency_entity: "sensor.efficiency",
-      capacity_kwh: 16,
-      min_soc: 20,
-      efficiency: 90,
-      soc_value: 75,
-      modules: 2,
-      nominal_voltage_v: 51.2,
-      capacity_ah: 314,
-    },
-    "2.2 payload forwards all configured source fields in stable order",
-  );
-  equal(
-    I.runtimeWatchEntities(fullYaml),
-    ["sensor.deye_falownik_load_power", "sensor.efficiency"],
-    "watched entities follow active sources, excluding inactive hidden fields and manual SOC",
-  );
-  equal(
-    I.runtimeWatchEntities({ mode: "calculated", load_entity: "sensor.a", soc_source: "manual", soc_value: 80, capacity_source: "auto", min_soc_source: "default", efficiency_source: "default" }),
-    ["sensor.a"],
-    "manual SOC is static and does not keep a SOC entity subscription",
-  );
-  equal(
-    I.runtimeWatchEntities({ mode: "calculated", load_entity: "sensor.a", soc_source: "entity", soc_entity: "sensor.soc", capacity_source: "calculated", capacity_calculation: "modules_x_energy", module_energy_entity: "sensor.module", min_soc_source: "entity", min_soc_entity: "number.min", efficiency_source: "entity", efficiency_entity: "sensor.eff" }),
-    ["sensor.a", "sensor.soc", "sensor.module", "number.min", "sensor.eff"],
-    "calculated mode watches every active entity source",
-  );
+  equal(migrated.capacity_source, "manual", "profile source is not kept; manual capacity migrates");
+  equal([migrated.capacity_value, migrated.capacity_unit], [16, "kWh"], "old manual capacity_kwh maps to capacity_value/kWh");
+  equal([migrated.min_soc_source, migrated.min_soc], ["manual", 10], "old default min SOC maps to manual 10%");
+  equal([migrated.max_soc_source, migrated.max_soc], ["manual", 100], "new model gets explicit default max SOC 100%");
+  equal(migrated.load_entity, "sensor.deye_load", "load entity trimmed and preserved");
+  ok(!Object.prototype.hasOwnProperty.call(migrated, "soc_entity"), "manual SOC is not migrated to a live SOC entity");
+  for (const removed of ["profile", "modules", "capacity_calculation", "nominal_voltage_v", "capacity_ah", "efficiency", "efficiency_source", "soc_source", "soc_value"]) {
+    ok(!Object.prototype.hasOwnProperty.call(migrated, removed), `removed v2 field ${removed} is not exported`);
+  }
 
-  // Proposal identifiers are never used by runtime requests or evaluation.
-  equal(
-    I.runtimeRequestPayload({ mode: "calculated", capacity_kwh: 16, min_soc: 10, efficiency: 95 }),
-    { type: "power_outages/runtime_calculate", mode: "calculated", capacity_kwh: 16, min_soc: 10, efficiency: 95 },
-    "calculated payload does not inject proposal entities",
-  );
-  equal(
-    I.runtimeRequestPayload({ mode: "calculated", load_entity: "sensor.a", soc_entity: "sensor.b", capacity_kwh: 10, min_soc: 0, efficiency: 100, runtime_entity: "sensor.ignored" }),
-    { type: "power_outages/runtime_calculate", mode: "calculated", load_entity: "sensor.a", soc_entity: "sensor.b", capacity_kwh: 10, min_soc: 0, efficiency: 100 },
-    "calculated payload strips inactive fields",
-  );
-  equal(
-    I.runtimeRequestPayload({ mode: "sensor", runtime_entity: "sensor.house_runtime", load_entity: "sensor.ignored", capacity_kwh: 16 }),
-    { type: "power_outages/runtime_calculate", mode: "sensor", runtime_entity: "sensor.house_runtime" },
-    "sensor payload sends only runtime entity",
-  );
-  equal([...I.runtimeWatchEntities({ mode: "disabled" }), ...I.runtimeWatchEntities({ mode: "calculated" })], [], "disabled/unconfigured calculated watches no entities");
-  equal(I.runtimeWatchEntities({ mode: "calculated", load_entity: "sensor.a", soc_entity: "sensor.b" }), ["sensor.a", "sensor.b"], "calculated watches load and SOC");
-  equal(I.runtimeWatchEntities({ mode: "sensor", runtime_entity: "sensor.r" }), ["sensor.r"], "sensor mode watches runtime entity");
+  const sourceMigration = I.normalizeConfig({
+    runtime: {
+      mode: "calculated",
+      soc_source: "entity",
+      soc_entity: "sensor.soc",
+      capacity_source: "entity",
+      capacity_entity: "sensor.capacity",
+      min_soc_source: "entity",
+      min_soc_entity: "number.min_soc",
+      max_soc_source: "entity",
+      max_soc_entity: "sensor.max_soc",
+      load_entity: "sensor.load",
+    },
+  }).runtime;
+  equal(sourceMigration, {
+    capacity_source: "entity",
+    capacity_entity: "sensor.capacity",
+    soc_entity: "sensor.soc",
+    load_entity: "sensor.load",
+    min_soc_source: "entity",
+    min_soc_entity: "number.min_soc",
+    max_soc_source: "entity",
+    max_soc_entity: "sensor.max_soc",
+  }, "entity sources migrate one-to-one without inventing values");
+
+  const emptyEntitySource = I.normalizeConfig({ runtime: { capacity_source: "entity", min_soc_source: "entity", max_soc_source: "entity" } }).runtime;
+  equal([emptyEntitySource.capacity_source, emptyEntitySource.min_soc_source, emptyEntitySource.max_soc_source], ["entity", "entity", "entity"], "entity source selections survive before picking an entity");
+
+  const rt = I.normalizeConfig({ runtime: newRuntimeConfig({ capacity_value: "16", min_soc: "12.5", max_soc: "95.5" }) }).runtime;
+  equal([rt.capacity_value, rt.min_soc, rt.max_soc], [16, 12.5, 95.5], "numeric YAML strings normalize");
+  const exported = I.exportCardConfig({ runtime: rt, title: "Test" });
+  equal(I.normalizeConfig(exported).runtime, rt, "schema-3 config round-trips through YAML export");
+
+  const stub = I.runtimeStubConfig(makeHass());
+  equal(stub, {
+    capacity_source: "manual",
+    capacity_unit: "kWh",
+    min_soc_source: "manual",
+    min_soc: 10,
+    max_soc_source: "manual",
+    max_soc: 100,
+  }, "stub proposes no device-specific entities or capacity values");
+  ok(!JSON.stringify(stub).toLowerCase().includes("deye"), "stub is vendor independent");
+  equal(I.runtimeWatchEntities({ disabled: true }), [], "disabled runtime watches nothing");
+  equal(I.runtimeWatchEntities(null), [], "legacy missing runtime has no per-card watch entities");
+
+  const watch = I.runtimeWatchEntities(newRuntimeConfig({
+    capacity_source: "entity",
+    capacity_entity: "sensor.capacity",
+    min_soc_source: "entity",
+    min_soc_entity: "number.min_soc",
+    max_soc_source: "entity",
+    max_soc_entity: "sensor.max_soc",
+  }));
+  equal(watch, ["sensor.synthetic_house_load", "sensor.synthetic_battery_soc", "sensor.capacity", "number.min_soc", "sensor.max_soc"], "watch list follows active entity sources only");
+  const watchManual = I.runtimeWatchEntities(newRuntimeConfig());
+  equal(watchManual, ["sensor.synthetic_house_load", "sensor.synthetic_battery_soc"], "manual capacity/min/max are not watched");
+  equal(I.runtimeRequestPayload(newRuntimeConfig()), {
+    type: "power_outages/runtime_calculate",
+    schema_version: 3,
+    mode: "calculated",
+    capacity_source: "manual",
+    capacity_unit: "kWh",
+    soc_entity: "sensor.synthetic_battery_soc",
+    min_soc_source: "manual",
+    max_soc_source: "manual",
+    load_entity: "sensor.synthetic_house_load",
+    capacity_value: 16,
+    min_soc: 10,
+    max_soc: 100,
+  }, "schema-3 payload contains only simple-model fields");
+  const payloadText = JSON.stringify(I.runtimeRequestPayload(newRuntimeConfig()));
+  for (const forbidden of ["profile", "recognition", "modules", "efficiency", "soc_value", "soc_source"]) {
+    ok(!payloadText.includes(`"${forbidden}"`), `schema-3 payload omits ${forbidden}`);
+  }
+  const entityPayload = I.runtimeRequestPayload(newRuntimeConfig({
+    capacity_source: "entity",
+    capacity_entity: "sensor.capacity",
+    min_soc_source: "entity",
+    min_soc_entity: "number.min_soc",
+    max_soc_source: "entity",
+    max_soc_entity: "sensor.max_soc",
+    capacity_value: undefined,
+    min_soc: undefined,
+    max_soc: undefined,
+  }));
+  equal(entityPayload.capacity_entity, "sensor.capacity", "entity capacity forwarded");
+  equal(entityPayload.min_soc_entity, "number.min_soc", "min SOC entity forwarded");
+  equal(entityPayload.max_soc_entity, "sensor.max_soc", "max SOC entity forwarded");
+  ok(!("capacity_value" in entityPayload) && !("min_soc" in entityPayload) && !("max_soc" in entityPayload), "inactive manual values omitted from entity-source payload");
+  equal(I.runtimeModeFor(null), "disabled", "missing runtime has no per-card calculation mode");
+  equal(I.runtimeModeFor({ disabled: true }), "disabled", "disabled runtime mode helper");
+  equal(I.runtimeModeFor({ legacy_sensor: true }), "sensor", "legacy sensor runtime mode helper");
+  equal(I.runtimeModeFor(newRuntimeConfig()), "calculated", "new config reports calculated mode");
 }
 
 // ---------------------------------------------------------------------------
-// Backend result -> card states (no client-side calculation)
+// Notification configuration helpers
 // ---------------------------------------------------------------------------
 {
-  const base = I.normalizeConfig({});
-  const model = I.readMonitorState(makeHass(() => Promise.resolve({})), base);
-  const view = I.buildViewModel(model, I.normalizeConfig(calculatedConfig()), "pl", "Europe/Warsaw", new Date(), I.runtimeDataFromBackend(okResult(19152), "calculated"));
-  equal(view.runtime.text, "05:19:12", "backend seconds formatted as HH:MM:SS");
-  equal(view.runtime.tag, "Szacunek", "calculated backend result tagged estimate");
-  equal(view.runtime.estimate, true, "calculated result marked estimate");
-  equal(view.runtime.state, "ok", "ok runtime state");
-  const html = I.renderMarkup(view, I.normalizeConfig(calculatedConfig()));
-  ok(html.includes('data-role="battery-runtime"') && html.includes('data-mode="calculated"') && html.includes('data-estimate="true"'), "calculated runtime tile attributes");
+  const en = I.defaultNotificationConfig("en");
+  const pl = I.defaultNotificationConfig("pl");
+  ok(en.outage.title === "Power outage" && en.restore.title === "Power restored" && en.outage.enabled && en.restore.enabled, "localized English notification defaults");
+  ok(pl.outage.title === "Awaria zasilania" && pl.restore.title === "Powrót zasilania", "localized Polish notification defaults");
+  ok(en.outage.title !== pl.outage.title && en.outage.message.includes("energy storage") && pl.outage.message.includes("magazynu"), "notification defaults are translated independently");
+  equal(en.soc_thresholds, [], "defaults have no SOC thresholds");
 
-  const sensorRes = I.runtimeDataFromBackend({ mode: "sensor", status: "ok", value: 2880, source: "runtime_entity", estimate: false }, "sensor");
-  const sensorView = I.buildViewModel(model, I.normalizeConfig({ runtime: { mode: "sensor", runtime_entity: "sensor.synthetic_house_runtime" } }), "pl", "Europe/Warsaw", new Date(), sensorRes);
-  equal(sensorView.runtime.text, "00:48:00", "sensor mode displays backend-normalized entity value");
-  equal(sensorView.runtime.tag, "", "sensor mode has no estimate tag");
-  equal(sensorView.runtime.estimate, false, "sensor mode not marked estimate");
+  const normalized = I.normalizeNotificationConfig({
+    outage: { enabled: false, title: " A ", message: " B ", icon: " mdi:power ", priority: "bogus" },
+    restore: { enabled: true, title: "R", message: "M", priority: "high" },
+    soc_thresholds: [
+      { id: "low", name: "Niski", soc: 20, title: "T20", message: "M20", icon: "mdi:battery", priority: "low", enabled: true },
+      { id: "high", name: "Wysoki", soc: 50, title: "T50", message: "M50", priority: "critical", enabled: false },
+      { id: "low", soc: 60, title: "duplicate id skipped" },
+      { id: "bad-range", soc: 120, title: "skip", message: "skip" },
+      { id: "wrong", soc: "not-a-number" },
+      { id: "zero", soc: 0, title: "T0", message: "M0" },
+    ],
+  });
+  equal(normalized.outage.priority, "normal", "unknown priority falls back to normal");
+  equal(normalized.outage.icon, "mdi:power", "icon is trimmed");
+  equal(normalized.soc_thresholds.map((item) => [item.id, item.soc]), [["high", 50], ["low", 20], ["zero", 0]], "thresholds sorted descending; duplicate id and invalid SOC skipped");
+  equal(normalized.soc_thresholds[0].priority, "critical", "threshold priority preserved");
+  equal(normalized.soc_thresholds[0].enabled, false, "threshold enabled flag preserved");
+  equal(normalized.soc_thresholds[2].priority, "normal", "missing threshold priority defaults to normal");
+  throws(() => I.normalizeNotificationConfig([]), /notifications configuration must be an object/, "array notifications rejected");
 
-  const statusCases = [
-    ["no_load", "Brak obciążenia"],
-    ["not_configured", "Nie skonfigurowano"],
-    ["unavailable", "Brak danych"],
-    ["invalid_unit", "Brak danych"],
-    ["invalid_value", "Brak danych"],
-    ["invalid_capacity", "Brak danych"],
-    ["invalid_min_soc", "Brak danych"],
-    ["invalid_efficiency", "Brak danych"],
-    ["soc_below_min", "Brak danych"],
-    ["communication_error", "Brak danych"],
-    ["stale", "Brak danych"],
-    ["stale_data", "Brak danych"],
-    ["unknown_device", "Brak danych"],
-    ["unknown_battery_model", "Brak danych"],
-    ["missing_capacity", "Brak danych"],
-    ["invalid_entity", "Brak danych"],
-    ["invalid_mode", "Brak danych"],
-    ["invalid_topology", "Brak danych"],
-    ["invalid_modules", "Brak danych"],
-    ["unavailable", "Brak danych"],
-  ];
-  for (const [status, message] of statusCases) {
-    const data = I.runtimeDataFromBackend({ mode: "calculated", status, value: status === "ok" ? 10 : null, source: "estimate", estimate: true }, "calculated");
-    const statusView = I.buildViewModel(model, I.normalizeConfig(calculatedConfig()), "pl", "Europe/Warsaw", new Date(), data);
-    equal(statusView.runtime.available, false, `${status}: no value`);
-    equal(statusView.runtime.text, "—", `${status}: placeholder dash`);
-    equal(statusView.runtime.message, message, `${status}: localized message`);
-    equal(statusView.runtime.state, status, `${status}: state attribute`);
-  }
-
-  const disabledView = I.buildViewModel(model, I.normalizeConfig({ runtime: { mode: "disabled" } }), "pl", "Europe/Warsaw", new Date(), I.runtimeDisabledData());
-  equal(disabledView.runtime.visible, false, "disabled runtime hidden in view model");
-  const disabledHtml = I.renderMarkup(disabledView, I.normalizeConfig({ runtime: { mode: "disabled" } }));
-  ok(!disabledHtml.includes("po-runtime-tile") && !disabledHtml.includes("Czas podtrzymania") && !disabledHtml.includes("Nie skonfigurowano"), "disabled runtime renders nothing, not even no-data text");
-  ok(!disabledHtml.includes('data-role="battery-runtime"'), "disabled runtime has no tile markup");
-
-  const loadingView = I.buildViewModel(model, I.normalizeConfig(calculatedConfig()), "pl", "Europe/Warsaw", new Date(), I.runtimeLoadingData("calculated"));
-  equal(loadingView.runtime.state, "loading", "pending request shows loading state");
-  equal(loadingView.runtime.message, "Brak danych", "pending request shows placeholder without fake value");
+  const first = I.newSocNotification("pl", []);
+  equal([first.soc, first.enabled, first.priority, first.title], [80, true, "high", "Niski poziom baterii"], "new threshold has useful localized defaults");
+  const second = I.newSocNotification("pl", [first]);
+  equal(second.soc, 70, "next generated threshold uses next unused level");
+  ok(typeof first.id === "string" && first.id.length > 0 && first.id !== second.id, "threshold IDs are generated and unique");
+  const allButTen = [80, 70, 60, 50, 40, 30, 20, 10].map((soc) => ({ soc }));
+  equal(I.newSocNotification("en", allButTen).soc, 49, "fallback threshold decrements from 50 until an unused level is found");
 }
 
 // ---------------------------------------------------------------------------
-// Async card controller: per-instance calls, debounce, races, errors, cleanup
+// Backend result -> view model and card rendering
+// ---------------------------------------------------------------------------
+{
+  const mapped = I.runtimeDataFromBackend(okResult(), "calculated");
+  ok(mapped.visible && mapped.available && mapped.estimate, "ok calculated result is available and estimated");
+  equal([mapped.seconds, mapped.capacityKwh, mapped.availableEnergyKwh, mapped.loadPowerW, mapped.loadPowerKw], [20160, 16, 11.2, 2000, 2], "backend fields mapped without client calculation");
+  equal(I.runtimeDataFromBackend(okResult(100, { status: "no_load", value: null, load_power_w: 0, load_power_kw: 0 }), "calculated").status, "no_load", "no-load status preserved");
+  equal(I.runtimeDataFromBackend({ mode: "calculated", status: "stale_data", value: 123 }, "calculated").status, "stale_data", "stale_data status preserved for new model");
+  equal(I.runtimeDataFromBackend({ mode: "sensor", status: "stale", value: null, source: "runtime_entity", estimate: false }, "sensor").status, "stale", "legacy stale status preserved");
+  ok(I.runtimeDataFromBackend({ mode: "disabled", status: "disabled" }, "calculated").visible === false, "disabled result hides runtime tile");
+  equal(I.formatKwh(11.2, "pl"), "11,2 kWh", "Polish kWh formatting");
+  equal(I.formatKwh(11.2, "en"), "11.2 kWh", "English kWh formatting");
+  equal(I.formatLocalizedNumber(0, "pl", 2, true), "0", "zero formats without trailing decimals");
+  equal(I.runtimeSourceLabel("pl", "manual", "manual"), "Wartość ręczna", "manual source label PL");
+  equal(I.runtimeSourceLabel("en", "entity", "entity"), "Home Assistant entity", "entity source label EN");
+
+  const { I: pickerI } = loadCard({ haPicker: true });
+  const card = new pickerI.PowerOutagesCard();
+  const config = pickerI.normalizeConfig({ title: "Test", language: "pl", grid_entity: "binary_sensor.synthetic_grid", runtime: newRuntimeConfig() });
+  card.setConfig(config);
+  card._hass = makeHass();
+  card._isConnected = true;
+  card._runtimeRequestSeq = 1;
+  card._runtimeResultKey = JSON.stringify(card._config.runtime);
+  card._applyRuntimeResult(1, okResult());
+  let html = visibleMarkup(card);
+  ok(html.includes('data-role="battery-runtime" data-state="ok" data-active="true" data-source="estimate"'), "calculated runtime tile active on estimated data");
+  ok(html.includes('data-estimate="true"') && html.includes('data-capacity-source="manual"'), "estimate and capacity source exposed as data attributes");
+  ok(html.includes('data-grid-source="binary_sensor.synthetic_grid"'), "grid source entity exposed");
+  ok(html.includes('data-capacity-kwh="16"') && html.includes('data-available-energy-kwh="11.2"') && html.includes('data-soc-percent="80"') && html.includes('data-load-w="2000"'), "runtime numeric telemetry exposed");
+  ok(html.includes("Czas zasilania z magazynu") && html.includes("Szacunek"), "tile title and estimate tag rendered");
+  ok(html.includes("05:36:00"), "runtime rendered as HH:MM:SS");
+  for (const metric of ["Pojemność", "16 kWh", "Dostępna energia", "11,2 kWh", "SOC", "80%", "Zakres", "10–100%", "Obciążenie", "2 kW"]) {
+    ok(html.includes(metric), `runtime tile metric rendered: ${metric}`);
+  }
+  ok(html.includes('class="po-runtime-details"') && html.includes('data-runtime-metric="available_energy"'), "compact runtime details list present");
+  ok(!html.includes("undefined") && !html.includes("NaN"), "no rendering artefacts in calculated tile");
+
+  card._runtimeRequestSeq = 2;
+  card._applyRuntimeResult(2, okResult(1, { status: "no_load", value: null, load_power_w: 0, load_power_kw: 0, available_energy_kwh: 11.2 }));
+  html = visibleMarkup(card);
+  ok(html.includes('data-state="no_load"') && html.includes("Brak obciążenia"), "zero load renders No load state");
+  ok(html.includes('class="po-runtime-empty">—<'), "zero load does not render infinity or fake time");
+  const noLoadTile = html.match(/<article[^>]*data-role="battery-runtime"[\s\S]*?<\/article>/);
+  ok(Boolean(noLoadTile) && !noLoadTile[0].includes("00:00:00") && !noLoadTile[0].includes("Infinity"), "zero-load tile shows no infinite/zero clock");
+  ok(html.includes("0 W") && html.includes("11,2 kWh"), "zero-load tile can still present other known metrics");
+
+  card._runtimeRequestSeq = 3;
+  card._applyRuntimeResult(3, okResult(1, { status: "invalid_unit", value: null, error_field: "load_entity", load_power_w: null, load_power_kw: null, available_energy_kwh: null }));
+  html = visibleMarkup(card);
+  ok(html.includes('data-state="invalid_unit"') && html.includes("Brak danych"), "invalid unit renders No data");
+  ok(html.includes('class="po-runtime-empty">—<'), "invalid data renders em dash value");
+
+  card._runtimeRequestSeq = 4;
+  card._applyRuntimeResult(4, { mode: "calculated", status: "soc_below_min", value: null, available_energy_kwh: 0, soc_percent: 5, min_soc_percent: 10, max_soc_percent: 100, load_power_w: 1500, load_power_kw: 1.5 });
+  html = visibleMarkup(card);
+  ok(html.includes('data-state="soc_below_min"') && html.includes("Brak danych"), "SOC below reserve renders No data rather than negative runtime");
+
+  card._runtimeRequestSeq = 5;
+  card._applyRuntimeResult(5, { mode: "calculated", status: "stale_data", value: 1000, error_field: "soc_entity" });
+  html = visibleMarkup(card);
+  ok(html.includes('data-state="stale_data"') && html.includes("Brak danych"), "stale calculation renders No data");
+
+  // Legacy runtime sensor contract still renders the backend value and stale state.
+  const legacyCard = new pickerI.PowerOutagesCard();
+  legacyCard.setConfig(pickerI.normalizeConfig({ language: "pl", runtime: { mode: "sensor", runtime_entity: "sensor.synthetic_house_runtime" } }));
+  legacyCard._hass = makeHass();
+  legacyCard._isConnected = true;
+  legacyCard._runtimeRequestSeq = 1;
+  legacyCard._runtimeResultKey = JSON.stringify(legacyCard._config.runtime);
+  legacyCard._applyRuntimeResult(1, { mode: "sensor", enabled: true, status: "ok", value: 2880, source: "runtime_entity", estimate: false });
+  html = visibleMarkup(legacyCard);
+  ok(html.includes('data-source="runtime_entity"') && html.includes('data-estimate="false"') && html.includes("00:48:00"), "legacy sensor mode renders backend value without estimate tag");
+  legacyCard._runtimeResultSeq = 1;
+  legacyCard._runtimeRequestSeq = 2;
+  legacyCard._applyRuntimeResult(2, { mode: "sensor", status: "stale", value: null, source: "runtime_entity", estimate: false });
+  ok(visibleMarkup(legacyCard).includes('data-state="stale"') && visibleMarkup(legacyCard).includes("Brak danych"), "legacy stale status still renders No data");
+
+  // Disabled feature: no tile, no calculation request, no requests at all.
+  const disabledCalls = [];
+  const disabledCard = new pickerI.PowerOutagesCard();
+  disabledCard.setConfig(pickerI.normalizeConfig({ language: "pl", runtime: { disabled: true } }));
+  disabledCard._isConnected = true;
+  disabledCard._hass = makeHass((msg) => { disabledCalls.push(msg); return Promise.resolve(okResult()); });
+  disabledCard._render();
+  disabledCard._syncRuntime();
+  disabledCard._scheduleRuntimeEvaluation(0);
+  html = visibleMarkup(disabledCard);
+  ok(!html.includes('data-role="battery-runtime"'), "disabled runtime tile is not rendered");
+  ok(!html.includes("Czas zasilania z magazynu"), "disabled runtime renders no runtime title");
+  ok(!html.includes('class="po-runtime-empty"'), "disabled runtime renders no placeholder element");
+  equal(disabledCalls, [], "disabled runtime performs no backend calculation");
+  disabledCard._clearRuntimeTimers();
+
+  // Loading state is visible while calculation result is pending.
+  const loadingCard = new pickerI.PowerOutagesCard();
+  loadingCard.setConfig(pickerI.normalizeConfig({ language: "pl", runtime: newRuntimeConfig() }));
+  loadingCard._hass = makeHass();
+  loadingCard._render();
+  html = visibleMarkup(loadingCard);
+  ok(html.includes('data-state="loading"') && html.includes("Brak danych"), "pending calculation renders visible loading placeholder inside runtime tile");
+
+  equal(pickerI.formatHms(20160), "05:36:00", "control example is formatted as HH:MM:SS");
+  ok(!jsSource.includes("available_Wh =") && !jsSource.includes("runtime_seconds =") && !jsSource.includes("available_energy_wh ="), "card does not duplicate backend formula");
+}
+
+// ---------------------------------------------------------------------------
+// Editor markup: simple fields, conditional sources, real HA picker labels
+// ---------------------------------------------------------------------------
+{
+  const { I: pickerI } = loadCard({ haPicker: true });
+  const s = pickerI.STRINGS.pl;
+  const hass = makeHass();
+  const editor = new pickerI.PowerOutagesCardEditor();
+  editor.setConfig({ language: "pl", runtime: newRuntimeConfig() });
+  editor.hass = hass;
+  let html = editor.shadowRoot.innerHTML;
+
+  ok(html.includes('class="po-editor"'), "visual editor renders");
+  ok(html.includes('data-section="general"') && html.includes('data-section="runtime"') && html.includes('data-section="notifications"'), "editor has basic, runtime and notification sections");
+  ok(html.includes(`>${s.editor_section_runtime}<`), "runtime section uses localized heading");
+  ok(html.includes(`data-runtime-group="measurements"`) && html.includes(`data-runtime-group="storage"`), "runtime has separate measurement and storage fieldsets");
+  ok(html.includes(`>${s.editor_runtime_measurements_title}<`) && html.includes(`>${s.editor_runtime_storage_title}<`), "fieldset legends localized");
+  ok(!html.includes('data-runtime-field="mode"') && !html.includes("Automatyczne obliczanie") && !html.includes("Automatic calculation"), "old runtime mode selector is gone");
+  ok(!html.includes("capacity_calculation") && !html.includes("profile") && !html.includes("efficiency") && !html.includes("SE-F16"), "no profile/recognition/efficiency controls remain");
+  for (const field of ["grid_entity", "load_entity", "soc_entity", "capacity_source", "capacity_value", "capacity_unit", "min_soc_source", "min_soc", "max_soc_source", "max_soc"]) {
+    ok(html.includes(`data-runtime-field="${field}"`), `runtime field rendered: ${field}`);
+  }
+  ok(!html.includes('data-field-wrap="capacity_entity"') && !html.includes('data-field-wrap="min_soc_entity"') && !html.includes('data-field-wrap="max_soc_entity"'), "entity pickers hidden while manual sources selected");
+  ok(html.includes('data-field-wrap="min_soc_entity"') === false && html.includes("id=\"po-runtime-min_soc\""), "manual min SOC input visible");
+  ok(html.includes("po-input-group") && html.includes('id="po-runtime-capacity_unit"') && html.includes(">kWh<") && html.includes(">Wh<"), "capacity manual field has adjacent unit selector");
+
+  // All six runtime descriptions are visible help text.
+  for (const key of ["editor_grid_hint", "editor_load_hint", "editor_soc_hint", "editor_capacity_hint", "editor_min_soc_hint", "editor_max_soc_hint", "editor_capacity_source_hint", "editor_min_soc_source_hint", "editor_max_soc_source_hint"]) {
+    ok(html.includes(s[key]), `short field explanation present: ${key}`);
+  }
+  for (const key of ["editor_title_hint", "editor_language_hint", "editor_history_limit_hint", "editor_show_history_hint", "editor_compact_hint"]) {
+    ok(html.includes(s[key]), `basic field explanation present: ${key}`);
+  }
+
+  // Real HA entity picker owns its visible label; no duplicate outer .po-field-label.
+  const loadBlock = blockFor(html, 'data-field-wrap="load_entity"');
+  ok(loadBlock.includes("<ha-entity-picker"), "real HA picker used when custom element exists");
+  ok(loadBlock.includes(`label="${s.editor_load_label}"`) && loadBlock.includes(`data-field-label="${s.editor_load_label}"`), "picker receives its localized label");
+  ok(!loadBlock.includes('class="po-field-label"'), "real picker field has no duplicate external visible label");
+  equal(editor.shadowRoot._pickers.length, 3, "picker wiring executed for grid, load and SOC fields");
+  for (const picker of editor.shadowRoot._pickers) {
+    ok(typeof picker.label === "string" && picker.label.length > 0, "picker label property assigned");
+    ok(Array.isArray(picker.includeDomains) && picker.includeDomains.length > 0, "picker domain restriction assigned");
+    ok(picker.hass === hass, "picker receives hass object");
+  }
+  ok(html.includes(`id="po-runtime-grid_entity"`) && html.includes(`label="${s.editor_grid_label}"`), "grid binary_sensor picker present");
+  ok(html.includes("data-runtime-domains=\"binary_sensor\"") && html.includes("data-runtime-domains=\"sensor\""), "grid picker restricted to binary_sensor; measurement pickers to sensor");
+
+  // Native fallback keeps one explicit label.
+  const fallbackEditor = new I.PowerOutagesCardEditor();
+  fallbackEditor.setConfig({ language: "en", runtime: newRuntimeConfig() });
+  fallbackEditor.hass = makeHass();
+  const fallbackHtml = fallbackEditor.shadowRoot.innerHTML;
+  const fallbackLoad = blockFor(fallbackHtml, 'data-field-wrap="load_entity"');
+  ok(!fallbackHtml.includes("<ha-entity-picker"), "native select fallback used without ha-entity-picker");
+  ok(fallbackLoad.includes('<label class="po-field-label"') && fallbackLoad.includes('data-runtime-kind="entity-select"'), "fallback select has exactly one label wrapper");
+  ok(fallbackLoad.includes("sensor.synthetic_house_load"), "fallback select lists current hass entities");
+
+  // Source switches expose the right conditional fields and commit config.
+  const runtimeEditor = new pickerI.PowerOutagesCardEditor();
+  runtimeEditor.setConfig({ language: "pl", runtime: newRuntimeConfig() });
+  runtimeEditor.hass = hass;
+  runtimeEditor.lastEvent = null;
+  runtimeEditor._onRuntimeSelectChange({ currentTarget: { dataset: { runtimeField: "capacity_source" }, value: "entity" } });
+  ok(runtimeEditor.lastEvent && runtimeEditor.lastEvent.type === "config-changed", "source switch emits config-changed");
+  equal(runtimeEditor.lastEvent.detail.config.runtime.capacity_source, "entity", "capacity source switched to entity");
+  ok(runtimeEditor.lastEvent.detail.config.runtime.capacity_source === "entity" && runtimeEditor.shadowRoot.innerHTML.includes('data-field-wrap="capacity_entity"'), "capacity entity picker appears after selecting entity source");
+  ok(!runtimeEditor.shadowRoot.innerHTML.includes('id="po-runtime-capacity_value"'), "manual capacity input hidden for entity source");
+  runtimeEditor._onRuntimeEntityValue("capacity_entity", "sensor.synthetic_battery_capacity");
+  equal(runtimeEditor.lastEvent.detail.config.runtime.capacity_entity, "sensor.synthetic_battery_capacity", "capacity entity stored");
+  ok(runtimeEditor.shadowRoot.innerHTML.includes('data-field-wrap="capacity_entity"'), "selected entity remains visible");
+
+  runtimeEditor._onRuntimeSelectChange({ currentTarget: { dataset: { runtimeField: "min_soc_source" }, value: "entity" } });
+  ok(runtimeEditor.shadowRoot.innerHTML.includes('data-field-wrap="min_soc_entity"') && !runtimeEditor.shadowRoot.innerHTML.includes('id="po-runtime-min_soc"'), "min SOC entity replaces manual input");
+  runtimeEditor._onRuntimeEntityValue("min_soc_entity", "number.synthetic_min_soc");
+  equal(runtimeEditor.lastEvent.detail.config.runtime.min_soc_entity, "number.synthetic_min_soc", "min SOC entity stored");
+  runtimeEditor._onRuntimeSelectChange({ currentTarget: { dataset: { runtimeField: "max_soc_source" }, value: "entity" } });
+  ok(runtimeEditor.shadowRoot.innerHTML.includes('data-field-wrap="max_soc_entity"') && !runtimeEditor.shadowRoot.innerHTML.includes('id="po-runtime-max_soc"'), "max SOC entity replaces manual input");
+  runtimeEditor._onRuntimeEntityValue("max_soc_entity", "sensor.synthetic_max_soc");
+  equal(runtimeEditor.lastEvent.detail.config.runtime.max_soc_entity, "sensor.synthetic_max_soc", "max SOC entity stored");
+  equal(I.runtimeWatchEntities(runtimeEditor._config.runtime), ["sensor.synthetic_battery_soc", "sensor.synthetic_house_load", "sensor.synthetic_battery_capacity", "number.synthetic_min_soc", "sensor.synthetic_max_soc"].sort((a, b) => I.runtimeWatchEntities(runtimeEditor._config.runtime).indexOf(a) - I.runtimeWatchEntities(runtimeEditor._config.runtime).indexOf(b)), "source edits update active watch entities");
+  ok(runtimeEditor.lastEvent.detail.config.runtime.capacity_value === undefined, "manual capacity value dropped when source is entity");
+
+  // Switching back to manual restores inputs with defaults.
+  runtimeEditor._onRuntimeSelectChange({ currentTarget: { dataset: { runtimeField: "capacity_source" }, value: "manual" } });
+  ok(runtimeEditor.shadowRoot.innerHTML.includes('id="po-runtime-capacity_value"'), "manual capacity input returns when source is manual");
+
+  // Numeric inputs, drafts and validation.
+  const numberEditor = new pickerI.PowerOutagesCardEditor();
+  numberEditor.setConfig({ language: "pl", runtime: newRuntimeConfig({ capacity_value: undefined, min_soc: 10, max_soc: 100 }) });
+  numberEditor.hass = hass;
+  numberEditor.lastEvent = null;
+  numberEditor._onRuntimeNumberChange({ currentTarget: { dataset: { runtimeField: "capacity_value" }, value: "0" } });
+  ok(numberEditor.lastEvent === null, "non-positive capacity is not emitted");
+  ok(numberEditor.shadowRoot.innerHTML.includes("Wpisz poprawną wartość.") && numberEditor.shadowRoot.innerHTML.includes('aria-invalid="true"'), "invalid capacity shows inline validation error");
+  ok(numberEditor.shadowRoot.innerHTML.includes('value="0"'), "invalid draft value stays visible");
+  numberEditor._onRuntimeNumberChange({ currentTarget: { dataset: { runtimeField: "capacity_value" }, value: "16" } });
+  ok(numberEditor.lastEvent && numberEditor.lastEvent.detail.config.runtime.capacity_value === 16, "valid capacity commits and emits config");
+  numberEditor._onRuntimeSelectChange({ currentTarget: { dataset: { runtimeField: "capacity_unit" }, value: "Wh" } });
+  equal(numberEditor.lastEvent.detail.config.runtime.capacity_unit, "Wh", "capacity unit Wh stored");
+  equal(numberEditor._editorRuntime.capacity_unit, "Wh", "working runtime retains Wh unit");
+  ok(numberEditor.shadowRoot.innerHTML.includes("Wpisz poprawną wartość.") === false, "error clears after valid capacity");
+  numberEditor.lastEvent = null;
+  numberEditor._onRuntimeNumberChange({ currentTarget: { dataset: { runtimeField: "max_soc" }, value: "5" } });
+  ok(numberEditor.lastEvent === null, "min SOC >= max SOC prevents emitting inconsistent config");
+  ok(numberEditor.shadowRoot.innerHTML.includes("Minimalny SOC musi być niższy niż maksymalny."), "SOC range validation is shown");
+  numberEditor._onRuntimeNumberChange({ currentTarget: { dataset: { runtimeField: "max_soc" }, value: "95" } });
+  ok(numberEditor.lastEvent && numberEditor.lastEvent.detail.config.runtime.max_soc === 95, "valid SOC range clears error and commits");
+  ok(!numberEditor.shadowRoot.innerHTML.includes("Minimalny SOC musi być niższy niż maksymalny."), "SOC range error disappears after fix");
+  numberEditor.lastEvent = null;
+  numberEditor.lastEvent = null;
+  numberEditor._onRuntimeNumberChange({ currentTarget: { dataset: { runtimeField: "min_soc" }, value: "120" } });
+  ok(numberEditor.lastEvent === null && numberEditor.shadowRoot.innerHTML.includes("Wpisz poprawną wartość."), "SOC outside 0-100 is rejected with inline error");
+  numberEditor._onRuntimeNumberChange({ currentTarget: { dataset: { runtimeField: "min_soc" }, value: "5" } });
+  ok(numberEditor.lastEvent && numberEditor.lastEvent.detail.config.runtime.min_soc === 5, "corrected min SOC clears validation and commits");
+  numberEditor._onRuntimeEntityValue("grid_entity", "binary_sensor.synthetic_grid");
+  equal(numberEditor.lastEvent.detail.config.grid_entity, "binary_sensor.synthetic_grid", "grid entity stored on card config");
+
+  // Source status panel shows actual configured source and current grid state.
+  const panelEditor = new pickerI.PowerOutagesCardEditor();
+  panelEditor.setConfig({ language: "pl", grid_entity: "binary_sensor.synthetic_grid", runtime: newRuntimeConfig() });
+  panelEditor.hass = hass;
+  const panelHtml = panelEditor.shadowRoot.innerHTML;
+  ok(panelHtml.includes(s.editor_sources_title) && panelHtml.includes('data-source-key="grid"') && panelHtml.includes("binary_sensor.synthetic_grid"), "parameter source panel shows real grid entity");
+  ok(panelHtml.includes("sensor.synthetic_house_load") && panelHtml.includes("sensor.synthetic_battery_soc"), "parameter source panel shows real measurement entities");
+  ok(panelHtml.includes("16 kWh") && panelHtml.includes("10%") && panelHtml.includes("100%"), "parameter source panel shows current configured values/units");
+  ok(panelHtml.includes('data-editor-preview') && panelHtml.includes(s.editor_preview_title), "editor runtime preview present");
+}
+
+// ---------------------------------------------------------------------------
+// Editor notifications: defaults, validation, stable IDs, add/delete/toggle
+// ---------------------------------------------------------------------------
+{
+  const { I: pickerI } = loadCard({ haPicker: true });
+  const s = pickerI.STRINGS.pl;
+  const editor = new pickerI.PowerOutagesCardEditor();
+  editor.setConfig({ language: "pl", runtime: newRuntimeConfig() });
+  editor.hass = makeHass();
+  let html = editor.shadowRoot.innerHTML;
+  ok(html.includes(`data-notify-card="outage"`) && html.includes(`data-notify-card="restore"`), "outage and restore notification forms rendered");
+  ok(html.includes(s.editor_notify_outage_title) && html.includes(s.editor_notify_restore_title), "notification group legends localized");
+  ok(html.includes("Awaria zasilania") && html.includes("Powrót zasilania"), "localized default titles prefilled");
+  ok(html.includes(s.editor_notify_empty) && html.includes('data-action="add-threshold"'), "empty SOC threshold list and add button rendered");
+  ok(html.includes(s.editor_notify_variables_hint), "template variable help shown");
+  for (const key of ["editor_notify_outage_hint", "editor_notify_restore_hint", "editor_notify_soc_hint", "editor_notify_enabled_hint", "editor_notify_title_hint", "editor_notify_message_hint", "editor_notify_icon_hint", "editor_notify_priority_hint"]) {
+    ok(html.includes(s[key]), `notification field explanation present: ${key}`);
+  }
+  for (const priority of ["low", "normal", "high", "critical"]) {
+    ok(html.includes(`value="${priority}"`), `priority option rendered: ${priority}`);
+  }
+
+  // Disable outage notification.
+  editor.lastEvent = null;
+  editor._onNotificationEntryChange({ currentTarget: { dataset: { notifyEntry: "outage", notifyField: "enabled" }, type: "checkbox", checked: false } });
+  ok(editor.lastEvent && editor.lastEvent.detail.config.notifications.outage.enabled === false, "outage notification can be disabled");
+  ok(editor.lastEvent.detail.config.notifications.restore.enabled === true, "restore notification unaffected by outage toggle");
+
+  // Required title validation.
+  editor.lastEvent = null;
+  editor._onNotificationEntryChange({ currentTarget: { dataset: { notifyEntry: "restore", notifyField: "title" }, type: "text", value: "" } });
+  ok(editor.lastEvent === null, "empty enabled notification title is not emitted");
+  ok(editor.shadowRoot.innerHTML.includes("To pole jest wymagane.") && editor.shadowRoot.innerHTML.includes('id="po-notify-restore-title-error"'), "required notification title error shown");
+  editor._onNotificationEntryChange({ currentTarget: { dataset: { notifyEntry: "restore", notifyField: "title" }, type: "text", value: "Powrót energii" } });
+  ok(editor.lastEvent && editor.lastEvent.detail.config.notifications.restore.title === "Powrót energii", "corrected title commits config");
+  ok(!editor.shadowRoot.innerHTML.includes('id="po-notify-restore-title-error"'), "required error clears after fix");
+
+  // When disabled, empty title/message is allowed.
+  editor.lastEvent = null;
+  editor._onNotificationEntryChange({ currentTarget: { dataset: { notifyEntry: "outage", notifyField: "title" }, type: "text", value: "" } });
+  ok(editor.lastEvent !== null && editor.lastEvent.detail.config.notifications.outage.title === "", "disabled notification may have empty title");
+  editor._onNotificationEntryChange({ currentTarget: { dataset: { notifyEntry: "outage", notifyField: "message" }, type: "text", value: "" } });
+  ok(editor.lastEvent && editor.lastEvent.detail.config.notifications.outage.message === "", "disabled notification may have empty message");
+
+  // Threshold add twice: stable unique IDs, descending SOC order, defaults.
+  editor.lastEvent = null;
+  editor._onAddThreshold();
+  ok(editor.lastEvent && editor.lastEvent.detail.config.notifications.soc_thresholds.length === 1, "first threshold add emits config");
+  const first = editor.lastEvent.detail.config.notifications.soc_thresholds[0];
+  ok(typeof first.id === "string" && first.id.length > 0 && first.soc === 80 && first.title === "Niski poziom baterii", "first threshold has generated ID, SOC 80 and localized defaults");
+  editor.lastEvent = null;
+  editor._onAddThreshold();
+  const two = editor.lastEvent.detail.config.notifications.soc_thresholds;
+  equal(two.map((item) => item.soc), [80, 70], "second threshold defaults to 70 and list is sorted descending");
+  ok(two[0].id !== two[1].id, "threshold IDs remain unique");
+  ok(editor.shadowRoot.innerHTML.includes(`data-threshold-card="${two[0].id}"`) && editor.shadowRoot.innerHTML.includes(`data-threshold-card="${two[1].id}"`), "threshold cards rendered with stable IDs");
+  const stableId = two[0].id;
+
+  // Unrelated edit keeps existing stable threshold ID.
+  editor._onNotificationEntryChange({ currentTarget: { dataset: { notifyEntry: "restore", notifyField: "icon" }, type: "text", value: "mdi:power-plug" } });
+  equal(editor.lastEvent.detail.config.notifications.soc_thresholds[0].id, stableId, "editing another notification keeps threshold ID stable");
+
+  // Duplicate and out-of-range SOC validation.
+  const secondId = editor.lastEvent.detail.config.notifications.soc_thresholds[1].id;
+  editor.lastEvent = null;
+  editor._onThresholdChange({ currentTarget: { dataset: { thresholdId: secondId, notifyField: "soc" }, value: "80" } });
+  ok(editor.lastEvent === null, "duplicate SOC threshold is not emitted");
+  ok(editor.shadowRoot.innerHTML.includes("Progi SOC muszą być unikalne."), "duplicate threshold error shown");
+  editor._onThresholdChange({ currentTarget: { dataset: { thresholdId: secondId, notifyField: "soc" }, value: "120" } });
+  ok(editor.lastEvent === null && editor.shadowRoot.innerHTML.includes("Wpisz próg od 0 do 100%."), "invalid threshold range error shown");
+  editor._onThresholdChange({ currentTarget: { dataset: { thresholdId: secondId, notifyField: "soc" }, value: "75" } });
+  ok(editor.lastEvent && editor.lastEvent.detail.config.notifications.soc_thresholds.map((item) => item.soc).join(",") === "80,75", "valid threshold commits and re-sorts");
+  ok(editor.lastEvent.detail.config.notifications.soc_thresholds[1].id === secondId, "threshold stable ID retained after SOC edit");
+
+  // Disabling a threshold permits empty title/message; enabling requires them again.
+  editor.lastEvent = null;
+  editor._onThresholdChange({ currentTarget: { dataset: { thresholdId: secondId, notifyField: "enabled" }, type: "checkbox", checked: false } });
+  ok(editor.lastEvent && editor.lastEvent.detail.config.notifications.soc_thresholds.find((item) => item.id === secondId).enabled === false, "threshold can be disabled");
+  editor._onThresholdChange({ currentTarget: { dataset: { thresholdId: secondId, notifyField: "message" }, type: "text", value: "" } });
+  ok(editor.lastEvent && editor.lastEvent.detail.config.notifications.soc_thresholds.find((item) => item.id === secondId).message === "", "disabled threshold allows empty message");
+  editor.lastEvent = null;
+  editor._onThresholdChange({ currentTarget: { dataset: { thresholdId: secondId, notifyField: "enabled" }, type: "checkbox", checked: true } });
+  ok(editor.lastEvent === null, "enabling threshold with empty message is blocked by validation");
+  ok(editor.shadowRoot.innerHTML.includes("To pole jest wymagane."), "required error shown for enabled threshold");
+  editor._onThresholdChange({ currentTarget: { dataset: { thresholdId: secondId, notifyField: "message" }, type: "text", value: "Zostało {soc}%" } });
+  ok(editor.lastEvent && editor.lastEvent.detail.config.notifications.soc_thresholds.find((item) => item.id === secondId).message === "Zostało {soc}%", "restoring required message commits enabled threshold");
+
+  // Delete threshold removes it and preserves the remaining ID.
+  editor.lastEvent = null;
+  editor._onDeleteThreshold({ currentTarget: { dataset: { thresholdId: first.id } } });
+  ok(editor.lastEvent && editor.lastEvent.detail.config.notifications.soc_thresholds.length === 1, "threshold deletion emits updated config");
+  equal(editor.lastEvent.detail.config.notifications.soc_thresholds[0].id, secondId, "remaining threshold stable ID preserved after deletion");
+  ok(!editor.shadowRoot.innerHTML.includes(`data-threshold-card="${first.id}"`), "deleted threshold card removed from markup");
+  equal(editor.lastEvent.detail.config.notifications.outage.enabled, false, "outage notification settings preserved alongside threshold edits");
+  equal(editor.lastEvent.detail.config.notifications.restore.icon, "mdi:power-plug", "other notification edits preserved");
+  equal(editor.lastEvent.detail.config.notifications.soc_thresholds[0].message, "Zostało {soc}%", "remaining threshold keeps its edited message");
+}
+
+// ---------------------------------------------------------------------------
+// Backend settings_get hydration and settings_save mirroring
 // ---------------------------------------------------------------------------
 (async () => {
-  // Calculated mode calls backend once and renders returned result.
-  {
-    const calls = [];
-    const hass = makeHass((payload) => {
-      calls.push(payload);
-      return Promise.resolve(okResult(19152));
-    });
-    const card = new I.PowerOutagesCard();
-    card.setConfig(calculatedConfig());
-    card.hass = hass;
-    card.connectedCallback();
-    await sleep(20);
-    equal(calls.length, 0, "no backend call before debounce");
-    await sleep(110);
-    equal(calls.length, 1, "one backend calculation call after debounce");
-    equal(calls[0], {
-      type: "power_outages/runtime_calculate",
-      mode: "calculated",
-      load_entity: "sensor.synthetic_house_load",
-      soc_entity: "sensor.synthetic_battery_soc",
-      capacity_kwh: 16,
-      min_soc: 10,
-      efficiency: 95,
-    }, "calculated request carries this card's parameters");
-    await flush();
-    ok(visibleMarkup(card).includes("05:19:12"), "calculated result rendered");
-    ok(visibleMarkup(card).includes("Szacunek"), "estimate tag rendered");
-    ok(visibleMarkup(card).includes('data-mode="calculated"'), "calculated mode attribute rendered");
-
-    // Unrelated hass updates with unchanged watched states do not call backend again.
-    card.hass = Object.assign({}, hass, { states: Object.assign({}, hass.states) });
-    await sleep(110);
-    equal(calls.length, 1, "unchanged input states do not trigger extra backend calls");
-
-    // Watched input change refreshes result.
-    const changedStates = Object.assign({}, hass.states);
-    changedStates["sensor.synthetic_house_load"] = state("1000", { unit_of_measurement: "W", device_class: "power" });
-    card.hass = Object.assign({}, hass, { states: changedStates, callWS: (payload) => { calls.push(payload); return Promise.resolve(okResult(38304)); } });
-    await sleep(110);
-    equal(calls.length, 2, "input state change triggers a new calculation");
-    await flush();
-    ok(visibleMarkup(card).includes("10:38:24"), "new backend result replaces old value");
-    card.disconnectedCallback();
-    await sleep(20);
-    equal(card._runtimeDebounceTimer, null, "disconnect clears debounce timer");
-    equal(card._runtimeExpiryTimer, null, "disconnect clears expiry timer");
-  }
-
-  // Rapid hass updates are debounced and out-of-order responses are ignored.
-  {
-    const calls = [];
-    let resolveFirst;
-    let resolveSecond;
-    const hass = makeHass((payload) => {
-      calls.push(payload);
-      return new Promise((resolve) => {
-        if (calls.length === 1) resolveFirst = resolve;
-        else resolveSecond = resolve;
+  const calls = [];
+  const backendNotifications = {
+    outage: { enabled: true, title: "Backend awaria", message: "Wiadomość awarii", icon: "mdi:power-plug-off", priority: "critical" },
+    restore: { enabled: true, title: "Backend powrót", message: "Wiadomość powrotu", icon: "mdi:power-plug", priority: "normal" },
+    soc_thresholds: [{ id: "backend-soc-20", name: "Rezerwa", soc: 20, title: "Niski poziom", message: "Zostało {soc}%", icon: "mdi:battery-alert", priority: "high", enabled: true }],
+  };
+  const backendRuntime = newRuntimeConfig({ capacity_value: 12 });
+  let saveReject = null;
+  const callWS = (msg) => {
+    calls.push(msg);
+    if (msg.type === "power_outages/settings_get") {
+      return Promise.resolve({
+        entry_id: "entry-1",
+        grid_entity: "binary_sensor.synthetic_grid",
+        backup_entity: "binary_sensor.synthetic_backup",
+        notify_service: "notify.mobile_app_test",
+        runtime: backendRuntime,
+        notifications: backendNotifications,
+        notification_defaults: { soc_threshold: { title: "Niski", message: "{soc}%", icon: "" } },
+        legacy_notifications: false,
       });
-    });
-    const card = new I.PowerOutagesCard();
-    card.setConfig(calculatedConfig());
-    card.hass = hass;
-    card.connectedCallback();
-    for (let index = 0; index < 5; index += 1) {
-      const states = Object.assign({}, hass.states);
-      states["sensor.synthetic_house_load"] = state(String(2000 - index), { unit_of_measurement: "W", device_class: "power" });
-      card.hass = Object.assign({}, hass, { states });
     }
-    await sleep(110);
-    equal(calls.length, 1, "burst of input changes debounced to one call");
-    const statesAfter = Object.assign({}, hass.states);
-    statesAfter["sensor.synthetic_house_load"] = state("1500", { unit_of_measurement: "W", device_class: "power" });
-    card.hass = Object.assign({}, hass, { states: statesAfter });
-    await sleep(110);
-    equal(calls.length, 2, "second request issued for newer state");
-    resolveSecond(okResult(26880));
-    await flush();
-    ok(visibleMarkup(card).includes("07:28:00"), "second response rendered");
-    resolveFirst(okResult(19000));
-    await flush();
-    ok(visibleMarkup(card).includes("07:28:00") && !visibleMarkup(card).includes("05:16:40"), "late first response ignored (no race)");
-    card.disconnectedCallback();
-  }
+    if (msg.type === "power_outages/settings_save") {
+      if (saveReject) return Promise.reject(saveReject);
+      return Promise.resolve({ ok: true });
+    }
+    if (msg.type === "power_outages/runtime_calculate") return Promise.resolve(okResult());
+    return Promise.reject(new Error(`unexpected WS ${msg.type}`));
+  };
+  const hass = makeHass(callWS);
+  const editor = new I.PowerOutagesCardEditor();
+  editor.setConfig({ language: "pl", title: "Moja karta" });
+  editor.hass = hass;
+  await flush();
+  const getCalls = calls.filter((msg) => msg.type === "power_outages/settings_get");
+  ok(getCalls.length === 1, "editor loads backend settings once");
+  equal(editor._editorRuntime.capacity_value, 12, "runtime hydrated from backend when card has no runtime config");
+  equal(editor._editorGridEntity, "binary_sensor.synthetic_grid", "grid entity hydrated from backend");
+  equal(editor._editorNotifications.soc_thresholds.map((item) => item.id), ["backend-soc-20"], "SOC thresholds hydrated with stable backend IDs");
+  ok(editor.shadowRoot.innerHTML.includes("Backend awaria") && editor.shadowRoot.innerHTML.includes("backend-soc-20"), "hydrated notifications render in editor");
+  ok(editor.shadowRoot.innerHTML.includes("binary_sensor.synthetic_grid"), "hydrated grid entity appears in source panel");
 
-  // Communication errors (reject / throw / missing API) never leak exceptions or fake data.
-  for (const kind of ["reject", "throw", "missing"]) {
-    const hass = makeHass(kind === "reject"
-      ? () => Promise.reject(new Error("websocket unavailable"))
-      : kind === "throw" ? () => { throw new Error("connection lost"); } : undefined);
-    const card = new I.PowerOutagesCard();
-    card.setConfig(calculatedConfig());
-    card.hass = hass;
-    card.connectedCallback();
-    await sleep(110);
-    await flush();
-    const html = visibleMarkup(card);
-    ok(html.includes("Brak danych"), `${kind}: communication failure shows no-data`);
-    ok(!html.includes("websocket unavailable") && !html.includes("connection lost") && !html.includes("Error"), `${kind}: raw backend error text hidden`);
-    ok(!html.includes("05:19:12") && !html.includes("<span class=\"po-clock"), `${kind}: no invented time`);
-    card.disconnectedCallback();
-  }
+  // Runtime save mirror; invoke the debounced save immediately for deterministic unit test.
+  editor._clearEditorTimers();
+  editor._onRuntimeNumberChange({ currentTarget: { dataset: { runtimeField: "capacity_value" }, value: "16" } });
+  ok(editor._pendingSaveFlags.runtime === true, "runtime change queues backend settings save");
+  editor._clearEditorTimers();
+  let seq = editor._settingsSaveSeq;
+  editor._saveBackendSettings(seq);
+  await flush();
+  let saveCalls = calls.filter((msg) => msg.type === "power_outages/settings_save");
+  ok(saveCalls.length === 1, "runtime settings save sent");
+  equal(saveCalls[0].runtime.capacity_value, 16, "runtime save mirrors updated capacity");
+  equal(saveCalls[0].runtime.max_soc, 100, "runtime save includes full simple model");
+  ok(!("profile" in saveCalls[0].runtime) && !("efficiency" in saveCalls[0].runtime), "runtime save carries no legacy profile/efficiency fields");
+  ok(!("grid_entity" in saveCalls[0]) && !("notifications" in saveCalls[0]), "runtime-only save does not overwrite unrelated backend settings");
+  equal(editor._settingsStatus, "saved", "successful save updates subtle status state");
 
-  // Disabled mode makes no calls and renders no runtime tile or label.
-  {
-    const calls = [];
-    const hass = makeHass((payload) => { calls.push(payload); return Promise.resolve(okResult()); });
-    const card = new I.PowerOutagesCard();
-    card.setConfig({ runtime: { mode: "disabled" } });
-    card.hass = hass;
-    card.connectedCallback();
-    await sleep(130);
-    const states = Object.assign({}, hass.states);
-    states["sensor.synthetic_house_load"] = state("900", { unit_of_measurement: "W" });
-    card.hass = Object.assign({}, hass, { states });
-    await sleep(130);
-    equal(calls.length, 0, "disabled mode makes zero backend runtime calls");
-    const html = visibleMarkup(card);
-    ok(!html.includes("po-runtime-tile") && !html.includes("Czas podtrzymania") && !html.includes('data-role="battery-runtime"') && card._viewModel.runtime.visible === false, "disabled mode hides tile, label and runtime placeholder");
-    card.disconnectedCallback();
-  }
+  // Notification save mirror.
+  editor.lastEvent = null;
+  editor._onThresholdChange({ currentTarget: { dataset: { thresholdId: "backend-soc-20", notifyField: "name" }, value: "Nowa nazwa" } });
+  ok(editor._pendingSaveFlags.notifications === true, "notification change queues backend settings save");
+  editor._clearEditorTimers();
+  seq = editor._settingsSaveSeq;
+  editor._saveBackendSettings(seq);
+  await flush();
+  saveCalls = calls.filter((msg) => msg.type === "power_outages/settings_save");
+  equal(saveCalls.length, 2, "notification settings save sent");
+  equal(saveCalls[1].notifications.soc_thresholds[0].name, "Nowa nazwa", "notification save mirrors edited threshold");
+  equal(saveCalls[1].notifications.soc_thresholds[0].id, "backend-soc-20", "notification save keeps stable threshold ID");
+  ok(saveCalls[1].notifications.outage && saveCalls[1].notifications.restore, "notification save contains outage and restore configs");
 
-  // Legacy cards without runtime still read the integration sensor directly.
-  {
-    const calls = [];
-    const hass = makeHass((payload) => { calls.push(payload); return Promise.resolve(okResult()); });
-    const card = new I.PowerOutagesCard();
-    card.setConfig({});
-    card.hass = hass;
-    card.connectedCallback();
-    await sleep(130);
-    equal(calls.length, 0, "legacy card without runtime section makes no WS calls");
-    ok(visibleMarkup(card).includes("04:35:20") && visibleMarkup(card).includes("Szacunek"), "legacy card keeps displaying integration runtime sensor");
-    card.disconnectedCallback();
+  // Grid entity save mirror.
+  editor._onRuntimeEntityValue("grid_entity", "binary_sensor.other_grid");
+  ok(editor._pendingSaveFlags.grid === true, "grid change queues backend settings save");
+  editor._clearEditorTimers();
+  seq = editor._settingsSaveSeq;
+  editor._saveBackendSettings(seq);
+  await flush();
+  saveCalls = calls.filter((msg) => msg.type === "power_outages/settings_save");
+  equal(saveCalls.length, 3, "grid settings save sent");
+  equal(saveCalls[2].grid_entity, "binary_sensor.other_grid", "grid change mirrored to backend");
+  equal(editor.lastEvent.detail.config.grid_entity, "binary_sensor.other_grid", "grid change emitted to Lovelace config");
 
-    const legacyDisabledStates = Object.assign({}, hass.states);
-    legacyDisabledStates["sensor.power_outages_battery_runtime"] = state("unknown", { status: "disabled", mode: "disabled", enabled: false });
-    const legacyDisabled = new I.PowerOutagesCard();
-    legacyDisabled.setConfig({});
-    legacyDisabled.hass = makeHass(undefined, legacyDisabledStates);
-    legacyDisabled.connectedCallback();
-    await sleep(30);
-    ok(!visibleMarkup(legacyDisabled).includes("po-runtime-tile"), "legacy disabled runtime sensor still hides tile");
-    legacyDisabled.disconnectedCallback();
-  }
+  // Unauthorized save is surfaced without throwing or corrupting config.
+  saveReject = { code: "unauthorized", message: "admin required" };
+  editor._onRuntimeNumberChange({ currentTarget: { dataset: { runtimeField: "capacity_value" }, value: "10" } });
+  editor._clearEditorTimers();
+  seq = editor._settingsSaveSeq;
+  editor._saveBackendSettings(seq);
+  await flush();
+  equal(editor._settingsStatus, "readonly", "unauthorized save shows read-only status");
+  equal(editor._config.runtime.capacity_value, 10, "local card configuration remains valid after backend authorization failure");
 
-  // Sensor mode only requests the selected runtime entity.
-  {
-    const calls = [];
-    const hass = makeHass((payload) => {
-      calls.push(payload);
-      return Promise.resolve({ mode: "sensor", status: "ok", value: 2880, source: "runtime_entity", estimate: false, valid_until: null });
-    });
-    const card = new I.PowerOutagesCard();
-    card.setConfig({ runtime: { mode: "sensor", runtime_entity: "sensor.synthetic_house_runtime" } });
-    card.hass = hass;
-    card.connectedCallback();
-    await sleep(110);
-    equal(calls, [{ type: "power_outages/runtime_calculate", mode: "sensor", runtime_entity: "sensor.synthetic_house_runtime" }], "sensor mode sends only chosen entity");
-    await flush();
-    ok(visibleMarkup(card).includes("00:48:00") && !visibleMarkup(card).includes("Szacunek"), "sensor mode displays value without estimate tag");
-    card.disconnectedCallback();
-  }
+  // Backend settings_get failure is non-fatal.
+  const failingEditor = new I.PowerOutagesCardEditor();
+  failingEditor.setConfig({ language: "pl" });
+  failingEditor.hass = makeHass(() => Promise.reject(new Error("not loaded")));
+  await flush();
+  ok(failingEditor.shadowRoot.innerHTML.includes("po-editor"), "editor stays usable when settings_get fails");
+  failingEditor._clearEditorTimers();
 
-  // Two card instances keep independent configs, calls and results.
-  {
-    const calls = [];
-    const hassA = makeHass((payload) => {
-      calls.push(["A", payload]);
-      return Promise.resolve(okResult(19152));
-    }, {
-      "sensor.house_a_load": state("2000", { unit_of_measurement: "W", device_class: "power" }),
-      "sensor.house_a_soc": state("80", { unit_of_measurement: "%", device_class: "battery" }),
-    });
-    const hassB = makeHass((payload) => {
-      calls.push(["B", payload]);
-      return Promise.resolve(okResult(25920, { available_energy_wh: 3600, capacity_kwh: 10, min_soc_percent: 20, efficiency_percent: 90 }));
-    }, {
-      "sensor.house_b_load": state("500", { unit_of_measurement: "W", device_class: "power" }),
-      "sensor.house_b_soc": state("60", { unit_of_measurement: "%", device_class: "battery" }),
-    });
-    const cardA = new I.PowerOutagesCard();
-    const cardB = new I.PowerOutagesCard();
-    cardA.setConfig(calculatedConfig({ load_entity: "sensor.house_a_load", soc_entity: "sensor.house_a_soc", capacity_kwh: 16, min_soc: 10, efficiency: 95 }));
-    cardB.setConfig(calculatedConfig({ load_entity: "sensor.house_b_load", soc_entity: "sensor.house_b_soc", capacity_kwh: 10, min_soc: 20, efficiency: 90 }));
-    cardA.hass = hassA;
-    cardB.hass = hassB;
-    cardA.connectedCallback();
-    cardB.connectedCallback();
-    await sleep(110);
-    await flush();
-    equal(calls.length, 2, "each card performs its own call");
-    equal(calls.find(([name]) => name === "A")[1].load_entity, "sensor.house_a_load", "card A sends own load");
-    equal(calls.find(([name]) => name === "B")[1].load_entity, "sensor.house_b_load", "card B sends own load");
-    ok(visibleMarkup(cardA).includes("05:19:12") && !visibleMarkup(cardA).includes("07:12:00"), "card A shows own result");
-    ok(visibleMarkup(cardB).includes("07:12:00") && !visibleMarkup(cardB).includes("05:19:12"), "card B shows own result");
-    // Changing card A config does not alter card B.
-    cardA.setConfig({ runtime: { mode: "disabled" } });
-    await sleep(110);
-    ok(!visibleMarkup(cardA).includes("po-runtime-tile"), "card A disabled hides own tile");
-    ok(visibleMarkup(cardB).includes("07:12:00"), "card B unchanged after changing card A");
-    equal(calls.length, 2, "disabling card A makes no new backend call");
-    cardA.disconnectedCallback();
-    cardB.disconnectedCallback();
-  }
-
-  // Expiry timer triggers a fresh backend check and stale result hides old value.
-  {
-    let calls = 0;
-    const hass = makeHass(() => {
-      calls += 1;
-      if (calls === 1) return Promise.resolve(okResult(19152, { valid_until: Date.now() / 1000 - 1 }));
-      return Promise.resolve({ mode: "calculated", status: "stale", value: null, source: "estimate", estimate: true, valid_until: null });
-    });
-    const card = new I.PowerOutagesCard();
-    card.setConfig(calculatedConfig());
-    card.hass = hass;
-    card.connectedCallback();
-    await sleep(110);
-    await flush();
-    ok(visibleMarkup(card).includes("05:19:12"), "fresh value initially shown");
-    await sleep(1100);
-    await flush();
-    equal(calls, 2, "expiry timer refreshes backend after valid_until");
-    ok(visibleMarkup(card).includes("Brak danych") && !visibleMarkup(card).includes("05:19:12"), "stale result replaces old value");
-    card.disconnectedCallback();
-  }
-
-  // Disconnect cancels pending work and reconnect starts one fresh request.
-  {
-    const calls = [];
-    let resolveInFlight;
-    const hass = makeHass((payload) => {
-      calls.push(payload);
-      return new Promise((resolve) => { resolveInFlight = resolve; });
-    });
-    const card = new I.PowerOutagesCard();
-    card.setConfig(calculatedConfig());
-    card.hass = hass;
-    card.connectedCallback();
-    await sleep(110);
-    equal(calls.length, 1, "initial request started");
-    card.disconnectedCallback();
-    resolveInFlight(okResult(19152));
-    await flush();
-    ok(!visibleMarkup(card).includes("05:19:12"), "response after disconnect ignored");
-    card.connectedCallback();
-    await sleep(110);
-    equal(calls.length, 2, "reconnect issues one fresh request, no duplicate listeners");
-    card.disconnectedCallback();
-  }
+  // Disabled legacy config has no runtime request and no tile; editor migrates display defaults without touching backend.
+  const legacyDisabled = new I.PowerOutagesCardEditor();
+  legacyDisabled.setConfig({ language: "pl", runtime: { mode: "disabled" } });
+  legacyDisabled.hass = makeHass();
+  ok(legacyDisabled.lastEvent === null && legacyDisabled.shadowRoot.innerHTML.includes("po-runtime-groups") === false, "legacy disabled editor renders defaults without emitting");
+  ok(legacyDisabled.shadowRoot.innerHTML.includes('data-runtime-field="capacity_source"'), "editor shows simple model defaults for legacy disabled YAML");
+  legacyDisabled._clearEditorTimers();
+  editor._clearEditorTimers();
 
   // -------------------------------------------------------------------------
-  // 2.2 card controller: per-parameter sources, manual SOC, profile metadata
+  // Source/distribution constraints: no automatic recognition, safe tokens
   // -------------------------------------------------------------------------
-  {
-    const calls = [];
-    const previewResult = {
-      mode: "calculated",
-      enabled: true,
-      status: "ok",
-      value: 19152,
-      source: "estimate",
-      estimate: true,
-      valid_until: null,
-      schema_version: 2,
-      capacity_source: "profile",
-      capacity_details: {
-        source: "profile", label_key: "device_profile", profile_id: "deye_se_f16_c_lv",
-        manufacturer: "Deye", model: "SE-F16-C LV", nominal_energy_kwh: 16.0768,
-        catalog_capacity_kwh: 16, usable_energy_kwh: 14.4, calculation_capacity_kwh: 16,
-        capacity_kwh: 16, modules: 1, modules_source: "profile", topology: "parallel",
-      },
-      profile: { id: "deye_se_f16_c_lv", manufacturer: "Deye", model: "SE-F16-C LV", default_modules: 1 },
-      recognition: { recognized: true, status: "recognized", profile_id: "deye_se_f16_c_lv", inverter: { manufacturer: "Deye", model: "SG0*LP3" } },
-      sources: {
-        load: { source: "entity", label_key: "entity", entity_id: "sensor.synthetic_house_load", value_w: 2000 },
-        soc: { source: "manual", label_key: "manual", value: 80, manual: true, static_warning: true },
-        capacity: { source: "profile", label_key: "device_profile", capacity_kwh: 16, modules: 1 },
-        min_soc: { source: "default", label_key: "default", value: 10 },
-        efficiency: { source: "default", label_key: "default", value: 95, manufacturer_measurement: false },
-      },
-      available_profiles: [{ id: "deye_se_f16_c_lv", manufacturer: "Deye", model: "SE-F16-C LV", default_modules: 1 }],
-    };
-    const hass = makeHass((payload) => {
-      calls.push(payload);
-      return Promise.resolve(JSON.parse(JSON.stringify(previewResult)));
-    });
-    const card = new I.PowerOutagesCard();
-    card.setConfig({
-      runtime: {
-        mode: "calculated",
-        load_entity: "sensor.synthetic_house_load",
-        soc_source: "manual",
-        soc_value: 80,
-        capacity_source: "auto",
-        min_soc_source: "default",
-        efficiency_source: "default",
-      },
-    });
-    card.hass = hass;
-    card.connectedCallback();
-    await sleep(120);
-    await flush();
-    equal(calls, [{
-      type: "power_outages/runtime_calculate",
-      mode: "calculated",
-      load_entity: "sensor.synthetic_house_load",
-      soc_source: "manual",
-      capacity_source: "auto",
-      min_soc_source: "default",
-      efficiency_source: "default",
-      soc_value: 80,
-    }], "card sends per-parameter source configuration to backend");
-    const markup = visibleMarkup(card);
-    ok(markup.includes("05:19:12") && markup.includes("Szacunek"), "source-based result renders HH:MM:SS estimate");
-    ok(markup.includes('data-capacity-source="profile"') && markup.includes('data-soc-source="manual"') && markup.includes('data-soc-manual="true"') && markup.includes('data-profile-id="deye_se_f16_c_lv"'), "card exposes resolved parameter sources and profile for diagnostics");
-    ok(markup.includes('title="Deye SE-F16-C LV · Profil urządzenia · SOC') || markup.includes("Deye SE-F16-C LV"), "card tooltip exposes profile and manual SOC transparency");
-    // Manual SOC is static: changing the SOC entity must not trigger a new request.
-    const states = Object.assign({}, hass.states);
-    states["sensor.synthetic_battery_soc"] = state("20", { unit_of_measurement: "%", device_class: "battery" });
-    card.hass = Object.assign({}, hass, { states });
-    await sleep(120);
-    equal(calls.length, 1, "manual SOC ignores unrelated SOC entity changes");
-    // Load changes still trigger a new calculation.
-    const loadStates = Object.assign({}, states);
-    loadStates["sensor.synthetic_house_load"] = state("1000", { unit_of_measurement: "W", device_class: "power", state_class: "measurement", last_reported: "2026-12-31T10:00:01.000Z" });
-    card.hass = Object.assign({}, hass, { states: loadStates });
-    await sleep(120);
-    await flush();
-    equal(calls.length, 2, "load change recalculates the estimate");
-    card.disconnectedCallback();
+  ok(!jsSource.includes("RUNTIME_MODES") && !jsSource.includes("RUNTIME_PROFILE_FALLBACK") && !jsSource.includes("RUNTIME_PROPOSAL_ENTITIES"), "old profile proposal constants removed");
+  ok(!jsSource.includes('data-runtime-group="advanced"') && !jsSource.includes('data-runtime-field="mode"'), "old advanced/profile editor markers removed");
+  ok(!jsSource.toLowerCase().includes("deye") && !jsSource.includes("SE-F16") && !jsSource.includes("efficiency_source") && !jsSource.includes("capacity_calculation"), "frontend has no vendor/profile/efficiency logic");
+  ok(!source.toLowerCase().includes("deye") && !source.includes("SE-F16") && !source.includes("editor_runtime_profile"), "built bundle has no device recognition");
+  ok(!css.includes(".po-runtime-profile") && !css.includes(".po-runtime-advanced"), "obsolete profile/advanced CSS removed");
 
-    // Invalid/manual/no-load backend states show no infinite value.
-    for (const status of ["unknown_device", "unknown_battery_model", "missing_capacity", "invalid_unit", "stale_data", "unavailable"]) {
-      const statusCard = new I.PowerOutagesCard();
-      const statusHass = makeHass(() => Promise.resolve({ mode: "calculated", enabled: true, status, value: null, source: "estimate", estimate: true, valid_until: null }));
-      statusCard.setConfig({ runtime: { mode: "calculated", load_entity: "sensor.synthetic_house_load", soc_source: "manual", soc_value: 80, capacity_source: "auto" } });
-      statusCard.hass = statusHass;
-      statusCard.connectedCallback();
-      await sleep(110);
-      await flush();
-      const statusMarkup = visibleMarkup(statusCard);
-      ok(statusMarkup.includes("Brak danych") && statusMarkup.includes("—") && !statusMarkup.includes("Infinity") && !statusMarkup.includes("NaN"), `${status} renders dash and Brak danych without raw errors`);
-      ok(statusMarkup.includes(`data-state="${status}"`), `${status} state exposed in DOM`);
-      statusCard.disconnectedCallback();
-    }
+  ok(css.includes("--po-form-bg: var(--ha-color-form-background, var(--halcyon-surface-3, var(--input-fill-color, var(--po-surface-tile))));"), "form controls use Halcyon/HA/fallback token chain");
+  ok(css.includes("--po-form-radius: var(--ha-border-radius-md, var(--po-radius-control));"), "form controls use Halcyon geometry radius token");
+  ok(css.includes("--po-control-shadow: var(--halcyon-control-shadow, none);"), "controls use Halcyon control shadow with fallback");
+  ok(css.includes("--po-error-color: var(--halcyon-red, var(--error-color, var(--po-tone-outage)));"), "validation errors use Halcyon/HA error token");
+  ok(/\.po-runtime-group\s*\{[^}]*display:\s*block/.test(css) && !/\.po-runtime-group\s*\{[^}]*display:\s*flex/.test(css), "fieldset uses block layout so legend cannot overlap real HA form layout");
+  ok(/\.po-runtime-group\s*\{[^}]*min-inline-size:\s*0/.test(css), "fieldset min-inline-size reset for narrow layouts");
+  ok(/\.po-fieldset-body\s*\{[^}]*display:\s*flex/.test(css) && /\.po-fieldset-body\.po-fields-grid\s*\{\s*display:\s*grid/.test(css), "fieldset body has separate flex/grid layout");
+  ok(/\.po-field--entity ha-entity-picker[\s\S]*?width:\s*100%/.test(css), "entity picker constrained to field width");
+  ok(/\.po-runtime-details\s*\{[^}]*grid-template-columns:\s*repeat\(auto-fit,\s*minmax\(112px,\s*1fr\)\)/.test(css), "runtime metrics use responsive auto-fit grid");
+  ok(css.includes(".po-field--invalid .po-input") && css.includes(".po-field-error") && css.includes("var(--po-error-color)"), "inline validation styling present");
+  ok(css.includes(".po-threshold-card") && css.includes(".po-threshold-list") && css.includes(".po-btn--primary") && css.includes(".po-btn--danger-ghost"), "threshold list and primary/danger controls styled");
+  ok(css.includes("@container po-editor (max-width: 560px)") && css.includes("@container po-editor (max-width: 380px)"), "editor has narrow/mobile container queries");
+  ok(/prefers-reduced-motion:\s*no-preference[\s\S]*?\.po-btn\s*\{/.test(css) && /prefers-reduced-motion:\s*reduce[\s\S]*?\.po-btn\s*\{[^}]*transition:\s*none/.test(css), "editor control transitions respect reduced motion");
+  ok(/\.po-btn:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--po-focus\)/.test(css), "editor buttons have visible keyboard focus");
+  ok(/\.po-panel\s*\{[^}]*background:\s*var\(--po-surface-tile\)/.test(css) && /\.po-terminal\s*\{[^}]*background:\s*var\(--po-surface-tile\)/.test(css), "core history panel keeps one unified surface token");
 
-    // Zero load and not configured remain distinct.
-    const noLoadCard = new I.PowerOutagesCard();
-    noLoadCard.setConfig({ runtime: { mode: "calculated", load_entity: "sensor.synthetic_house_load", soc_source: "entity", soc_entity: "sensor.synthetic_battery_soc", capacity_source: "auto" } });
-    noLoadCard.hass = makeHass(() => Promise.resolve({ mode: "calculated", enabled: true, status: "no_load", value: null, source: "estimate", estimate: true }), { "sensor.synthetic_house_load": state("0", { unit_of_measurement: "W", device_class: "power", state_class: "measurement" }) });
-    noLoadCard.connectedCallback();
-    await sleep(110);
-    await flush();
-    ok(visibleMarkup(noLoadCard).includes("Brak obciążenia") && visibleMarkup(noLoadCard).includes("—"), "zero load shows Brak obciążenia and no infinite time");
-    noLoadCard.disconnectedCallback();
-
-    // Disabled 2.2 configuration makes no backend calls even if hidden values remain.
-    const disabledCalls = [];
-    const disabledCard = new I.PowerOutagesCard();
-    disabledCard.setConfig({ runtime: { mode: "disabled", load_entity: "sensor.synthetic_house_load", capacity_source: "auto", min_soc: 10, efficiency: 95 } });
-    disabledCard.hass = makeHass((payload) => { disabledCalls.push(payload); return Promise.resolve(previewResult); });
-    disabledCard.connectedCallback();
-    await sleep(120);
-    equal(disabledCalls.length, 0, "disabled 2.2 mode performs zero backend calls");
-    ok(!visibleMarkup(disabledCard).includes("po-runtime-tile") && !visibleMarkup(disabledCard).includes("po-runtime-message") && !visibleMarkup(disabledCard).includes("Czas podtrzymania") && disabledCard._viewModel.runtime.message === "" && disabledCard._viewModel.runtime.visible === false, "disabled 2.2 mode renders no runtime tile and no runtime Brak danych placeholder");
-    disabledCard.disconnectedCallback();
-  }
-
-  // Two 2.2 cards keep independent sources, profiles and results.
-  {
-    const calls = [];
-    const hassA = makeHass((payload) => {
-      calls.push(["A", payload]);
-      return Promise.resolve(okResult(19152, { source: "estimate", estimate: true, capacity_source: "profile", profile: { id: "deye_se_f16_c_lv", model: "SE-F16-C LV" } }));
-    });
-    const hassB = makeHass((payload) => {
-      calls.push(["B", payload]);
-      return Promise.resolve(okResult(25920, { source: "estimate", estimate: true, capacity_source: "manual", soc_manual: true }));
-    });
-    const cardA = new I.PowerOutagesCard();
-    const cardB = new I.PowerOutagesCard();
-    cardA.setConfig({
-      runtime: {
-        mode: "calculated", load_entity: "sensor.house_a_load", soc_source: "entity", soc_entity: "sensor.house_a_soc",
-        capacity_source: "auto", profile: "deye_se_f16_c_lv", modules: 2, min_soc_source: "default", efficiency_source: "default",
-      },
-    });
-    cardB.setConfig({
-      runtime: {
-        mode: "calculated", load_entity: "sensor.house_b_load", soc_source: "manual", soc_value: 70,
-        capacity_source: "manual", capacity_kwh: 10, min_soc_source: "manual", min_soc: 20,
-        efficiency_source: "manual", efficiency: 90,
-      },
-    });
-    cardA.hass = hassA;
-    cardB.hass = hassB;
-    cardA.connectedCallback();
-    cardB.connectedCallback();
-    await sleep(120);
-    await flush();
-    equal(calls.length, 2, "two independent 2.2 cards each call backend once");
-    equal(calls.find(([name]) => name === "A")[1], {
-      type: "power_outages/runtime_calculate",
-      mode: "calculated",
-      load_entity: "sensor.house_a_load",
-      soc_source: "entity",
-      soc_entity: "sensor.house_a_soc",
-      capacity_source: "auto",
-      profile: "deye_se_f16_c_lv",
-      min_soc_source: "default",
-      efficiency_source: "default",
-      modules: 2,
-    }, "card A sends its own profile and module configuration");
-    equal(calls.find(([name]) => name === "B")[1], {
-      type: "power_outages/runtime_calculate",
-      mode: "calculated",
-      load_entity: "sensor.house_b_load",
-      soc_source: "manual",
-      capacity_source: "manual",
-      min_soc_source: "manual",
-      efficiency_source: "manual",
-      capacity_kwh: 10,
-      min_soc: 20,
-      efficiency: 90,
-      soc_value: 70,
-    }, "card B sends its own manual sources without card A profile or modules");
-    ok(visibleMarkup(cardA).includes("05:19:12") && visibleMarkup(cardA).includes('data-capacity-source="profile"') && visibleMarkup(cardA).includes('data-profile-id="deye_se_f16_c_lv"'), "card A displays its profile-backed result");
-    ok(visibleMarkup(cardB).includes("07:12:00") && visibleMarkup(cardB).includes('data-capacity-source="manual"') && visibleMarkup(cardB).includes('data-soc-manual="true"'), "card B displays its manual-source result independently");
-    cardA.setConfig({ runtime: { mode: "disabled" } });
-    await sleep(120);
-    ok(!visibleMarkup(cardA).includes("po-runtime-tile") && visibleMarkup(cardB).includes("07:12:00"), "disabling card A does not affect card B");
-    equal(calls.length, 2, "disabling card A adds no call");
-    cardA.disconnectedCallback();
-    cardB.disconnectedCallback();
-  }
-
-  // -------------------------------------------------------------------------
-  // Editor: source-driven calculated configuration, mode switching, preview
-  // -------------------------------------------------------------------------
-  {
-    const editor = new I.PowerOutagesCardEditor();
-    const hass = makeHass(undefined, {
-      "sensor.deye_falownik_load_power": state("1504", { unit_of_measurement: "W", device_class: "power", friendly_name: "Deye Load Power" }),
-      "sensor.deye_falownik_battery": state("80", { unit_of_measurement: "%", device_class: "battery", friendly_name: "Deye Battery" }),
-      "number.deye_falownik_battery_shutdown_soc": state("10", { unit_of_measurement: "%", friendly_name: "Battery Shutdown SOC" }),
-    });
-    editor.setConfig({
-      title: "Moja karta",
-      language: "pl",
-      history_limit: 7,
-      entities: { history: "sensor.custom_history" },
-    });
-    editor.hass = hass;
-    let html = editor.shadowRoot.innerHTML;
-    ok(html.includes('data-section="runtime"') && html.includes("Czas zasilania z magazynu"), "editor has renamed battery backup time section");
-    ok(html.includes("Określ, jak szacować czas zasilania domu z baterii podczas awarii sieci."), "editor shows concise purpose description");
-    ok(!html.includes("dla tej karty") && !html.includes("dla tej karty") && !html.includes("Czas podtrzymania dla"), "old misleading wording removed");
-    ok(html.includes('data-runtime-field="mode"') && html.includes("Istniejący sensor") && html.includes("Automatyczne obliczanie") && html.includes("Wyłączone"), "editor exposes all three operating modes");
-    equal(editor._effectiveRuntime().mode, "sensor", "legacy card editor starts in compatible sensor mode");
-    ok(html.includes('data-runtime-field="runtime_entity"'), "sensor mode shows only runtime entity field");
-    ok(!html.includes('data-runtime-field="load_entity"') && !html.includes('data-runtime-field="capacity_source"'), "sensor mode hides calculated fields");
-    ok(html.includes("Sensor czasu podtrzymania") && html.includes("Wartość jest wyświetlana"), "sensor field has localized label and explanation");
-    ok(html.includes("<select") && html.includes("Deye Load Power") && html.includes("sensor.deye_falownik_load_power"), "fallback selector lists available entities without manual id entry");
-
-    // Selecting calculated builds the new source-driven layout on one screen.
-    editor._onRuntimeModeChange({ currentTarget: { value: "calculated" } });
-    html = editor.shadowRoot.innerHTML;
-    ok(editor.lastEvent && editor.lastEvent.type === "config-changed", "mode change emits config-changed");
-    const calculated = editor.lastEvent.detail.config.runtime;
-    equal(calculated.mode, "calculated", "mode change saved calculated");
-    equal([calculated.load_entity, calculated.soc_source, calculated.soc_entity], ["sensor.deye_falownik_load_power", "entity", "sensor.deye_falownik_battery"], "calculated mode proposes unambiguous Deye entities");
-    equal([calculated.capacity_source, calculated.min_soc_source, calculated.min_soc, calculated.efficiency_source, calculated.efficiency], ["auto", "default", 10, "default", 95], "calculated mode uses automatic profile and defaults 10/95");
-    ok(!Object.prototype.hasOwnProperty.call(calculated, "capacity_kwh"), "calculated mode does not force manual capacity 16 kWh");
-    for (const field of ["mode", "load_entity", "soc_source", "soc_entity", "capacity_source", "profile", "modules", "min_soc_source", "min_soc", "efficiency_source", "efficiency"]) {
-      ok(html.includes(`data-runtime-field="${field}"`), `calculated editor shows ${field} on the same screen`);
-    }
-    for (const marker of ['data-runtime-group="measurements"', 'data-runtime-group="storage"', 'data-runtime-advanced', "Dane pomiarowe", "Magazyn energii", "Parametry zaawansowane"]) {
-      ok(html.includes(marker), `editor has separate structure marker ${marker}`);
-    }
-    for (const text of [
-      "Encja chwilowej mocy pobieranej przez dom w W lub kW",
-      "Poziom naładowania baterii w %",
-      "Domyślnie 10 %",
-      "Domyślna rezerwa 10 %, sprawność 95 %",
-      "Domyślna (95 %)",
-      "Domyślna wartość do estymacji",
-    ]) {
-      if (text === "Domyślna wartość do estymacji") continue;
-      ok(html.includes(text), `editor explains field: ${text}`);
-    }
-    ok(html.includes("Profil magazynu") && html.includes("Rozpoznaj automatycznie") && html.includes("Deye SE-F16-C LV"), "profile selector offers automatic recognition and supported profile");
-    ok(html.includes("Liczba modułów") && html.includes("nie są liczone podwójnie"), "modules field explains double counting rule");
-    ok(html.includes('min="1"') && html.includes('max="64"') && html.includes('step="1"') && html.includes('min="0"') && html.includes('max="100"'), "numeric ranges are declared for modules, reserve and efficiency");
-    ok(html.includes('data-runtime-advanced>') && !html.includes('data-runtime-advanced open>'), "advanced parameters are collapsed for defaults");
-    ok(!html.includes('type="submit"') && !html.includes("Dalej") && !html.includes("Zatwierdź"), "no extra confirmation step after choosing a mode");
-    ok(editor.lastEvent.detail.config.title === "Moja karta" && editor.lastEvent.detail.config.history_limit === 7 && editor.lastEvent.detail.config.entities.history === "sensor.custom_history", "runtime change preserves other card settings");
-
-    // User can change every entity proposal.
-    editor._onRuntimeEntityValue("load_entity", "sensor.synthetic_house_load");
-    equal(editor.getConfig().runtime.load_entity, "sensor.synthetic_house_load", "load entity can be changed");
-    editor._onRuntimeEntityValue("soc_entity", "sensor.synthetic_battery_soc");
-    equal(editor.getConfig().runtime.soc_entity, "sensor.synthetic_battery_soc", "SOC entity can be changed");
-
-    // Manual SOC source shows static warning and numeric 0-100 field.
-    editor._onRuntimeSelectChange({ currentTarget: { dataset: { runtimeField: "soc_source" }, value: "manual" } });
-    html = editor.shadowRoot.innerHTML;
-    ok(html.includes('data-runtime-field="soc_value"') && html.includes("Ręczny SOC (%)") && html.includes("nie jest odczytem BMS") && !html.includes('data-runtime-field="soc_entity"'), "manual SOC hides entity picker, shows static value field and warning");
-    const numberTarget = (field, value) => ({
-      dataset: { runtimeField: field },
-      value,
-      validity: "",
-      setCustomValidity(message) { this.validity = message; },
-      reportValidity() { return !this.validity; },
-    });
-    let target = numberTarget("soc_value", "75");
-    editor._onRuntimeNumberChange({ currentTarget: target });
-    equal(target.validity, "", "manual SOC valid value accepted");
-    equal([editor.getConfig().runtime.soc_source, editor.getConfig().runtime.soc_value], ["manual", 75], "manual SOC saved as static value");
-    for (const bad of ["-1", "101", "abc"]) {
-      target = numberTarget("soc_value", bad);
-      editor.lastEvent = null;
-      editor._onRuntimeNumberChange({ currentTarget: target });
-      ok(target.validity.length > 0 && editor.lastEvent === null, `invalid manual SOC ${bad} rejected in editor`);
-    }
-    editor._onRuntimeEntityValue("soc_entity", "sensor.still_preserved");
-    equal(editor.getConfig().runtime.soc_entity, "sensor.still_preserved", "hidden SOC entity value preserved when manual source active");
-
-    // Capacity sources: entity, calculated (both methods), manual, auto.
-    editor._onRuntimeSelectChange({ currentTarget: { dataset: { runtimeField: "soc_source" }, value: "entity" } });
-    editor._onRuntimeSelectChange({ currentTarget: { dataset: { runtimeField: "capacity_source" }, value: "entity" } });
-    html = editor.shadowRoot.innerHTML;
-    ok(html.includes('data-runtime-field="capacity_entity"') && html.includes("Encja pojemności magazynu") && !html.includes('data-runtime-field="capacity_kwh"') && !html.includes('data-runtime-field="capacity_calculation"'), "entity capacity source shows only capacity entity selector");
-    editor._onRuntimeEntityValue("capacity_entity", "sensor.battery_bank_capacity");
-    equal(editor.getConfig().runtime.capacity_entity, "sensor.battery_bank_capacity", "capacity entity value saved");
-
-    editor._onRuntimeSelectChange({ currentTarget: { dataset: { runtimeField: "capacity_source" }, value: "calculated" } });
-    html = editor.shadowRoot.innerHTML;
-    ok(html.includes('data-runtime-field="capacity_calculation"') && html.includes('data-runtime-field="nominal_voltage_entity"') && html.includes('data-runtime-field="capacity_ah_entity"') && html.includes('data-runtime-field="capacity_ah_scope"') && html.includes('data-runtime-field="capacity_topology"') && html.includes('data-runtime-field="modules"'), "calculated capacity shows voltage/Ah entities, scope, topology and modules");
-    equal(editor.getConfig().runtime.capacity_calculation, "voltage_ah", "calculated default method voltage_ah");
-    equal(editor.getConfig().runtime.capacity_ah_scope, "bank", "calculated default scope bank avoids double counting");
-    editor._onRuntimeEntityValue("nominal_voltage_entity", "sensor.battery_nominal_voltage");
-    editor._onRuntimeEntityValue("capacity_ah_entity", "sensor.battery_pack_capacity_ah");
-    target = numberTarget("nominal_voltage_v", "51.2");
-    editor._onRuntimeNumberChange({ currentTarget: target });
-    equal(target.validity, "", "nominal voltage accepted");
-    target = numberTarget("capacity_ah", "314");
-    editor._onRuntimeNumberChange({ currentTarget: target });
-    equal(target.validity, "", "capacity Ah accepted");
-    target = numberTarget("modules", "2");
-    editor._onRuntimeNumberChange({ currentTarget: target });
-    equal(target.validity, "", "modules integer accepted");
-    equal(editor.getConfig().runtime.modules, 2, "modules saved");
-    editor._onRuntimeSelectChange({ currentTarget: { dataset: { runtimeField: "capacity_topology" }, value: "series" } });
-    editor._onRuntimeSelectChange({ currentTarget: { dataset: { runtimeField: "capacity_ah_scope" }, value: "module" } });
-    equal([editor.getConfig().runtime.capacity_topology, editor.getConfig().runtime.capacity_ah_scope], ["series", "module"], "topology and scope saved");
-
-    // Switching calculation method preserves previous hidden fields.
-    editor._onRuntimeSelectChange({ currentTarget: { dataset: { runtimeField: "capacity_calculation" }, value: "modules_x_energy" } });
-    html = editor.shadowRoot.innerHTML;
-    ok(html.includes('data-runtime-field="module_energy_entity"') && html.includes('data-runtime-field="module_energy_kwh"') && !html.includes('data-runtime-field="nominal_voltage_entity"'), "modules x energy method shows module energy fields");
-    editor._onRuntimeEntityValue("module_energy_entity", "sensor.battery_module_energy");
-    target = numberTarget("module_energy_kwh", "16");
-    editor._onRuntimeNumberChange({ currentTarget: target });
-    equal(editor.getConfig().runtime.module_energy_kwh, 16, "module energy saved");
-
-    editor._onRuntimeSelectChange({ currentTarget: { dataset: { runtimeField: "capacity_source" }, value: "manual" } });
-    html = editor.shadowRoot.innerHTML;
-    ok(html.includes('data-runtime-field="capacity_kwh"') && html.includes("Pojemność przyjęta do obliczeń") && !html.includes('data-runtime-field="module_energy_entity"'), "manual capacity shows numeric kWh field only");
-    target = numberTarget("capacity_kwh", "10");
-    editor._onRuntimeNumberChange({ currentTarget: target });
-    equal(target.validity, "", "manual capacity valid value accepted");
-    equal(editor.getConfig().runtime.capacity_kwh, 10, "manual capacity saved");
-    for (const bad of ["0", "-5", "1001", "abc"]) {
-      target = numberTarget("capacity_kwh", bad);
-      editor.lastEvent = null;
-      editor._onRuntimeNumberChange({ currentTarget: target });
-      ok(target.validity.length > 0 && editor.lastEvent === null, `invalid capacity ${bad} rejected`);
-    }
-    equal(editor.getConfig().runtime.capacity_kwh, 10, "invalid capacity does not alter saved value");
-
-    // Invalid modules (fractional/zero/too high) rejected.
-    editor._onRuntimeSelectChange({ currentTarget: { dataset: { runtimeField: "capacity_source" }, value: "auto" } });
-    for (const bad of ["0", "1.5", "65"]) {
-      target = numberTarget("modules", bad);
-      editor.lastEvent = null;
-      editor._onRuntimeNumberChange({ currentTarget: target });
-      ok(target.validity.length > 0 && editor.lastEvent === null, `invalid modules ${bad} rejected`);
-    }
-
-    // Min SOC and efficiency: defaults without confirmation, editing switches to manual.
-    html = editor.shadowRoot.innerHTML;
-    ok(html.includes('data-runtime-field="min_soc"') && html.includes('value="10"') && html.includes('data-runtime-field="efficiency"') && html.includes('value="95"'), "advanced defaults rendered as 10 and 95");
-    target = numberTarget("min_soc", "20");
-    editor._onRuntimeNumberChange({ currentTarget: target });
-    equal([editor.getConfig().runtime.min_soc_source, editor.getConfig().runtime.min_soc], ["manual", 20], "editing min SOC switches its source to manual");
-    target = numberTarget("efficiency", "90");
-    editor._onRuntimeNumberChange({ currentTarget: target });
-    equal([editor.getConfig().runtime.efficiency_source, editor.getConfig().runtime.efficiency], ["manual", 90], "editing efficiency switches its source to manual");
-    for (const [field, bad] of [["min_soc", "-1"], ["min_soc", "101"], ["efficiency", "0"], ["efficiency", "101"]]) {
-      target = numberTarget(field, bad);
-      editor.lastEvent = null;
-      editor._onRuntimeNumberChange({ currentTarget: target });
-      ok(target.validity.length > 0 && editor.lastEvent === null, `invalid ${field}=${bad} rejected`);
-    }
-    editor._onRuntimeSelectChange({ currentTarget: { dataset: { runtimeField: "min_soc_source" }, value: "entity" } });
-    html = editor.shadowRoot.innerHTML;
-    ok(html.includes('data-runtime-field="min_soc_entity"') && html.includes('data-runtime-domains="sensor,number"') && !html.includes('data-runtime-field="min_soc"'), "min SOC entity source shows entity picker with number domain support");
-    editor._onRuntimeEntityValue("min_soc_entity", "number.deye_falownik_battery_shutdown_soc");
-    equal(editor.getConfig().runtime.min_soc_entity, "number.deye_falownik_battery_shutdown_soc", "min SOC entity saved");
-    editor._onRuntimeSelectChange({ currentTarget: { dataset: { runtimeField: "efficiency_source" }, value: "entity" } });
-    html = editor.shadowRoot.innerHTML;
-    ok(html.includes('data-runtime-field="efficiency_entity"') && html.includes('data-runtime-domains="sensor,number"'), "efficiency entity source shows entity picker");
-    editor._onRuntimeEntityValue("efficiency_entity", "sensor.reliable_efficiency");
-    equal(editor.getConfig().runtime.efficiency_entity, "sensor.reliable_efficiency", "efficiency entity saved");
-    editor._onRuntimeSelectChange({ currentTarget: { dataset: { runtimeField: "efficiency_source" }, value: "default" } });
-    equal([editor.getConfig().runtime.efficiency_source, editor.getConfig().runtime.efficiency], ["default", 95], "default efficiency source uses documented 95%");
-
-    // Profile select and explicit profile; preserves other values.
-    editor._onRuntimeSelectChange({ currentTarget: { dataset: { runtimeField: "profile" }, value: "deye_se_f16_c_lv" } });
-    equal(editor.getConfig().runtime.profile, "deye_se_f16_c_lv", "profile selection saved");
-    ok(editor.shadowRoot.innerHTML.includes('data-runtime-profile-slot'), "profile information slot rendered");
-
-    // Preserve all values across modes; hidden fields remain but are not requested/used.
-    editor._onRuntimeSelectChange({ currentTarget: { dataset: { runtimeField: "capacity_source" }, value: "auto" } });
-    editor._onRuntimeModeChange({ currentTarget: { value: "sensor" } });
-    html = editor.shadowRoot.innerHTML;
-    ok(html.includes('data-runtime-field="runtime_entity"') && !html.includes('data-runtime-field="load_entity"') && !html.includes('data-runtime-field="capacity_source"'), "sensor mode hides calculated fields");
-    equal([editor.getConfig().runtime.load_entity, editor.getConfig().runtime.capacity_kwh, editor.getConfig().runtime.soc_value], ["sensor.synthetic_house_load", 10, 75], "hidden calculated values preserved in sensor mode");
-    editor._onRuntimeModeChange({ currentTarget: { value: "disabled" } });
-    html = editor.shadowRoot.innerHTML;
-    ok(html.includes("Kafelek czasu zasilania z magazynu jest ukryty, a pokład") === false && html.includes("Kafelek czasu zasilania z magazynu jest ukryty"), "disabled mode hides fields and explains behaviour");
-    ok(!html.includes('data-runtime-field="load_entity"') && !html.includes('data-runtime-field="runtime_entity"') && !html.includes('data-runtime-field="capacity_source"'), "disabled mode renders no runtime fields");
-    equal([editor.getConfig().runtime.load_entity, editor.getConfig().runtime.capacity_kwh], ["sensor.synthetic_house_load", 10], "hidden values preserved in disabled mode");
-    editor._onRuntimeModeChange({ currentTarget: { value: "calculated" } });
-    equal([editor.getConfig().runtime.load_entity, editor.getConfig().runtime.capacity_kwh, editor.getConfig().runtime.soc_value, editor.getConfig().runtime.profile], ["sensor.synthetic_house_load", 10, 75, "deye_se_f16_c_lv"], "returning to calculated keeps user's values");
-
-    // Re-open editor with saved config restores every field.
-    const saved = I.exportCardConfig(editor.getConfig());
-    const reopened = new I.PowerOutagesCardEditor();
-    reopened.setConfig(saved);
-    reopened.hass = hass;
-    html = reopened.shadowRoot.innerHTML;
-    equal(reopened.getConfig().runtime, saved.runtime, "reopening editor keeps saved configuration without overwriting");
-    ok(html.includes('value="95"') && html.includes('data-runtime-advanced open>') && html.includes('data-runtime-field="min_soc_entity"') && editor.getConfig().runtime.soc_value === 75 && editor.getConfig().runtime.capacity_kwh === 10, "reopened editor restores saved values, minimum-SOC entity source and opens changed advanced section");
-    reopened._onChange({ currentTarget: { dataset: { key: "title" }, type: "text", value: "Nowa nazwa" } });
-    equal(reopened.getConfig().runtime.load_entity, "sensor.synthetic_house_load", "editing title keeps runtime config");
-    equal(reopened.getConfig().title, "Nowa nazwa", "editing title works");
-  }
-
-  // Editor preview calls backend (never in disabled/sensor), displays profile/sources,
-  // handles unknown model and ignores outdated responses.
-  {
-    const calls = [];
-    const profileResult = {
-      mode: "calculated", enabled: true, status: "ok", value: 19152, source: "estimate", estimate: true, schema_version: 2,
-      available_profiles: [{ id: "deye_se_f16_c_lv", manufacturer: "Deye", model: "SE-F16-C LV", default_modules: 1 }],
-      profile: { id: "deye_se_f16_c_lv", manufacturer: "Deye", model: "SE-F16-C LV", default_modules: 1 },
-      capacity_details: {
-        source: "profile", label_key: "device_profile", profile_id: "deye_se_f16_c_lv", manufacturer: "Deye", model: "SE-F16-C LV",
-        nominal_energy_kwh: 16.0768, catalog_capacity_kwh: 16, usable_energy_kwh: 14.4, calculation_capacity_kwh: 16, capacity_kwh: 16,
-        modules: 1, modules_source: "profile", topology: "parallel", capacity_basis: "Deye manual: nominal 16 kWh, DoD 90 %, reserve once.",
-        selected_by_user: false,
-      },
-      recognition: { recognized: true, status: "recognized", profile_id: "deye_se_f16_c_lv", inverter: { manufacturer: "Deye", model: "SG0*LP3" } },
-      sources: {
-        load: { source: "entity", label_key: "entity", entity_id: "sensor.deye_falownik_load_power", value_w: 2000 },
-        soc: { source: "manual", label_key: "manual", value: 80, manual: true, static_warning: true },
-        capacity: { source: "profile", label_key: "device_profile", capacity_kwh: 16, modules: 1 },
-        min_soc: { source: "default", label_key: "default", value: 10 },
-        efficiency: { source: "default", label_key: "default", value: 95, manufacturer_measurement: false },
-      },
-    };
-    const hass = makeHass((payload) => {
-      calls.push(payload);
-      const result = Object.assign({}, profileResult);
-      if (payload.soc_source === "manual") {
-        result.sources = Object.assign({}, profileResult.sources, { soc: { source: "manual", label_key: "manual", value: payload.soc_value, manual: true, static_warning: true } });
-      }
-      return Promise.resolve(result);
-    }, {
-      "sensor.deye_falownik_load_power": state("2000", { unit_of_measurement: "W", device_class: "power" }),
-      "sensor.deye_falownik_battery": state("80", { unit_of_measurement: "%", device_class: "battery" }),
-    });
-    const editor = new I.PowerOutagesCardEditor();
-    editor.setConfig({ language: "pl", runtime: { mode: "disabled" } });
-    editor.hass = hass;
-    await sleep(20);
-    equal(calls.length, 0, "editor makes no backend call for disabled mode");
-    editor.setConfig({ language: "pl", runtime: { mode: "sensor", runtime_entity: "sensor.runtime" } });
-    editor.hass = hass;
-    await sleep(20);
-    equal(calls.length, 0, "editor makes no backend call for sensor mode");
-
-    editor.setConfig({
-      language: "pl",
-      runtime: {
-        mode: "calculated", load_entity: "sensor.deye_falownik_load_power", soc_source: "manual", soc_value: 80,
-        capacity_source: "auto", min_soc_source: "default", efficiency_source: "default",
-      },
-    });
-    editor.hass = hass;
-    await sleep(30);
-    equal(calls.length, 1, "editor requests backend preview for calculated mode");
-    equal(calls[0].capacity_source, "auto", "editor preview sends source configuration");
-    ok(editor._profilePreview && editor._profilePreview.profile.model === "SE-F16-C LV", "editor keeps backend recognition/profile preview");
-    const profileMarkup = editor._profileMarkup("pl");
-    for (const text of ["Deye", "SE-F16-C LV", "Pojemność nominalna", "Pojemność użytkowa", "Pojemność przyjęta do obliczeń", "Liczba modułów", "Źródło", "Profil urządzenia", "nie są liczone podwójnie"]) {
-      if (text === "nie są liczone podwójnie") continue;
-      ok(profileMarkup.includes(text), `profile preview displays ${text}`);
-    }
-    const sourcesMarkup = editor._sourcesMarkup("pl");
-    for (const text of ["Źródła parametrów", "Encja Home Assistant", "Wartość ręczna", "Profil urządzenia", "Wartość domyślna", "nieodczyt BMS"]) {
-      ok(sourcesMarkup.includes(text), `sources preview displays ${text}`);
-    }
-
-    // Backend preview error never leaks raw exception text.
-    const errorEditor = new I.PowerOutagesCardEditor();
-    errorEditor.setConfig({ language: "pl", runtime: { mode: "calculated", load_entity: "sensor.load", soc_source: "manual", soc_value: 80, capacity_source: "auto" } });
-    errorEditor.hass = makeHass(() => Promise.reject(new Error("sensitive backend detail")));
-    await sleep(30);
-    equal(errorEditor._profilePreview.error, true, "preview rejection becomes generic error state");
-    ok(!errorEditor._profileMarkup("pl").includes("sensitive backend detail") && errorEditor._profileMarkup("pl").includes("chwilowo niedostępne"), "raw backend errors are not shown to the user");
-
-    // Outdated preview responses are ignored after configuration changes.
-    let resolveFirst;
-    let resolveSecond;
-    const raceCalls = [];
-    const raceEditor = new I.PowerOutagesCardEditor();
-    const raceHass = makeHass((payload) => {
-      raceCalls.push(payload);
-      return new Promise((resolve) => {
-        if (raceCalls.length === 1) resolveFirst = resolve;
-        else resolveSecond = resolve;
-      });
-    });
-    raceEditor.setConfig({ language: "pl", runtime: { mode: "calculated", load_entity: "sensor.load", soc_source: "manual", soc_value: 80, capacity_source: "auto" } });
-    raceEditor.hass = raceHass;
-    await sleep(20);
-    raceEditor._onRuntimeEntityValue("load_entity", "sensor.load_two");
-    await sleep(20);
-    equal(raceCalls.length, 2, "two preview requests created");
-    resolveSecond({ error: false, marker: "second", profile: { model: "SE-F16-C LV" }, capacity_details: { source: "profile", model: "SE-F16-C LV" } });
-    await flush();
-    resolveFirst({ error: false, marker: "first", profile: { model: "WRONG" }, capacity_details: { source: "profile", model: "WRONG" } });
-    await flush();
-    await sleep(5);
-    equal(raceEditor._profilePreview.marker, "second", "stale preview response cannot overwrite newer configuration");
-
-    // Disconnect cancels a pending preview.
-    const pendingCalls = [];
-    const disconnectedEditor = new I.PowerOutagesCardEditor();
-    disconnectedEditor.setConfig({ language: "pl", runtime: { mode: "calculated", load_entity: "sensor.load", soc_source: "manual", soc_value: 80, capacity_source: "auto" } });
-    disconnectedEditor.hass = makeHass((payload) => { pendingCalls.push(payload); return Promise.resolve(profileResult); });
-    disconnectedEditor.disconnectedCallback();
-    await sleep(20);
-    equal(pendingCalls.length, 0, "disconnected editor cancels pending preview timer and makes no calls");
-  }
-
-  // HA entity-picker path: native HA controls and number domains for advanced fields.
-  {
-    const haContextCard = loadCard({ haPicker: true });
-    const editor = new haContextCard.I.PowerOutagesCardEditor();
-    editor.setConfig({
-      language: "pl",
-      runtime: {
-        mode: "calculated", load_entity: "sensor.synthetic_house_load", soc_source: "entity", soc_entity: "sensor.synthetic_battery_soc",
-        capacity_source: "auto", min_soc_source: "entity", min_soc_entity: "number.shutdown_soc",
-        efficiency_source: "entity", efficiency_entity: "sensor.efficiency",
-      },
-    });
-    editor.hass = makeHass(undefined);
-    const html = editor.shadowRoot.innerHTML;
-    ok(html.includes("<ha-entity-picker") && html.includes('data-runtime-field="load_entity"') && html.includes('data-runtime-field="soc_entity"'), "HA builds use native ha-entity-picker controls");
-    ok(html.includes('data-runtime-field="min_soc_entity"') && html.includes('data-runtime-domains="sensor,number"') && html.includes('data-runtime-field="efficiency_entity"'), "advanced entity pickers are rendered in HA builds with number domain support");
-    ok(!html.includes('<select id="po-runtime-load_entity"'), "HA build does not render native fallback select for entity fields");
-    ok(html.includes("Pojemność przyjęta do obliczeń") || html.includes("Automatycznie — profil urządzenia"), "capacity configuration remains available alongside entity pickers");
-  }
-
-  console.log(`OK Power Outages Card ${pkg.version} runtime/editor: ${assertions} assertions passed`);
+  console.log(`OK Power Outages Card runtime ${pkg.version}: ${assertions} assertions passed`);
 })().catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
+  console.error(error.stack || String(error));
+  process.exit(1);
 });

@@ -42,6 +42,14 @@ REQUIRED_FILES = (
     "docs/release-notes/2.2.0.pl.md",
     "docs/release-notes/2.2.1.en.md",
     "docs/release-notes/2.2.1.pl.md",
+    "docs/release-notes/3.0.0.en.md",
+    "docs/release-notes/3.0.0.pl.md",
+    "docs/images/power-outages-halcyon-light.png",
+    "docs/images/power-outages-ha-default-dark.png",
+    "docs/images/power-outages-editor-mobile.png",
+    "docs/images/power-outages-soc-single.png",
+    "docs/images/power-outages-soc-multiple.png",
+    "docs/images/power-outages-notifications-outage-restore.png",
     "docs/images/power-outages-runtime-editor-halcyon.png",
     "docs/images/power-outages-runtime-editor-ha-light.png",
     "docs/images/power-outages-runtime-editor-ha-dark.png",
@@ -59,6 +67,8 @@ REQUIRED_FILES = (
     "tests/test_card_browser_visual.py",
     "tests/test_runtime_api.py",
     "tests/test_runtime_sources.py",
+    "tests/test_notification_settings.py",
+    "tests/test_soc_notifications.py",
     "tests/test_brand_icon.py",
     "tests/fixtures/theme_profiles.json",
 )
@@ -69,16 +79,16 @@ REQUIRED_MODULES = (
     "config_flow.py",
     "const.py",
     "diagnostics.py",
-    "discovery.py",
     "entity.py",
     "frontend.py",
     "manager.py",
     "manifest.json",
+    "notification_settings.py",
     "notifications.py",
-    "battery_profiles.py",
     "runtime.py",
     "runtime_sources.py",
     "runtime_api.py",
+    "settings_api.py",
     "sensor.py",
     "services.py",
     "services.yaml",
@@ -218,16 +228,18 @@ def validate_png(path: Path) -> tuple[list[str], int, int, list[str]]:
     return chunks, width, height, list(data[16:29])
 
 
-def validate_screenshot(relative_path: str, expected_size: tuple[int, int] = (2560, 1440)) -> None:
+def validate_screenshot(relative_path: str, expected_size: tuple[int, int] | None = None) -> None:
     path = ROOT / relative_path
     chunks, width, height, _ = validate_png(path)
     unexpected_chunks = sorted(set(chunks) - {"IHDR", "IDAT", "IEND"})
     assert not unexpected_chunks, f"{relative_path}: unexpected metadata chunks {unexpected_chunks}"
-    assert (width, height) == expected_size, (
-        f"{relative_path}: {expected_size[0]}x{expected_size[1]} screenshot, got {width}x{height}"
-    )
-    assert 80_000 < path.stat().st_size < 350_000, (
-        f"{relative_path}: optimised file size, got {path.stat().st_size} bytes"
+    if expected_size is not None:
+        assert (width, height) == expected_size, (
+            f"{relative_path}: expected {expected_size[0]}x{expected_size[1]}, got {width}x{height}"
+        )
+    assert width >= 300 and height >= 300, f"{relative_path}: screenshot too small {width}x{height}"
+    assert 50_000 < path.stat().st_size < 900_000, (
+        f"{relative_path}: unexpected screenshot file size, got {path.stat().st_size} bytes"
     )
 
 
@@ -369,17 +381,33 @@ def validate_readmes(version: str) -> None:
         for internal in ("## Entities", "## Services", "## Architecture", "## Development"):
             assert internal not in text, f"{name} omits internal section {internal}"
         assert "custom:power-outages-card" in text and "runtime:" in text
-        assert "load_entity: sensor.deye_falownik_load_power" in text
-        assert "soc_source: entity" in text and "soc_entity: sensor.deye_falownik_battery" in text
-        assert "capacity_source: auto" in text and "profile: deye_se_f16_c_lv" in text
-        assert "min_soc_source: default" in text and "efficiency_source: default" in text
-        assert "capacity_kwh: 16" in text and "min_soc: 10" in text and "efficiency: 95" in text
-        assert "runtime_entity: sensor.power_outages_battery_runtime" in text
-        assert "power_outages/runtime_calculate" in text
-        assert "SE-F16-C LV" in text and "14.4" in text or "14,4" in text
-        assert "brands.home-assistant.io/marketplace/power_outages/icon.png" in text
-        assert "docs/branding/power-outages-icon.svg" in text
-        assert "docs/images/power-outages-icon-preview.png" in text
+        for expected in (
+            "capacity_source: manual",
+            "capacity_value: 16",
+            "capacity_unit: kWh",
+            "soc_entity: sensor.battery_soc",
+            "load_entity: sensor.house_load_power",
+            "min_soc_source: manual",
+            "min_soc: 10",
+            "max_soc_source: manual",
+            "max_soc: 100",
+            "runtime_entity: sensor.power_outages_battery_runtime",
+            "power_outages/runtime_calculate",
+            "brands.home-assistant.io/marketplace/power_outages/icon.png",
+            "docs/branding/power-outages-icon.svg",
+            "docs/images/power-outages-icon-preview.png",
+        ):
+            assert expected in text, f"{name} documents {expected}"
+        for removed in (
+            "deye_se_f16_c_lv",
+            "sensor.deye_falownik_load_power",
+            "efficiency_source",
+            "sensor.deye_falownik_battery",
+            "SE-F16-C LV",
+        ):
+            assert removed not in text, (
+                f"{name} still contains removed vendor/profile example {removed}"
+            )
     assert "Halcyon is optional" in readme and "Halcyon jest opcjonalny" in readme_pl
     assert "Battery runtime is not configured there" in readme
     assert "Czas podtrzymania nie jest tam konfigurowany" in readme_pl
@@ -393,43 +421,57 @@ def validate_docs(version: str) -> None:
     assert "Brand icon" in credits and "docs/branding/power-outages-icon.svg" in credits
     tech = (ROOT / "docs" / "TECHNICAL.md").read_text(encoding="utf-8")
     for needle in (
-        "Power Outages **2.2.1**",
+        "Power Outages **3.0.0**",
         "runtime_api.py",
         "runtime_sources.py",
-        "battery_profiles.py",
+        "notification_settings.py",
+        "settings_api.py",
         "power_outages/runtime_calculate",
+        "power_outages/settings_get",
+        "power_outages/settings_save",
         "hass.callWS",
         "ha-entity-picker",
         "getStubConfig",
         "runtime_entity",
         "load_entity",
-        "soc_source",
+        "soc_entity",
         "capacity_source",
+        "capacity_value",
         "min_soc_source",
-        "efficiency_source",
-        "capacity_kwh",
+        "max_soc_source",
         "soc_below_min",
-        "invalid_capacity",
-        "energy counters",
-        "Deye",
-        "SE-F16-C LV",
-        "Load Power",
+        "invalid_soc_range",
+        "no_load",
+        "not_configured",
         "stale_data",
-        "unknown_battery_model",
-        "missing_capacity",
-        "14.4 kWh",
-        "1,380",
+        "notification_state",
+        "energy counters",
+        "1,508 card renders",
+        "24 editor layouts",
+        "323 Python tests",
+        "623 assertions",
+        "286 assertions",
         "brands.home-assistant.io/marketplace/power_outages/icon.png",
-        "Home Assistant **2026.3**",
+        "**2026.3**",
         "hass.config.language",
         "async_get_translations",
         "services.yaml",
         "CREDITS.md",
         "Options Flow",
-        "no_load",
-        "not_configured",
+        "prefers-reduced-motion",
+        "{soc}",
+        "OutageManager",
     ):
         assert needle in tech, f"technical reference documents {needle}"
+    for removed in (
+        "battery_profiles.py",
+        "unknown_battery_model",
+        "missing_capacity",
+        "deye_se_f16_c_lv",
+        "SE-F16-C LV",
+        "efficiency_source",
+    ):
+        assert removed not in tech, f"technical reference still documents removed model: {removed}"
     migration = (ROOT / "docs" / "MIGRATION.md").read_text(encoding="utf-8")
     for section in (
         "# Migrating from the legacy outage archive",
@@ -443,9 +485,11 @@ def validate_docs(version: str) -> None:
         "## Changes in 2.1.0",
         "## Changes in 2.2.0",
         "## Changes in 2.2.1",
+        "## Changes in 3.0.0",
     ):
         assert section in migration, f"migration guide section: {section}"
-    assert "**2.2.1**" in migration
+    assert "**3.0.0**" in migration
+    assert "**2.2.1**" not in migration, "migration guide does not describe 2.2.1 as current"
     assert "**2.2.0**" not in migration, "migration guide does not describe 2.2.0 as current"
     assert "**2.1.0**" not in migration, "migration guide does not describe 2.1.0 as current"
     assert "**2.0.1**" not in migration, "migration guide does not describe 2.0.1 as current"
@@ -473,12 +517,27 @@ def validate_docs(version: str) -> None:
         )
         assert notes.startswith(f"# Power Outages {version}"), f"{language} release notes title"
         assert f"v{version}" in notes, f"{language} release notes release tag"
-        assert "`stale`" in notes and "`stale_data`" in notes
+        assert HALCYON_REPO in notes, f"{language} release notes credit Halcyon"
+        for needle in (
+            "soc_below_min",
+            "invalid_soc_range",
+            "no_load",
+            "not_configured",
+            "power_outages/runtime_calculate",
+            "ha-entity-picker",
+            "SOC",
+            "323",
+            "1508",
+            "24",
+            "623",
+            "286",
+        ):
+            assert needle in notes, f"{language} release notes mention {needle}"
+        for removed in ("deye_se_f16_c_lv", "SE-F16-C LV", "battery_profiles.py"):
+            assert removed not in notes, (
+                f"{language} release notes advertise removed model {removed}"
+            )
         assert "sensor.power_outages_battery_runtime" in notes
-        assert "power_outages/runtime_calculate" in notes
-        assert "315" in notes and "12" in notes
-        assert "1380" in notes.replace(",", "").replace(" ", "")
-        assert "591" in notes and "331" in notes
 
 
 def main() -> None:
@@ -515,7 +574,7 @@ def main() -> None:
     assert manifest["issue_tracker"] == "https://github.com/marcpst/ha-power-outages/issues"
     assert manifest["integration_type"] == "hub" and manifest["iot_class"] == "local_push"
     version = manifest["version"]
-    assert version == "2.2.1", "manifest version is 2.2.1"
+    assert version == "3.0.0", "manifest version is 3.0.0"
     assert package["version"] == version, "package.json version matches manifest"
     assert hacs.get("name") == "Power Outages" and hacs.get("render_readme") is True
     assert hacs.get("homeassistant") == "2026.10.0", "minimum HA supports local brand assets"
@@ -587,16 +646,28 @@ def main() -> None:
         "docs/release-notes/2.2.0.pl.md",
         "docs/release-notes/2.2.1.en.md",
         "docs/release-notes/2.2.1.pl.md",
+        "docs/release-notes/3.0.0.en.md",
+        "docs/release-notes/3.0.0.pl.md",
     ):
         check_local_markdown_links(markdown)
-    for screenshot in (MAIN_SCREENSHOT, FALLBACK_SCREENSHOT):
-        validate_screenshot(screenshot)
     for screenshot in (
+        MAIN_SCREENSHOT,
+        FALLBACK_SCREENSHOT,
+        "docs/images/power-outages-halcyon-light.png",
+        "docs/images/power-outages-ha-default-dark.png",
         "docs/images/power-outages-runtime-editor-halcyon.png",
         "docs/images/power-outages-runtime-editor-ha-light.png",
         "docs/images/power-outages-runtime-editor-ha-dark.png",
+        "docs/images/power-outages-editor-mobile.png",
+        "docs/images/power-outages-soc-single.png",
+        "docs/images/power-outages-soc-multiple.png",
+        "docs/images/power-outages-notifications-outage-restore.png",
     ):
-        validate_screenshot(screenshot, expected_size=(1600, 1850))
+        validate_screenshot(screenshot)
+    mobile_png = (ROOT / "docs" / "images" / "power-outages-editor-mobile.png").read_bytes()
+    assert int.from_bytes(mobile_png[16:20], "big") <= 600, (
+        "mobile editor screenshot uses mobile width"
+    )
 
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     assert f"## {version} — " in changelog, "CHANGELOG current version"

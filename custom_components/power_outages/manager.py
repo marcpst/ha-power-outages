@@ -29,8 +29,10 @@ from .const import (
     CONF_BATTERY_SOC_ENTITY,
     CONF_GRID_ENTITY,
     CONF_LOAD_POWER_ENTITY,
+    CONF_NOTIFICATION_SETTINGS,
     CONF_NOTIFY_SERVICE,
     CONF_RUNTIME_ENTITY,
+    CONF_RUNTIME_SETTINGS,
     DEFAULT_HISTORY_LIMIT,
     DOMAIN,
     END_CONFIRM_DELAY,
@@ -42,6 +44,8 @@ from .const import (
     EVENT_POWER_RESTORED,
     GRID_STATE_OFF,
     GRID_STATE_ON,
+    NOTIFICATION_STATE_KEY,
+    NOTIFICATION_STATE_VERSION,
     RUNTIME_MODE_DISABLED,
     RUNTIME_MODE_ESTIMATE,
     RUNTIME_MODE_SENSOR,
@@ -54,6 +58,12 @@ from .const import (
     STORAGE_KEY,
     STORAGE_VERSION,
     TICK_INTERVAL,
+)
+from .notification_settings import (
+    build_configured_payload,
+    normalize_notification_settings,
+    normalize_runtime_settings,
+    normalized_cycle_state,
 )
 from .notifications import (
     async_get_notification_catalog,
@@ -68,6 +78,7 @@ from .runtime import (
     estimate_runtime,
     runtime_from_entity,
 )
+from .runtime_sources import calculate_simple_runtime
 from .stats import (
     build_stats,
     finish_event,
@@ -165,6 +176,12 @@ class OutageManager:
         )
         self.battery_min_soc: float | None = _optional_float(config.get(CONF_BATTERY_MIN_SOC))
         self.battery_efficiency: float | None = _optional_float(config.get(CONF_BATTERY_EFFICIENCY))
+        self.runtime_settings: dict[str, Any] = normalize_runtime_settings(
+            config.get(CONF_RUNTIME_SETTINGS)
+        )
+        self.notification_settings: dict[str, Any] | None = self._load_notification_settings(
+            config.get(CONF_NOTIFICATION_SETTINGS)
+        )
         self._runtime_entities: list[str] = self._active_runtime_entities()
         try:
             self.tz: Any = ZoneInfo(hass.config.time_zone)
@@ -173,16 +190,26 @@ class OutageManager:
         self._store: Store = Store(
             hass, STORAGE_VERSION, STORAGE_KEY.format(entry_id=entry.entry_id)
         )
+        self._notification_state_store: Store = Store(
+            hass,
+            NOTIFICATION_STATE_VERSION,
+            NOTIFICATION_STATE_KEY.format(entry_id=entry.entry_id),
+        )
         self.events: list[dict[str, Any]] = []
         self._archive_error: str | None = None
         self._unsub_states: CALLBACK_TYPE | None = None
         self._unsub_runtime_states: CALLBACK_TYPE | None = None
         self._unsub_runtime_stale: CALLBACK_TYPE | None = None
+        self._unsub_soc_states: CALLBACK_TYPE | None = None
         self._timers: dict[str, CALLBACK_TYPE] = {}
         self._tick_unsub: CALLBACK_TYPE | None = None
         self._tick_active = False
         self._stopped = False
         self._lock = asyncio.Lock()
+        self._soc_lock = asyncio.Lock()
+        self._soc_cycle_id: str | None = None
+        self._soc_handled_ids: set[str] = set()
+        self._soc_last: float | None = None
 
         self._start_stage = "idle"  # idle | confirming | waiting_backup
         self._start_origin: str | None = None
@@ -192,18 +219,30 @@ class OutageManager:
 
         self._end_pending: dict[str, Any] | None = None
 
+    def _load_notification_settings(self, raw: Any) -> dict[str, Any] | None:
+        if raw is None:
+            return None
+        language = "pl" if getattr(self.hass.config, "language", None) == "pl" else "en"
+        try:
+            return normalize_notification_settings(raw, language)
+        except ValueError as err:
+            _LOGGER.warning("Ignoring invalid stored notification settings: %s", err)
+            return None
+
     # ------------------------------------------------------------------
     # Lifecycle
     # ------------------------------------------------------------------
     async def async_start(self) -> None:
         """Load the archive, subscribe to entities and reconcile state."""
         await self._async_load()
+        await self._async_load_notification_state()
         watched = [self.grid_entity]
         if self.backup_entity:
             watched.append(self.backup_entity)
         self._unsub_states = async_track_state_change_event(
             self.hass, watched, self._handle_state_event
         )
+        self._subscribe_soc_state()
         if self._runtime_entities and self.battery_runtime_mode != RUNTIME_MODE_DISABLED:
             self._unsub_runtime_states = async_track_state_change_event(
                 self.hass, self._runtime_entities, self._handle_runtime_state_event
@@ -238,6 +277,9 @@ class OutageManager:
         if self._unsub_runtime_stale is not None:
             self._unsub_runtime_stale()
             self._unsub_runtime_stale = None
+        if self._unsub_soc_states is not None:
+            self._unsub_soc_states()
+            self._unsub_soc_states = None
         for cancel in list(self._timers.values()):
             cancel()
         self._timers.clear()
@@ -247,6 +289,191 @@ class OutageManager:
         self._tick_active = False
         self._start_stage = "idle"
         self._backup_event = None
+
+    # ------------------------------------------------------------------
+    # Configurable notification settings and SOC cycle persistence
+    # ------------------------------------------------------------------
+    def _ongoing_event(self) -> dict[str, Any] | None:
+        pending = open_events(self._valid_events())
+        if not pending:
+            return None
+        pending.sort(key=lambda item: parse_ts(item.get("start"), self.tz, self._now()))
+        return pending[0]
+
+    def _soc_entity_id(self) -> str | None:
+        entity_id = self.runtime_settings.get("soc_entity")
+        return entity_id if isinstance(entity_id, str) and entity_id else None
+
+    def _soc_from_state(self, state: State | None) -> float | None:
+        if state is None:
+            return None
+        attrs = state.attributes or {}
+        if str(attrs.get("unit_of_measurement") or "").strip() != "%":
+            return None
+        raw = str(state.state or "").strip().lower()
+        if raw in ("", "unknown", "unavailable", "none"):
+            return None
+        try:
+            value = float(raw)
+        except ValueError:
+            return None
+        if 0 <= value <= 100:
+            return value
+        return None
+
+    def _current_soc(self) -> float | None:
+        entity_id = self._soc_entity_id()
+        if not entity_id:
+            return None
+        return self._soc_from_state(self.hass.states.get(entity_id))
+
+    async def _async_save_notification_state(self) -> None:
+        await self._notification_state_store.async_save(
+            {
+                "cycle_id": self._soc_cycle_id,
+                "handled_ids": sorted(self._soc_handled_ids),
+                "last_soc": self._soc_last,
+            }
+        )
+
+    async def _async_load_notification_state(self) -> None:
+        try:
+            data = await self._notification_state_store.async_load()
+        except Exception:  # noqa: BLE001 - corrupt state must not block outage detection
+            _LOGGER.warning("Unable to read persisted SOC notification state; resetting")
+            data = None
+        state = normalized_cycle_state(data)
+        event = self._ongoing_event()
+        event_id = str(event["id"]) if event and event.get("id") else None
+        changed = False
+        if event_id is not None and state["cycle_id"] == event_id:
+            self._soc_cycle_id = event_id
+            self._soc_handled_ids = set(state["handled_ids"])
+            self._soc_last = state["last_soc"]
+            if self._soc_last is None:
+                self._soc_last = self._current_soc()
+                changed = True
+        elif self.notification_settings is not None:
+            self._soc_cycle_id = event_id
+            self._soc_handled_ids = set()
+            self._soc_last = self._current_soc() if event_id is not None else None
+            changed = (
+                state["cycle_id"] is not None
+                or bool(state["handled_ids"])
+                or state["last_soc"] is not None
+            )
+        else:
+            self._soc_cycle_id = None
+            self._soc_handled_ids = set()
+            self._soc_last = None
+        if changed:
+            await self._async_save_notification_state()
+
+    async def _async_begin_soc_cycle(self, cycle_id: str) -> None:
+        async with self._soc_lock:
+            self._soc_cycle_id = cycle_id
+            self._soc_handled_ids = set()
+            self._soc_last = self._current_soc()
+            await self._async_save_notification_state()
+
+    async def _async_end_soc_cycle(self) -> None:
+        async with self._soc_lock:
+            if self._soc_cycle_id is None and not self._soc_handled_ids and self._soc_last is None:
+                return
+            self._soc_cycle_id = None
+            self._soc_handled_ids = set()
+            self._soc_last = None
+            await self._async_save_notification_state()
+
+    def _subscribe_soc_state(self) -> None:
+        if self._unsub_soc_states is not None:
+            self._unsub_soc_states()
+            self._unsub_soc_states = None
+        entity_id = self._soc_entity_id()
+        thresholds = (
+            self.notification_settings.get("soc_thresholds", [])
+            if self.notification_settings is not None
+            else []
+        )
+        if entity_id and thresholds and not self._stopped:
+            self._unsub_soc_states = async_track_state_change_event(
+                self.hass, [entity_id], self._handle_soc_state_event
+            )
+
+    @callback
+    def _handle_soc_state_event(self, event: Event[Event]) -> None:
+        data = event.data
+        new_state = data.get("new_state")
+        value = self._soc_from_state(new_state)
+        if value is None:
+            return
+        self.hass.async_create_task(self._async_process_soc_value(value))
+
+    def _soc_notifications_allowed(self) -> bool:
+        return (
+            self.ongoing
+            and self._grid_state_value() == GRID_STATE_OFF
+            and self.backup_active() is True
+        )
+
+    async def _async_process_soc_value(self, value: float) -> None:
+        crossed: list[dict[str, Any]] = []
+        allowed = False
+        async with self._soc_lock:
+            if self._stopped or self._soc_cycle_id is None:
+                return
+            if self.notification_settings is None:
+                return
+            previous = self._soc_last
+            if previous is None:
+                self._soc_last = value
+                await self._async_save_notification_state()
+                return
+            if value == previous:
+                return
+            if value < previous:
+                for item in self.notification_settings.get("soc_thresholds", []):
+                    if not item.get("enabled"):
+                        continue
+                    item_id = str(item["id"])
+                    level = float(item["soc"])
+                    if item_id not in self._soc_handled_ids and previous > level and value <= level:
+                        crossed.append(item)
+                        self._soc_handled_ids.add(item_id)
+                allowed = self._soc_notifications_allowed()
+            self._soc_last = value
+            await self._async_save_notification_state()
+        for item in crossed:
+            if allowed:
+                await self._async_notify_configured("soc", threshold=item)
+
+    async def async_apply_settings(
+        self,
+        runtime_settings: dict[str, Any],
+        notification_settings: dict[str, Any] | None,
+    ) -> None:
+        """Apply validated settings from the card editor without touching archive."""
+        previous_soc_entity = self._soc_entity_id()
+        self.runtime_settings = normalize_runtime_settings(runtime_settings)
+        self.notification_settings = notification_settings
+        self._subscribe_soc_state()
+        if notification_settings is None:
+            await self._async_end_soc_cycle()
+            return
+        event = self._ongoing_event()
+        event_id = str(event["id"]) if event and event.get("id") else None
+        async with self._soc_lock:
+            if event_id is None:
+                self._soc_cycle_id = None
+                self._soc_handled_ids = set()
+                self._soc_last = None
+            elif self._soc_cycle_id != event_id:
+                self._soc_cycle_id = event_id
+                self._soc_handled_ids = set()
+                self._soc_last = self._current_soc()
+            elif previous_soc_entity != self._soc_entity_id():
+                self._soc_last = self._current_soc()
+            await self._async_save_notification_state()
 
     # ------------------------------------------------------------------
     # Basic accessors
@@ -554,6 +781,154 @@ class OutageManager:
         except Exception:  # noqa: BLE001 - notifications must never stop detection
             _LOGGER.exception("Failed to send notification through notify.%s", self.notify_service)
 
+    def _format_notification_number(
+        self, value: float | int, language: str, *, decimals: int, trim: bool = False
+    ) -> str:
+        text = f"{float(value):.{decimals}f}"
+        if trim:
+            text = text.rstrip("0").rstrip(".")
+        return text.replace(".", ",") if language == "pl" else text
+
+    @staticmethod
+    def _format_runtime_clock(seconds: float | int) -> str:
+        total = max(0, int(round(seconds)))
+        hours, remainder = divmod(total, 3600)
+        minutes, secs = divmod(remainder, 60)
+        return f"{hours:02d}:{minutes:02d}:{secs:02d}"
+
+    def _notification_variables(
+        self,
+        *,
+        event: dict[str, Any] | None = None,
+        duration_seconds: float | int | None = None,
+        threshold: dict[str, Any] | None = None,
+    ) -> dict[str, str]:
+        language = self.notification_language()
+        result: dict[str, Any] = {}
+        if self.runtime_settings:
+            try:
+                result = calculate_simple_runtime(self.hass, self.runtime_settings, {}, None)
+            except Exception:  # noqa: BLE001 - message variables are best effort
+                result = {}
+
+        soc = result.get("soc_percent")
+        if not isinstance(soc, int | float):
+            soc = self._current_soc()
+        capacity = result.get("capacity_kwh")
+        load_kw = result.get("load_power_kw")
+        runtime_text = "—"
+        if result.get("status") == RUNTIME_STATUS_OK and isinstance(
+            result.get("value"), int | float
+        ):
+            runtime_text = self._format_runtime_clock(result["value"])
+
+        if duration_seconds is None and event is not None:
+            if isinstance(event.get("duration_seconds"), int | float):
+                duration_seconds = event["duration_seconds"]
+            elif event.get("start"):
+                try:
+                    started = parse_ts(event["start"], self.tz, self._now())
+                    duration_seconds = max(0, int((self._now() - started).total_seconds()))
+                except (TypeError, ValueError, OverflowError):
+                    duration_seconds = None
+        if duration_seconds is None and threshold is not None:
+            ongoing = self._ongoing_event()
+            if ongoing is not None:
+                try:
+                    started = parse_ts(ongoing.get("start"), self.tz, self._now())
+                    duration_seconds = max(0, int((self._now() - started).total_seconds()))
+                except (TypeError, ValueError, OverflowError):
+                    duration_seconds = None
+
+        variables: dict[str, str] = {
+            "soc": (
+                self._format_notification_number(soc, language, decimals=1, trim=True)
+                if isinstance(soc, int | float)
+                else "—"
+            ),
+            "duration": (
+                format_duration_notification(duration_seconds, language)
+                if isinstance(duration_seconds, int | float)
+                else "—"
+            ),
+            "load": (
+                f"{self._format_notification_number(load_kw, language, decimals=1)} kW"
+                if isinstance(load_kw, int | float)
+                else "—"
+            ),
+            "runtime": runtime_text,
+            "capacity": (
+                f"{self._format_notification_number(capacity, language, decimals=2, trim=True)} kWh"
+                if isinstance(capacity, int | float)
+                else "—"
+            ),
+            "name": str(threshold.get("name") or "") if threshold else "",
+            "threshold": "",
+        }
+        if threshold is not None and isinstance(threshold.get("soc"), int | float):
+            variables["threshold"] = self._format_notification_number(
+                threshold["soc"], language, decimals=1, trim=True
+            )
+        return variables
+
+    async def _async_call_configured_notify(
+        self, full_payload: dict[str, Any], minimal_payload: dict[str, Any]
+    ) -> None:
+        service = self.notify_service
+        if not self.hass.services.has_service("notify", service):
+            _LOGGER.warning(
+                "Notify service notify.%s is not available; notification skipped", service
+            )
+            return
+        try:
+            await self.hass.services.async_call("notify", service, full_payload, blocking=True)
+            return
+        except Exception as err:  # noqa: BLE001 - notifications must never stop detection
+            if full_payload == minimal_payload:
+                _LOGGER.error(
+                    "Notify service notify.%s failed (%s); notification skipped",
+                    service,
+                    type(err).__name__,
+                )
+                return
+            _LOGGER.warning(
+                "Notify service notify.%s rejected optional fields (%s); retrying minimal payload",
+                service,
+                type(err).__name__,
+            )
+        try:
+            await self.hass.services.async_call("notify", service, minimal_payload, blocking=True)
+        except Exception as err:  # noqa: BLE001 - notifications must never stop detection
+            _LOGGER.error(
+                "Notify service notify.%s failed on fallback (%s); notification skipped",
+                service,
+                type(err).__name__,
+            )
+
+    async def _async_notify_configured(
+        self,
+        section: str,
+        *,
+        event: dict[str, Any] | None = None,
+        duration_seconds: float | int | None = None,
+        threshold: dict[str, Any] | None = None,
+    ) -> None:
+        if self.notification_settings is None or not self.notify_service:
+            return
+        if section == "soc":
+            if threshold is None or not threshold.get("enabled"):
+                return
+            config = threshold
+        else:
+            config = self.notification_settings.get(section)
+            if not isinstance(config, dict) or not config.get("enabled"):
+                return
+        variables = self._notification_variables(
+            event=event, duration_seconds=duration_seconds, threshold=threshold
+        )
+        full, minimal = build_configured_payload(config, variables, self.notify_service)
+        await self._async_call_configured_notify(full, minimal)
+
     def _start_ticker(self) -> None:
         if self._stopped or self._tick_active:
             return
@@ -671,7 +1046,8 @@ class OutageManager:
                 EVENT_POWER_LOST,
                 {"entity_id": self.grid_entity, "at": to_iso(self._floor_local(off_ts))},
             )
-            await self._async_notify("power_lost", time=format_clock(off_ts, self.tz))
+            if self.notification_settings is None:
+                await self._async_notify("power_lost", time=format_clock(off_ts, self.tz))
 
     def _start_confirm_fired(self) -> None:
         self.hass.async_create_task(self._async_start_confirm())
@@ -731,9 +1107,13 @@ class OutageManager:
             event = make_event(started, source)
             self.events.append(event)
             await self._async_save()
+        if self.notification_settings is not None:
+            await self._async_begin_soc_cycle(str(event["id"]))
         self._start_ticker()
         self._fire(EVENT_OUTAGE_STARTED, {"event": dict(event)})
         self._notify_listeners()
+        if self.notification_settings is not None:
+            await self._async_notify_configured("outage", event=event)
 
     def _handle_grid_on(self, origin: str | None, new_state: State) -> None:
         recovered = origin in UNKNOWN_ORIGINS
@@ -772,10 +1152,11 @@ class OutageManager:
                     "at": to_iso(self._floor_local(on_ts)),
                 },
             )
-            await self._async_notify(
-                "power_restored_short",
-                time=format_clock(on_ts, self.tz) or format_clock(confirmed, self.tz),
-            )
+            if self.notification_settings is None:
+                await self._async_notify(
+                    "power_restored_short",
+                    time=format_clock(on_ts, self.tz) or format_clock(confirmed, self.tz),
+                )
         self._notify_listeners()
 
     async def _async_close_event(
@@ -794,6 +1175,8 @@ class OutageManager:
             _LOGGER.warning("Multiple open outage events (%s); closing the oldest", len(pending))
         finish_event(event, ended, end_source, tz=self.tz)
         await self._async_save()
+        if self.notification_settings is not None:
+            await self._async_end_soc_cycle()
         if not self.ongoing:
             self._stop_ticker()
         self._fire(
@@ -815,12 +1198,20 @@ class OutageManager:
                     "event": dict(event),
                 },
             )
-            await self._async_notify(
-                notification,
-                start=format_clock(start_dt, self.tz),
-                end=format_clock(ended, self.tz),
-                duration=format_duration_notification(duration, self.notification_language()),
-            )
+            if self.notification_settings is not None:
+                if notification in ("power_restored", "power_restored_startup"):
+                    await self._async_notify_configured(
+                        "restore",
+                        event=event,
+                        duration_seconds=duration,
+                    )
+            else:
+                await self._async_notify(
+                    notification,
+                    start=format_clock(start_dt, self.tz),
+                    end=format_clock(ended, self.tz),
+                    duration=format_duration_notification(duration, self.notification_language()),
+                )
         self._notify_listeners()
         return event
 
@@ -844,6 +1235,8 @@ class OutageManager:
             event = make_event(started_local, source, note)
             self.events.append(event)
             await self._async_save()
+        if self.notification_settings is not None:
+            await self._async_begin_soc_cycle(str(event["id"]))
         self._start_ticker()
         self._fire(EVENT_OUTAGE_STARTED, {"event": dict(event)})
         self._notify_listeners()
@@ -864,6 +1257,8 @@ class OutageManager:
                 f"multiple_open_events={len(pending)}; closed oldest" if len(pending) > 1 else None
             )
             await self._async_save()
+            if self.notification_settings is not None:
+                await self._async_end_soc_cycle()
             if not self.ongoing:
                 self._stop_ticker()
             result: dict[str, Any] = {
@@ -933,6 +1328,10 @@ class OutageManager:
             result["errors"] = errors
         if imported:
             self._fire(EVENT_IMPORT_COMPLETED, dict(result))
+        if self.notification_settings is not None and self._soc_cycle_id is None and self.ongoing:
+            ongoing = self._ongoing_event()
+            if ongoing is not None and ongoing.get("id"):
+                await self._async_begin_soc_cycle(str(ongoing["id"]))
         self._notify_listeners()
         return result
 

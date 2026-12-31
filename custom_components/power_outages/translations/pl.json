@@ -22,7 +22,7 @@
     "step": {
       "user": {
         "title": "Power Outages",
-        "description": "Monitoruj istniejący binarny sensor dostępności sieci (on = sieć obecna, off = awaria), opcjonalnie binarny sensor zasilania zapasowego i usługę powiadomień. Czas zasilania z magazynu konfiguruje się dla każdej karty osobno w edytorze karty Lovelace. Integracja tylko odczytuje istniejące encje i nie tworzy sensorów źródłowych.",
+        "description": "Monitoruj istniejący binarny sensor dostępności sieci (on = sieć obecna, off = awaria), opcjonalnie binarny sensor zasilania zapasowego i usługę powiadomień. Czas zasilania z magazynu i reguły powiadomień konfiguruje się w edytorze karty Lovelace; integracja tylko odczytuje istniejące encje. Wybrana usługa notify jest używana przez skonfigurowane tam powiadomienia.",
         "data": {
           "grid_entity": "Encja sieci zasilającej",
           "backup_entity": "Encja zasilania zapasowego (opcjonalnie)",
@@ -51,7 +51,7 @@
     "step": {
       "init": {
         "title": "Opcje Power Outages",
-        "description": "Zmień monitorowane binarne encje sieci i zasilania zapasowego oraz usługę powiadomień. Zapis przeładowuje integrację i zachowuje archiwum awarii. Czas zasilania z magazynu i źródła parametrów konfiguruje się dla każdej karty osobno w edytorze karty Lovelace, a nie tutaj.",
+        "description": "Zmień monitorowane binarne encje sieci i zasilania zapasowego oraz usługę powiadomień. Zapis przeładowuje integrację i zachowuje archiwum awarii. Czas zasilania z magazynu, parametry ręczne/encje i reguły powiadomień konfiguruje się w edytorze karty Lovelace dla każdej karty i są one odwzorowywane w integracji na potrzeby autonomicznych alertów SOC.",
         "data": {
           "grid_entity": "Encja sieci zasilającej",
           "backup_entity": "Encja zasilania zapasowego (opcjonalnie)",

@@ -4,6 +4,92 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## 3.0.0 — 2026-12-31
+
+Major simplification of battery runtime configuration, visual editor rebuild, unified Halcyon/HA
+styling, configurable outage/restore/SOC notifications and preservation of existing outage,
+history, uptime and entity functionality.
+
+### Added
+
+- Notification editor for independent outage and power-restored messages (`enabled`, title,
+  message, icon, priority) and a dynamic SOC-threshold list with stable IDs, optional names,
+  titles, messages, icons, priorities, enabled flags, descending sort, duplicate/range validation
+  and add/edit/delete/toggle actions.
+- Persistent SOC threshold engine: downward crossing detection (including multi-threshold jumps),
+  once-per-cycle deduplication, confirmed outage + battery-supply gating, restart/cycle state
+  persistence in a dedicated Store key, configurable templates only during outage/battery and
+  safe handling of unknown placeholders.
+- Admin WebSocket settings mirroring (`power_outages/settings_get` / `power_outages/settings_save`)
+  so runtime and notification settings edited in a card are available to autonomous backend SOC
+  alerts; invalid/non-admin saves fail safely without corrupting local config.
+- Configurable notification payload metadata (icon/priority, mobile-app critical interruption
+  level) with automatic fallback to title/message when a notify service rejects extended data.
+- Schema-3 runtime calculator and card editor: manual/entity capacity in kWh/Wh, mandatory live
+  SOC entity (%), manual/entity minimum SOC (default 10 %) and maximum SOC (default 100 %), live
+  house-load power entity W/kW. Capacity is never derived from voltage/current/SOC/energy/modules.
+- Runtime tile compact metrics (capacity, available energy, SOC, min–max range, load with units)
+  and explicit states: estimated HH:MM:SS, `no_load` (**Brak obciążenia**), missing/invalid/stale
+  `not_configured`/`soc_below_min`/`invalid_soc_range`/`invalid_unit` **Brak danych**, and silent
+  disabled legacy cards.
+- Unified Halcyon form token layer (`--po-form-bg`, radius, control shadow, error color) with HA
+  token and local fallbacks; responsive card/editor layout; real-browser screenshots in Halcyon
+  dark/light, HA default light/dark, desktop/mobile editor, single/multiple SOC thresholds and
+  outage/restore configuration.
+- Regression tests for schema-3 energy/runtime calculation, W/kW units, changing load/SOC,
+  missing/stale/wrong-unit data, detection/history/uptime migration, notification validation,
+  SOC dedup/persistence, settings permissions, editor labels/fieldsets/validation/notifications
+  and card history disclosure accessibility/motion.
+
+### Changed
+
+- Card editor rebuilt with hierarchy Karta Power Outages → Czas zasilania z magazynu → Dane
+  pomiarowe → Magazyn energii → Powiadomienia; every field has one visible label and one short
+  localized explanation. Native `ha-entity-picker` owns its label; duplicate outer label removed
+  in generated DOM. Fieldset uses block layout with separate body so legends cannot overlap.
+- Runtime tile formula no longer uses efficiency: `effective_soc = min(soc, max_soc)`;
+  `available_energy_kwh = capacity_kwh * max(0, effective_soc - min_soc) / 100`;
+  `runtime_hours = available_energy_kwh / load_kw`, formatted HH:MM:SS. Control example 16 kWh /
+  80 % / 10 % / 100 % / 2 kW → 11.2 kWh → 05:36:00.
+- Recent outages icon/panel/collapse behavior and PowerWalker-like header spacing verified and
+  kept as one unified surface with animated up/down chevron, `aria-expanded`, keyboard/focus and
+  reduced-motion handling without data refetch or row loss.
+- Config and Options Flow descriptions point to the card editor for runtime/notification rules;
+  card metadata, version 3.0.0 and bilingual documentation/release notes updated.
+
+### Removed
+
+- Automatic inverter/battery manufacturer, model and device-profile recognition; profile database,
+  module calculations, voltage/Ah capacity calculations, manual SOC fallback, efficiency 95 %,
+  catalogue-profile previews and all associated editor fields/backend paths. Old profile fields
+  are not copied into the new runtime model; legacy sensor/disabled compatibility remains.
+
+### Fixed
+
+- Duplicate visible labels in real Home Assistant entity-picker fields (fixed in DOM source).
+- Fieldset legend overlap/clipping and disconnected form surfaces.
+- Energy counters/import kWh being mistaken for instantaneous load power; grid import no longer
+  used as an automatic house-load substitute.
+- History section header/body background mismatch (`icon` now Home Assistant `mdi:history`).
+
+### Compatibility
+
+- Outage detection/confirmation, `OutageManager`, archive format/history, uptime/downtime
+  definitions, statistics, all 23 entities/IDs/attributes, four services, HA events, notification
+  target/legacy behavior and config-entry version `1`/`4` are preserved. No history reset, no
+  entity removal, no production HA deployment. Cards without `runtime` keep using
+  `sensor.power_outages_battery_runtime`; legacy `sensor`/`disabled` YAML remains accepted.
+
+### Tests
+
+- Python: 323 tests; Node: 623 functional assertions + 286 runtime/editor assertions; Firefox:
+  1508 card renders (23 profiles × widths × 13 states), 24 editor layouts (4 environments × 6
+  widths), workflow/disclosure/hover/screenshot checks; ruff check/format, card/distribution
+  validators.
+
+[3.0.0]: https://github.com/marcpst/ha-power-outages/releases/tag/v3.0.0
+
+
 ## 2.2.1 — 2026-12-31
 
 Compatibility patch for the legacy runtime status contract. Restores `stale` for legacy runtime

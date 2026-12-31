@@ -31,6 +31,7 @@ from .frontend import (
 from .manager import OutageManager, infer_runtime_mode
 from .runtime_api import async_register_runtime_api
 from .services import async_register_services
+from .settings_api import async_register_settings_api
 
 PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.BINARY_SENSOR]
 
@@ -94,6 +95,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     hass.data.setdefault(DOMAIN, {}).setdefault("entries", {})
     async_register_services(hass)
     async_register_runtime_api(hass)
+    async_register_settings_api(hass)
     return True
 
 

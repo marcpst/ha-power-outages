@@ -1,4 +1,4 @@
-"""2.2 source-based battery storage recognition and runtime calculation."""
+"""Simplified source-driven battery runtime calculation (schema 3)."""
 
 from __future__ import annotations
 
@@ -7,1317 +7,504 @@ from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import device_registry as dr
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.power_outages import runtime_api
-from custom_components.power_outages.battery_profiles import (
-    DEYE_SE_F16_C_LV,
-    available_profiles,
-    get_profile,
-    match_profile_model,
-    recognize_storage,
+from custom_components.power_outages.const import (
+    CARD_RUNTIME_MODE_CALCULATED,
+    WS_TYPE_RUNTIME_CALCULATE,
 )
-from custom_components.power_outages.const import DOMAIN
 from custom_components.power_outages.runtime import (
     MAX_RUNTIME_INPUT_AGE_SECONDS,
     RUNTIME_STATUS_INVALID_CAPACITY,
-    RUNTIME_STATUS_INVALID_EFFICIENCY,
-    RUNTIME_STATUS_INVALID_ENTITY,
+    RUNTIME_STATUS_INVALID_MAX_SOC,
     RUNTIME_STATUS_INVALID_MIN_SOC,
-    RUNTIME_STATUS_INVALID_MODULES,
-    RUNTIME_STATUS_INVALID_TOPOLOGY,
+    RUNTIME_STATUS_INVALID_SOC_RANGE,
     RUNTIME_STATUS_INVALID_UNIT,
     RUNTIME_STATUS_INVALID_VALUE,
-    RUNTIME_STATUS_MISSING_CAPACITY,
     RUNTIME_STATUS_NO_LOAD,
     RUNTIME_STATUS_NOT_CONFIGURED,
     RUNTIME_STATUS_OK,
     RUNTIME_STATUS_SOC_BELOW_MIN,
     RUNTIME_STATUS_STALE_DATA,
     RUNTIME_STATUS_UNAVAILABLE,
-    RUNTIME_STATUS_UNKNOWN_BATTERY_MODEL,
-    RUNTIME_STATUS_UNKNOWN_DEVICE,
 )
+from tests.helpers import setup_monitor
 
-LOAD = "sensor.deye_falownik_load_power"
-SOC = "sensor.deye_falownik_battery"
-CAPACITY_ENTITY = "sensor.battery_bank_capacity"
-CAPACITY_AH_ENTITY = "sensor.battery_pack_capacity_ah"
-NOMINAL_VOLTAGE_ENTITY = "sensor.battery_nominal_voltage"
-MODULE_ENERGY_ENTITY = "sensor.battery_module_energy"
-MIN_SOC_ENTITY = "number.battery_shutdown_soc"
-EFFICIENCY_ENTITY = "sensor.inverter_roundtrip_efficiency"
+LOAD = "sensor.simple_house_load"
+SOC = "sensor.simple_battery_soc"
+CAPACITY = "sensor.simple_battery_capacity"
+MIN_SOC = "number.simple_min_soc"
+MAX_SOC = "number.simple_max_soc"
 FROZEN = "2026-12-31 12:00:00+00:00"
 
-INVERTER_MODEL = "SG0*LP3"
-BATTERY_MODEL = "SE-F16-C LV"
 
-
-def _set(
-    hass: HomeAssistant, entity_id: str, value: Any, unit: str | None = None, **attrs: Any
-) -> None:
+def _set(hass: HomeAssistant, entity_id: str, value: Any, unit: str | None = None, **attrs):
     attributes = dict(attrs)
     if unit is not None:
         attributes["unit_of_measurement"] = unit
     hass.states.async_set(entity_id, str(value), attributes)
 
 
-def _set_inputs(
+def _set_defaults(
     hass: HomeAssistant,
     *,
-    load: Any = "2000",
-    load_unit: str = "W",
-    load_dc: str | None = "power",
+    load: Any = "2",
+    load_unit: str = "kW",
     soc: Any = "80",
     soc_unit: str = "%",
 ) -> None:
-    load_attrs: dict[str, Any] = {"state_class": "measurement"}
-    if load_dc is not None:
-        load_attrs["device_class"] = load_dc
-    _set(hass, LOAD, load, load_unit, **load_attrs)
-    _set(hass, SOC, soc, soc_unit, device_class="battery", state_class="measurement")
+    _set(hass, LOAD, load, load_unit)
+    _set(hass, SOC, soc, soc_unit)
 
 
-def _v2(**overrides: Any) -> dict[str, Any]:
+def _params(**overrides: Any) -> dict[str, Any]:
     params: dict[str, Any] = {
-        "mode": "calculated",
-        "load_entity": LOAD,
-        "soc_source": "entity",
+        "mode": CARD_RUNTIME_MODE_CALCULATED,
+        "schema_version": 3,
+        "capacity_source": "manual",
+        "capacity_value": 16,
+        "capacity_unit": "kWh",
         "soc_entity": SOC,
-        "capacity_source": "auto",
-        "profile": DEYE_SE_F16_C_LV.profile_id,
-        "min_soc_source": "default",
-        "efficiency_source": "default",
+        "min_soc_source": "manual",
+        "min_soc": 10,
+        "max_soc_source": "manual",
+        "max_soc": 100,
+        "load_entity": LOAD,
     }
     params.update(overrides)
     return params
-
-
-def _manual(**overrides: Any) -> dict[str, Any]:
-    params = _v2(capacity_source="manual", capacity_kwh=16, profile=None)
-    params.pop("profile")
-    params.update(overrides)
-    return params
-
-
-def _set_device(
-    hass: HomeAssistant,
-    entry_id: str,
-    *,
-    identifier: str,
-    manufacturer: str | None = "Deye",
-    model: str | None = None,
-    name: str = "Deye - Falownik",
-    via_device_id: str | None = None,
-):
-    registry = dr.async_get(hass)
-    kwargs: dict[str, Any] = {
-        "config_entry_id": entry_id,
-        "identifiers": {("solarman", identifier)},
-        "manufacturer": manufacturer,
-        "model": model,
-        "name": name,
-    }
-    if via_device_id is not None:
-        kwargs["via_device_id"] = via_device_id
-    return registry.async_get_or_create(**kwargs)
-
-
-async def _entry(hass: HomeAssistant) -> MockConfigEntry:
-    entry = MockConfigEntry(domain=DOMAIN, title="Power Outages", data={}, unique_id="synthetic")
-    entry.add_to_hass(hass)
-    await hass.async_block_till_done()
-    return entry
 
 
 def _assert_no_value(result: dict[str, Any], status: str) -> None:
     assert result["value"] is None
+    assert result["valid_until"] is None
     assert result["status"] == status
 
 
-def _hms(seconds: int) -> str:
-    hours, rem = divmod(seconds, 3600)
-    minutes, secs = divmod(rem, 60)
-    return f"{hours:02d}:{minutes:02d}:{secs:02d}"
-
-
-# ---------------------------------------------------------------------------
-# Pure profile database and recognition
-# ---------------------------------------------------------------------------
-
-
-def test_profile_database_contains_documented_deye_profile() -> None:
-    profile = get_profile("deye_se_f16_c_lv")
-    assert profile is DEYE_SE_F16_C_LV
-    assert profile.manufacturer == "Deye"
-    assert profile.model == "SE-F16-C LV"
-    assert profile.chemistry == "LiFePO4"
-    assert profile.nominal_voltage_v == pytest.approx(51.2)
-    assert profile.nominal_capacity_ah == pytest.approx(314.0)
-    assert profile.nominal_energy_kwh == pytest.approx(16.0768)
-    assert profile.catalog_capacity_kwh == pytest.approx(16.0)
-    assert profile.usable_energy_kwh == pytest.approx(14.4)
-    assert profile.recommended_dod_percent == pytest.approx(90.0)
-    assert profile.calculation_capacity_kwh == pytest.approx(16.0)
-    assert profile.default_min_soc_percent == pytest.approx(10.0)
-    assert profile.default_modules == 1
-    assert profile.topology == "parallel"
-    assert "16 kWh" in profile.capacity_basis
-    assert "14.4 kWh" in profile.usable_energy_basis
-    assert profile.sources
-    assert get_profile("SE-F16-C LV") is DEYE_SE_F16_C_LV
-    assert get_profile("SE-F16") is DEYE_SE_F16_C_LV
-    assert get_profile("SE-F12") is None
-    assert get_profile("SG0*LP3") is None
-    assert [p["id"] for p in available_profiles()] == ["deye_se_f16_c_lv"]
-
-
-def test_match_profile_model_requires_battery_identity_and_never_uses_inverter_model() -> None:
-    assert match_profile_model("Deye", "SE-F16-C LV") is DEYE_SE_F16_C_LV
-    assert match_profile_model("Deye", "SE-F16-C") is DEYE_SE_F16_C_LV
-    assert match_profile_model("Deye", "SE-F16") is DEYE_SE_F16_C_LV
-    assert match_profile_model("", "SE-F16-C LV") is DEYE_SE_F16_C_LV
-    assert match_profile_model("Other", "SE-F16-C LV") is None
-    # Deye inverter models must never be interpreted as a storage profile.
-    for inverter_model in ("SUN-12K-SG05LP3-EU-SM2", "SG0*LP3", "SUN-5K-SG04LP1"):
-        assert match_profile_model("Deye", inverter_model) is None
-
-
-def test_recognizes_deye_inverter_without_inferring_battery_model() -> None:
-    devices = [
-        SimpleNamespace(
-            id="inv",
-            manufacturer="Deye",
-            model="SUN-12K-SG05LP3-EU-SM2",
-            model_id=None,
-            name="Deye inverter",
-            via_device_id=None,
-        )
-    ]
-    entities = [
-        SimpleNamespace(
-            entity_id="sensor.deye_falownik_load_power", device_id="inv", original_name="Load Power"
-        ),
-    ]
-    result = recognize_storage(devices, entities, {})
-    assert result["inverter_detected"] is True
-    assert result["inverter"]["manufacturer"] == "Deye"
-    assert result["inverter"]["model"] == "SUN-12K-SG05LP3-EU-SM2"
-    assert result["recognized"] is False
-    assert result["profile_id"] is None
-    assert result["status"] == "unknown_battery_model"
-
-
-def test_recognizes_deye_se_f16_c_battery_from_device_registry() -> None:
-    devices = [
-        SimpleNamespace(
-            id="inv",
-            manufacturer="Deye",
-            model="SG0*LP3",
-            model_id=None,
-            name="Deye inverter",
-            via_device_id=None,
-        ),
-        SimpleNamespace(
-            id="bat",
-            manufacturer="Deye",
-            model="SE-F16-C LV",
-            model_id=None,
-            name="Deye battery",
-            via_device_id="inv",
-        ),
-    ]
-    result = recognize_storage(devices, [], {})
-    assert result["recognized"] is True
-    assert result["profile_id"] == "deye_se_f16_c_lv"
-    assert result["manufacturer"] == "Deye"
-    assert result["model"] == "SE-F16-C LV"
-    assert result["source"] == "device_registry_model"
-    assert result["modules_detected"] == 1
-    assert result["modules_source"] == "battery_devices"
-    assert result["status"] == "recognized"
-
-
-def test_recognizes_battery_model_from_bms_attribute_and_entity_name() -> None:
-    states = {
-        "sensor.deye_falownik_battery_1": SimpleNamespace(
-            state="80", attributes={"battery_model": "SE-F16-C LV", "battery_manufacturer": "Deye"}
-        )
-    }
-    result = recognize_storage([], [], states)
-    assert result["recognized"] is True
-    assert result["profile_id"] == "deye_se_f16_c_lv"
-    assert result["source"] == "bms_attribute"
-
-    entities = [
-        SimpleNamespace(
-            entity_id="sensor.custom_battery_soc",
-            device_id="bat",
-            original_name="Battery SE-F16-C LV",
-        )
-    ]
-    devices = [SimpleNamespace(id="bat", manufacturer="Deye", model=None, via_device_id="inv")]
-    entity_result = recognize_storage(devices, entities, {})
-    assert entity_result["recognized"] is True
-    assert entity_result["source"] == "bms_entity_name"
-
-
-def test_unknown_and_real_domestic_devices_are_not_mistaken_for_batteries() -> None:
-    devices = [
-        SimpleNamespace(id="dish", manufacturer="Bosch", model="Dishwasher", via_device_id=None),
-        SimpleNamespace(
-            id="plug", manufacturer="Shelly", model="Shelly Plug S Gen3", via_device_id=None
-        ),
-        SimpleNamespace(id="inv", manufacturer="Deye", model="SG0*LP3", via_device_id=None),
-        SimpleNamespace(id="bat", manufacturer="Deye", model=None, via_device_id="inv"),
-    ]
-    entities = [
-        SimpleNamespace(
-            entity_id="sensor.bosch_dishwasher_battery", device_id="dish", original_name="Battery"
-        ),
-        SimpleNamespace(
-            entity_id="sensor.shelly_plug_energy", device_id="plug", original_name="Energy"
-        ),
-        SimpleNamespace(
-            entity_id="sensor.deye_falownik_load_power", device_id="inv", original_name="Load Power"
-        ),
-        SimpleNamespace(
-            entity_id="sensor.deye_falownik_battery_1", device_id="bat", original_name="Battery 1"
-        ),
-        SimpleNamespace(
-            entity_id="sensor.deye_falownik_battery_1_capacity",
-            device_id="bat",
-            original_name="Battery 1 Capacity",
-        ),
-    ]
-    states = {
-        "sensor.md": SimpleNamespace(state="Dishwasher", attributes={"model": "Dishwasher"}),
-        "sensor.bosch_dishwasher_battery": SimpleNamespace(
-            state="90", attributes={"model": "Dishwasher"}
-        ),
-    }
-    result = recognize_storage(devices, entities, states)
-    assert result["inverter_detected"] is True
-    assert result["battery_detected"] is True
-    assert result["recognized"] is False
-    assert result["status"] == "unknown_battery_model"
-    assert result["detected_models"] == []
-    assert result["modules_detected"] == 1
-    assert result["modules_source"] == "bms_pack_entities"
-
-
-def test_no_device_information_reports_unknown_device() -> None:
-    result = recognize_storage([], [], {})
-    assert result["recognized"] is False
-    assert result["status"] == "unknown_device"
-    assert result["inverter_detected"] is False
-    assert result["battery_detected"] is False
-    assert result["modules_detected"] is None
-
-
-def test_ambiguous_battery_models_are_not_guessed() -> None:
-    devices = [
-        SimpleNamespace(id="b1", manufacturer="Deye", model="SE-F16-C LV", via_device_id=None),
-        SimpleNamespace(id="b2", manufacturer="Deye", model="SE-F12", via_device_id=None),
-    ]
-    result = recognize_storage(devices, [], {})
-    assert result["recognized"] is False
-    assert result["profile_id"] is None
-    assert result["status"] == "ambiguous"
-    assert result["ambiguous"] is True
-    assert "SE-F12" in result["detected_models"]
-
-
-def test_detects_multiple_modules_from_bms_pack_entities_and_attributes() -> None:
-    entities = [
-        SimpleNamespace(
-            entity_id="sensor.deye_falownik_battery_1", device_id="inv", original_name="Battery 1"
-        ),
-        SimpleNamespace(
-            entity_id="sensor.deye_falownik_battery_2", device_id="inv", original_name="Battery 2"
-        ),
-    ]
-    result = recognize_storage([], entities, {})
-    assert result["modules_detected"] == 2
-    assert result["modules_source"] == "bms_pack_entities"
-
-    states = {"sensor.bms": SimpleNamespace(state="80", attributes={"battery_count": 3})}
-    attr_result = recognize_storage([], [], states)
-    assert attr_result["modules_detected"] == 3
-    assert attr_result["modules_source"] == "bms_attributes"
-
-
-def test_missing_or_conflicting_module_count_is_not_guessed() -> None:
-    states = {
-        "sensor.bms_a": SimpleNamespace(state="80", attributes={"module_count": 2}),
-        "sensor.bms_b": SimpleNamespace(state="80", attributes={"module_count": 3}),
-    }
-    result = recognize_storage([], [], states)
-    assert result["modules_detected"] is None
-    assert result["modules_source"] == "ambiguous"
-
-    entity_result = recognize_storage(
-        [], [], {"sensor.deye_falownik_battery_1": SimpleNamespace(state="80", attributes={})}
-    )
-    assert entity_result["modules_detected"] == 1
-    pure_result = recognize_storage([], [], {})
-    assert pure_result["modules_detected"] is None
-
-
-# ---------------------------------------------------------------------------
-# Capacity resolution: profile, entity, calculation, manual
-# ---------------------------------------------------------------------------
-
-
-async def test_profile_capacity_control_example_and_no_double_dod(
-    hass: HomeAssistant, freezer
-) -> None:
+async def test_control_example_uses_simple_formula(hass: HomeAssistant, freezer) -> None:
     freezer.move_to(FROZEN)
-    _set_inputs(hass)
-    result = runtime_api.calculate_runtime(hass, _v2())
+    _set_defaults(hass)
+    result = runtime_api.calculate_runtime(hass, _params())
     assert result["status"] == RUNTIME_STATUS_OK
-    assert result["value"] == 19152
-    assert _hms(result["value"]) == "05:19:12"
-    assert result["available_energy_wh"] == pytest.approx(10640.0)
+    assert result["schema_version"] == 3
+    assert result["source"] == "estimate"
+    assert result["estimate"] is True
     assert result["capacity_kwh"] == pytest.approx(16.0)
-    assert result["capacity_source"] == "profile"
+    assert result["soc_percent"] == pytest.approx(80.0)
     assert result["min_soc_percent"] == pytest.approx(10.0)
-    assert result["efficiency_percent"] == pytest.approx(95.0)
-    details = result["capacity_details"]
-    assert details["profile_id"] == "deye_se_f16_c_lv"
-    assert details["nominal_energy_kwh"] == pytest.approx(16.0768)
-    assert details["catalog_capacity_kwh"] == pytest.approx(16.0)
-    assert details["usable_energy_kwh"] == pytest.approx(14.4)
-    assert details["calculation_capacity_kwh"] == pytest.approx(16.0)
-    assert details["dod_applied_separately"] is False
-    assert details["modules"] == 1
-    assert details["topology"] == "parallel"
-    assert details["selected_by_user"] is True
-    assert result["profile"]["manufacturer"] == "Deye"
-    assert result["profile"]["model"] == "SE-F16-C LV"
-    assert result["sources"]["capacity"]["label_key"] == "device_profile"
-    assert result["sources"]["soc"] == {
-        "source": "entity",
-        "label_key": "entity",
-        "value": pytest.approx(80.0),
-        "entity_id": SOC,
-        "unit": "%",
-        "manual": False,
-        "static_warning": False,
-    }
-    assert result["sources"]["min_soc"]["source"] == "default"
-    assert result["sources"]["efficiency"]["source"] == "default"
-    assert result["sources"]["efficiency"]["manufacturer_measurement"] is False
-
-    # At 100 % SOC, 10 % reserve and 100 % efficiency the accepted capacity
-    # yields exactly the 14.4 kWh usable energy once, not 16 * 0.9 * 0.9.
-    _set(hass, SOC, "100", "%", device_class="battery", state_class="measurement")
-    once = runtime_api.calculate_runtime(hass, _v2(efficiency_source="manual", efficiency=100))
-    assert once["status"] == RUNTIME_STATUS_OK
-    assert once["available_energy_wh"] == pytest.approx(14400.0)
-    assert once["available_energy_wh"] != pytest.approx(12960.0)
+    assert result["max_soc_percent"] == pytest.approx(100.0)
+    assert result["available_soc_percent"] == pytest.approx(70.0)
+    assert result["available_energy_kwh"] == pytest.approx(11.2)
+    assert result["load_power_w"] == pytest.approx(2000.0)
+    assert result["load_power_kw"] == pytest.approx(2.0)
+    assert result["value"] == 20160  # 05:36:00
+    assert result["valid_until"] is not None
 
 
-async def test_profile_auto_recognition_in_real_ha_registries(hass: HomeAssistant, freezer) -> None:
+async def test_efficiency_has_no_hidden_correction(hass: HomeAssistant, freezer) -> None:
     freezer.move_to(FROZEN)
-    _set_inputs(hass)
-    entry = await _entry(hass)
-    # Inverter is exposed as Deye SG0*LP3, battery device has no model.
-    inverter = _set_device(
-        hass,
-        entry.entry_id,
-        identifier="inv",
-        manufacturer="Deye",
-        model=INVERTER_MODEL,
-        name="Deye - Falownik",
-    )
-    _set_device(
-        hass,
-        entry.entry_id,
-        identifier="bat",
-        manufacturer="Deye",
-        model=None,
-        name="Deye - Battery",
-        via_device_id=inverter.id,
-    )
-    auto = _v2()
-    auto.pop("profile")
-    result = runtime_api.calculate_runtime(hass, auto)
-    assert result["status"] == RUNTIME_STATUS_UNKNOWN_BATTERY_MODEL
-    assert result["value"] is None
-    assert result["error_field"] == "profile"
-    assert result["recognition"]["inverter_detected"] is True
-    assert result["recognition"]["inverter"]["model"] == INVERTER_MODEL
-    assert result["recognition"]["recognized"] is False
-    assert result["profile"] is None
-
-    # Once the battery device itself exposes the model, auto works.
-    registry = dr.async_get(hass)
-    battery_devices = [device for device in registry.devices if device.id != inverter.id]
-    assert len(battery_devices) == 1
-    registry.async_update_device(battery_devices[0].id, model=BATTERY_MODEL)
-    recognized = runtime_api.calculate_runtime(hass, auto)
-    assert recognized["status"] == RUNTIME_STATUS_OK
-    assert recognized["value"] == 19152
-    assert recognized["capacity_source"] == "profile"
-    assert recognized["capacity_details"]["selected_by_user"] is False
-    assert recognized["capacity_details"]["recognition_source"] == "device_registry_model"
-    assert recognized["recognition"]["profile_id"] == "deye_se_f16_c_lv"
+    _set_defaults(hass)
+    result = runtime_api.calculate_runtime(hass, _params(efficiency=50, efficiency_source="manual"))
+    assert result["status"] == RUNTIME_STATUS_OK
+    assert result["available_energy_kwh"] == pytest.approx(11.2)
+    assert result["value"] == 20160
+    assert "efficiency" not in result["sources"]
 
 
-async def test_profile_selected_by_user_works_without_device_or_bms_data(
+async def test_max_soc_caps_current_soc_without_subtracting_twice(
     hass: HomeAssistant, freezer
 ) -> None:
     freezer.move_to(FROZEN)
-    _set_inputs(hass)
-    result = runtime_api.calculate_runtime(hass, _v2())
+    _set_defaults(hass, soc="95")
+    result = runtime_api.calculate_runtime(hass, _params(max_soc=90))
     assert result["status"] == RUNTIME_STATUS_OK
-    assert result["value"] == 19152
-    assert result["recognition"]["status"] == "unknown_device"
-    assert result["profile"]["model"] == "SE-F16-C LV"
+    assert result["effective_soc_percent"] == pytest.approx(90.0)
+    assert result["available_soc_percent"] == pytest.approx(80.0)
+    assert result["available_energy_kwh"] == pytest.approx(12.8)
+    assert result["value"] == 23040
 
 
-async def test_auto_profile_without_any_device_reports_unknown_device(
-    hass: HomeAssistant, freezer
-) -> None:
+async def test_battery_capacity_entity_units_are_normalized(hass: HomeAssistant, freezer) -> None:
     freezer.move_to(FROZEN)
-    _set_inputs(hass)
-    result = runtime_api.calculate_runtime(hass, _v2(profile=None))
-    _assert_no_value(result, RUNTIME_STATUS_UNKNOWN_DEVICE)
-    assert result["error_field"] == "profile"
-    assert result["recognition"]["status"] == "unknown_device"
-
-
-async def test_unknown_profile_id_is_rejected(hass: HomeAssistant, freezer) -> None:
-    freezer.move_to(FROZEN)
-    _set_inputs(hass)
-    result = runtime_api.calculate_runtime(hass, _v2(profile="not-a-battery"))
-    _assert_no_value(result, RUNTIME_STATUS_UNKNOWN_BATTERY_MODEL)
-    assert result["error_field"] == "profile"
-
-
-async def test_profile_multiple_modules_and_override(hass: HomeAssistant, freezer) -> None:
-    freezer.move_to(FROZEN)
-    _set_inputs(hass, soc="100")
-    params = _v2(modules=2, efficiency_source="manual", efficiency=100)
-    result = runtime_api.calculate_runtime(hass, params)
-    assert result["status"] == RUNTIME_STATUS_OK
-    assert result["capacity_kwh"] == pytest.approx(32.0)
-    assert result["available_energy_wh"] == pytest.approx(28800.0)  # 2 x 14.4 kWh, DoD once
-    details = result["capacity_details"]
-    assert details["modules"] == 2
-    assert details["modules_source"] == "manual"
-    assert details["nominal_energy_kwh"] == pytest.approx(32.1536)
-    assert details["usable_energy_kwh"] == pytest.approx(28.8)
-    assert details["topology"] == "parallel"
-
-    # Profile supports parallel LV packs only; series complete 51.2 V packs is rejected.
-    series = runtime_api.calculate_runtime(hass, _v2(modules=2, capacity_topology="series"))
-    _assert_no_value(series, RUNTIME_STATUS_INVALID_TOPOLOGY)
-    assert series["error_field"] == "capacity_topology"
-
-    # Invalid module count is rejected rather than coerced.
-    for bad in (0, -1, 65, 1.5, "abc"):
-        invalid = runtime_api.calculate_runtime(hass, _v2(modules=bad))
-        _assert_no_value(invalid, RUNTIME_STATUS_INVALID_MODULES)
-        assert invalid["error_field"] == "modules"
-
-
-async def test_profile_uses_detected_bms_module_count_without_double_counting(
-    hass: HomeAssistant, freezer
-) -> None:
-    freezer.move_to(FROZEN)
-    _set_inputs(hass, soc="100")
-    # Two pack SOC entities indicate two installed packs; registry has no model.
-    _set(
-        hass,
-        "sensor.deye_falownik_battery_1",
-        "100",
-        "%",
-        device_class="battery",
-        state_class="measurement",
-    )
-    _set(
-        hass,
-        "sensor.deye_falownik_battery_2",
-        "100",
-        "%",
-        device_class="battery",
-        state_class="measurement",
-    )
-    result = runtime_api.calculate_runtime(hass, _v2(efficiency_source="manual", efficiency=100))
-    assert result["status"] == RUNTIME_STATUS_OK
-    assert result["recognition"]["modules_detected"] == 2
-    assert result["capacity_kwh"] == pytest.approx(32.0)
-    assert result["capacity_details"]["modules"] == 2
-    assert result["capacity_details"]["modules_source"] == "bms"
-
-
-async def test_capacity_entity_kwh_and_wh(hass: HomeAssistant, freezer) -> None:
-    freezer.move_to(FROZEN)
-    _set_inputs(hass)
-    _set(
-        hass,
-        CAPACITY_ENTITY,
-        "14.4",
-        "kWh",
-        device_class="energy_storage",
-        state_class="measurement",
-    )
+    _set_defaults(hass)
+    _set(hass, CAPACITY, "16000", "Wh", state_class="measurement")
     result = runtime_api.calculate_runtime(
-        hass, _v2(capacity_source="entity", capacity_entity=CAPACITY_ENTITY, profile=None)
+        hass,
+        _params(
+            capacity_source="entity",
+            capacity_entity=CAPACITY,
+            capacity_value=None,
+            capacity_unit=None,
+        ),
     )
     assert result["status"] == RUNTIME_STATUS_OK
-    assert result["capacity_kwh"] == pytest.approx(14.4)
+    assert result["capacity_kwh"] == pytest.approx(16.0)
     assert result["capacity_source"] == "entity"
-    assert result["capacity_details"]["entity_id"] == CAPACITY_ENTITY
-    assert result["capacity_details"]["capacity_basis_key"] == "entity_energy_capacity"
-    assert result["sources"]["capacity"]["label_key"] == "entity"
+    assert result["capacity_details"]["raw_value"] == pytest.approx(16000.0)
+    assert result["capacity_details"]["unit"] == "Wh"
+    assert result["value"] == 20160
 
-    _set(
-        hass,
-        CAPACITY_ENTITY,
-        "16000",
-        "Wh",
-        device_class="energy_storage",
-        state_class="measurement",
+    _set(hass, CAPACITY, "16", "kWh", state_class="measurement")
+    result_kwh = runtime_api.calculate_runtime(
+        hass, _params(capacity_source="entity", capacity_entity=CAPACITY)
     )
-    wh = runtime_api.calculate_runtime(
-        hass, _v2(capacity_source="entity", capacity_entity=CAPACITY_ENTITY, profile=None)
-    )
-    assert wh["status"] == RUNTIME_STATUS_OK
-    assert wh["capacity_kwh"] == pytest.approx(16.0)
+    assert result_kwh["value"] == 20160
 
 
 @pytest.mark.parametrize(
-    ("value", "unit", "attrs", "status"),
-    [
-        ("16", "Ah", {"device_class": "energy_storage"}, RUNTIME_STATUS_INVALID_UNIT),
-        ("80", "%", {"device_class": "battery"}, RUNTIME_STATUS_INVALID_UNIT),
-        ("2000", "W", {"device_class": "power"}, RUNTIME_STATUS_INVALID_UNIT),
-        ("16", "kWh", {"device_class": "power"}, RUNTIME_STATUS_INVALID_UNIT),
-        (
-            "16",
-            "kWh",
-            {"device_class": "energy", "state_class": "total_increasing"},
-            RUNTIME_STATUS_INVALID_UNIT,
-        ),
-        ("0", "kWh", {"device_class": "energy_storage"}, RUNTIME_STATUS_INVALID_CAPACITY),
-        ("-5", "kWh", {"device_class": "energy_storage"}, RUNTIME_STATUS_INVALID_CAPACITY),
-        ("1000.1", "kWh", {"device_class": "energy_storage"}, RUNTIME_STATUS_INVALID_CAPACITY),
-        ("unavailable", "kWh", {"device_class": "energy_storage"}, RUNTIME_STATUS_UNAVAILABLE),
-    ],
+    "value,unit", [("0", "kWh"), ("-1", "kWh"), ("nan", "kWh"), ("abc", "kWh")]
 )
-async def test_capacity_entity_rejects_wrong_semantics_and_values(
-    hass: HomeAssistant, freezer, value, unit, attrs, status
+async def test_manual_capacity_rejects_invalid_values(
+    hass: HomeAssistant, freezer, value: str, unit: str
 ) -> None:
     freezer.move_to(FROZEN)
-    _set_inputs(hass)
-    _set(hass, CAPACITY_ENTITY, value, unit, **attrs)
+    _set_defaults(hass)
     result = runtime_api.calculate_runtime(
-        hass, _v2(capacity_source="entity", capacity_entity=CAPACITY_ENTITY, profile=None)
-    )
-    _assert_no_value(result, status)
-    assert result["error_field"] == "capacity_entity"
-
-
-async def test_capacity_entity_missing_or_invalid_reference(hass: HomeAssistant, freezer) -> None:
-    freezer.move_to(FROZEN)
-    _set_inputs(hass)
-    missing = runtime_api.calculate_runtime(hass, _v2(capacity_source="entity", profile=None))
-    _assert_no_value(missing, RUNTIME_STATUS_MISSING_CAPACITY)
-    assert missing["error_field"] == "capacity_entity"
-
-    invalid = runtime_api.calculate_runtime(
-        hass, _v2(capacity_source="entity", capacity_entity="bad id", profile=None)
-    )
-    _assert_no_value(invalid, RUNTIME_STATUS_INVALID_ENTITY)
-
-    unavailable = runtime_api.calculate_runtime(
-        hass, _v2(capacity_source="entity", capacity_entity="sensor.missing_capacity", profile=None)
-    )
-    _assert_no_value(unavailable, RUNTIME_STATUS_UNAVAILABLE)
-
-
-async def test_manual_capacity_valid_invalid_and_missing(hass: HomeAssistant, freezer) -> None:
-    freezer.move_to(FROZEN)
-    _set_inputs(hass)
-    ok = runtime_api.calculate_runtime(hass, _manual(capacity_kwh=20))
-    assert ok["status"] == RUNTIME_STATUS_OK
-    assert ok["capacity_kwh"] == pytest.approx(20.0)
-    assert ok["capacity_source"] == "manual"
-    assert ok["sources"]["capacity"]["label_key"] == "manual"
-    for bad in (0, -1, 1000.1, "abc", None):
-        invalid = runtime_api.calculate_runtime(hass, _manual(capacity_kwh=bad))
-        _assert_no_value(
-            invalid,
-            RUNTIME_STATUS_INVALID_CAPACITY if bad is not None else RUNTIME_STATUS_MISSING_CAPACITY,
-        )
-        assert invalid["error_field"] == "capacity_kwh"
-
-
-async def test_capacity_calculation_voltage_times_ah_from_entities(
-    hass: HomeAssistant, freezer
-) -> None:
-    freezer.move_to(FROZEN)
-    _set_inputs(hass)
-    _set(
         hass,
-        NOMINAL_VOLTAGE_ENTITY,
-        "51.2",
-        "V",
-        device_class="voltage",
-        state_class="measurement",
-        friendly_name="Battery nominal voltage",
+        _params(capacity_source="manual", capacity_value=value, capacity_unit=unit),
     )
-    _set(hass, CAPACITY_AH_ENTITY, "314", "Ah", state_class="measurement")
-    params = _v2(
-        capacity_source="calculated",
-        profile=None,
-        capacity_calculation="voltage_ah",
-        nominal_voltage_entity=NOMINAL_VOLTAGE_ENTITY,
-        capacity_ah_entity=CAPACITY_AH_ENTITY,
-    )
-    result = runtime_api.calculate_runtime(hass, params)
-    assert result["status"] == RUNTIME_STATUS_OK
-    assert result["capacity_kwh"] == pytest.approx(16.0768)
-    details = result["capacity_details"]
-    assert details["calculation"] == "voltage_ah"
-    assert details["nominal_voltage_v"] == pytest.approx(51.2)
-    assert details["capacity_ah"] == pytest.approx(314.0)
-    assert details["capacity_ah_scope"] == "bank"
-    assert details["modules_multiplier_applied"] is False
-    assert result["sources"]["capacity"]["label_key"] == "calculated_bms"
-
-
-async def test_capacity_calculation_rejects_instantaneous_voltage_entity(
-    hass: HomeAssistant, freezer
-) -> None:
-    freezer.move_to(FROZEN)
-    _set_inputs(hass, soc_unit="%")
-    _set(
-        hass,
-        "sensor.deye_falownik_battery_voltage",
-        "55.45",
-        "V",
-        device_class="voltage",
-        state_class="measurement",
-    )
-    _set(hass, CAPACITY_AH_ENTITY, "314", "Ah", state_class="measurement")
-    params = _v2(
-        capacity_source="calculated",
-        profile=None,
-        capacity_calculation="voltage_ah",
-        nominal_voltage_entity="sensor.deye_falownik_battery_voltage",
-        capacity_ah_entity=CAPACITY_AH_ENTITY,
-    )
-    result = runtime_api.calculate_runtime(hass, params)
-    _assert_no_value(result, RUNTIME_STATUS_INVALID_ENTITY)
-    assert result["error_field"] == "nominal_voltage_entity"
-
-
-async def test_capacity_calculation_topology_and_scope_no_double_counting(
-    hass: HomeAssistant, freezer
-) -> None:
-    freezer.move_to(FROZEN)
-    _set_inputs(hass)
-    _set(
-        hass,
-        NOMINAL_VOLTAGE_ENTITY,
-        "51.2",
-        "V",
-        device_class="voltage",
-        state_class="measurement",
-        friendly_name="Battery nominal voltage",
-    )
-    _set(hass, CAPACITY_AH_ENTITY, "314", "Ah", state_class="measurement")
-    base = _v2(
-        capacity_source="calculated",
-        profile=None,
-        capacity_calculation="voltage_ah",
-        nominal_voltage_entity=NOMINAL_VOLTAGE_ENTITY,
-        capacity_ah_entity=CAPACITY_AH_ENTITY,
-        modules=2,
-    )
-    # Bank-level Ah is total already: adding module count must not double it.
-    bank = runtime_api.calculate_runtime(hass, dict(base, capacity_ah_scope="bank"))
-    assert bank["status"] == RUNTIME_STATUS_OK
-    assert bank["capacity_kwh"] == pytest.approx(16.0768)
-    assert bank["capacity_details"]["modules_multiplier_applied"] is False
-
-    parallel = runtime_api.calculate_runtime(
-        hass, dict(base, capacity_ah_scope="module", capacity_topology="parallel")
-    )
-    assert parallel["status"] == RUNTIME_STATUS_OK
-    assert parallel["capacity_details"]["total_voltage_v"] == pytest.approx(51.2)
-    assert parallel["capacity_details"]["total_capacity_ah"] == pytest.approx(628.0)
-    assert parallel["capacity_kwh"] == pytest.approx(32.1536)
-    assert parallel["capacity_details"]["modules_multiplier_applied"] is True
-
-    series = runtime_api.calculate_runtime(
-        hass, dict(base, capacity_ah_scope="module", capacity_topology="series")
-    )
-    assert series["status"] == RUNTIME_STATUS_OK
-    assert series["capacity_details"]["total_voltage_v"] == pytest.approx(102.4)
-    assert series["capacity_details"]["total_capacity_ah"] == pytest.approx(314.0)
-    assert series["capacity_kwh"] == pytest.approx(32.1536)
-
-
-async def test_capacity_calculation_modules_times_module_energy(
-    hass: HomeAssistant, freezer
-) -> None:
-    freezer.move_to(FROZEN)
-    _set_inputs(hass)
-    _set(
-        hass,
-        MODULE_ENERGY_ENTITY,
-        "16",
-        "kWh",
-        device_class="energy_storage",
-        state_class="measurement",
-    )
-    params = _v2(
-        capacity_source="calculated",
-        profile=None,
-        capacity_calculation="modules_x_energy",
-        module_energy_entity=MODULE_ENERGY_ENTITY,
-        modules=3,
-        capacity_topology="series",
-    )
-    result = runtime_api.calculate_runtime(hass, params)
-    assert result["status"] == RUNTIME_STATUS_OK
-    assert result["capacity_kwh"] == pytest.approx(48.0)
-    assert result["capacity_details"]["calculation"] == "modules_x_energy"
-    assert result["capacity_details"]["modules"] == 3
-    assert result["capacity_details"]["topology"] == "series"
-    assert result["capacity_details"]["capacity_basis_key"] == "modules_times_module_energy"
-
-    missing_modules = dict(params)
-    missing_modules.pop("modules")
-    missing = runtime_api.calculate_runtime(hass, missing_modules)
-    _assert_no_value(missing, RUNTIME_STATUS_MISSING_CAPACITY)
-    assert missing["error_field"] == "modules"
-
-
-async def test_capacity_calculation_conflicting_inputs_are_rejected(
-    hass: HomeAssistant, freezer
-) -> None:
-    freezer.move_to(FROZEN)
-    _set_inputs(hass)
-    _set(
-        hass,
-        NOMINAL_VOLTAGE_ENTITY,
-        "51.2",
-        "V",
-        device_class="voltage",
-        friendly_name="Battery nominal voltage",
-    )
-    _set(hass, CAPACITY_AH_ENTITY, "314", "Ah", state_class="measurement")
-    conflict_voltage = _v2(
-        capacity_source="calculated",
-        profile=None,
-        capacity_calculation="voltage_ah",
-        nominal_voltage_entity=NOMINAL_VOLTAGE_ENTITY,
-        nominal_voltage_v=48,
-        capacity_ah_entity=CAPACITY_AH_ENTITY,
-    )
-    result = runtime_api.calculate_runtime(hass, conflict_voltage)
     _assert_no_value(result, RUNTIME_STATUS_INVALID_CAPACITY)
-    assert result["error_field"] == "nominal_voltage_v"
-
-    conflict_ah = dict(conflict_voltage)
-    conflict_ah.pop("nominal_voltage_v")
-    conflict_ah["capacity_ah"] = 100
-    ah_result = runtime_api.calculate_runtime(hass, conflict_ah)
-    _assert_no_value(ah_result, RUNTIME_STATUS_INVALID_CAPACITY)
-    assert ah_result["error_field"] == "capacity_ah"
+    assert result["error_field"] == "capacity_value"
 
 
-async def test_calculation_wrong_units_and_missing_inputs(hass: HomeAssistant, freezer) -> None:
-    freezer.move_to(FROZEN)
-    _set_inputs(hass)
-    _set(
-        hass,
-        NOMINAL_VOLTAGE_ENTITY,
-        "51.2",
-        "mV",
-        device_class="voltage",
-        friendly_name="Battery nominal voltage",
-    )
-    _set(hass, CAPACITY_AH_ENTITY, "314", "Ah", state_class="measurement")
-    wrong_unit = runtime_api.calculate_runtime(
-        hass,
-        _v2(
-            capacity_source="calculated",
-            profile=None,
-            capacity_calculation="voltage_ah",
-            nominal_voltage_entity=NOMINAL_VOLTAGE_ENTITY,
-            capacity_ah_entity=CAPACITY_AH_ENTITY,
-        ),
-    )
-    _assert_no_value(wrong_unit, RUNTIME_STATUS_INVALID_UNIT)
-    assert wrong_unit["error_field"] == "nominal_voltage_entity"
-
-    missing = runtime_api.calculate_runtime(
-        hass, _v2(capacity_source="calculated", profile=None, capacity_calculation="voltage_ah")
-    )
-    _assert_no_value(missing, RUNTIME_STATUS_MISSING_CAPACITY)
-    assert missing["error_field"] == "nominal_voltage_v"
-
-
-# ---------------------------------------------------------------------------
-# SOC, manual SOC, min SOC and efficiency
-# ---------------------------------------------------------------------------
-
-
-async def test_soc_entity_and_manual_static_soc(hass: HomeAssistant, freezer) -> None:
-    freezer.move_to(FROZEN)
-    _set_inputs(hass)
-    entity_result = runtime_api.calculate_runtime(hass, _manual())
-    assert entity_result["status"] == RUNTIME_STATUS_OK
-    assert entity_result["soc_percent"] == pytest.approx(80.0)
-    assert entity_result["soc_manual"] is False
-    assert entity_result["sources"]["soc"]["source"] == "entity"
-
-    manual = runtime_api.calculate_runtime(hass, _manual(soc_source="manual", soc_value=80))
-    assert manual["status"] == RUNTIME_STATUS_OK
-    assert manual["value"] == entity_result["value"]
-    assert manual["soc_manual"] is True
-    assert manual["sources"]["soc"]["source"] == "manual"
-    assert manual["sources"]["soc"]["label_key"] == "manual"
-    assert manual["sources"]["soc"]["manual"] is True
-    assert manual["sources"]["soc"]["static_warning"] is True
-    # Manual SOC does not expire with the SOC entity timestamp; only load is fresh.
-    _set(hass, SOC, "unavailable", "%", device_class="battery")
-    still_valid = runtime_api.calculate_runtime(hass, _manual(soc_source="manual", soc_value=80))
-    assert still_valid["status"] == RUNTIME_STATUS_OK
-    assert still_valid["value"] == 19152
-    for bad in (-1, 101, "abc", None):
-        invalid = runtime_api.calculate_runtime(hass, _manual(soc_source="manual", soc_value=bad))
-        _assert_no_value(
-            invalid,
-            RUNTIME_STATUS_NOT_CONFIGURED if bad is None else RUNTIME_STATUS_INVALID_VALUE,
-        )
-        assert invalid["error_field"] == "soc_value"
-
-
-async def test_soc_entity_unavailable_wrong_unit_and_out_of_range(
+async def test_manual_capacity_rejects_wrong_unit_and_missing_value(
     hass: HomeAssistant, freezer
 ) -> None:
     freezer.move_to(FROZEN)
-    _set_inputs(hass)
+    _set_defaults(hass)
+    wrong = runtime_api.calculate_runtime(
+        hass, _params(capacity_source="manual", capacity_value=16, capacity_unit="MWh")
+    )
+    _assert_no_value(wrong, RUNTIME_STATUS_INVALID_UNIT)
+    assert wrong["error_field"] == "capacity_unit"
+    missing = runtime_api.calculate_runtime(
+        hass, _params(capacity_source="manual", capacity_value=None)
+    )
+    _assert_no_value(missing, RUNTIME_STATUS_NOT_CONFIGURED)
+    assert missing["error_field"] == "capacity_value"
+
+
+async def test_capacity_entity_rejects_counter_and_invalid_state(
+    hass: HomeAssistant, freezer
+) -> None:
+    freezer.move_to(FROZEN)
+    _set_defaults(hass)
+    params = _params(capacity_source="entity", capacity_entity=CAPACITY)
+    _set(hass, CAPACITY, "16", "kWh", state_class="total_increasing")
+    _assert_no_value(runtime_api.calculate_runtime(hass, params), RUNTIME_STATUS_INVALID_UNIT)
+    _set(hass, CAPACITY, "0", "kWh", state_class="measurement")
+    _assert_no_value(runtime_api.calculate_runtime(hass, params), RUNTIME_STATUS_INVALID_CAPACITY)
+    _set(hass, CAPACITY, "16", "Ah", state_class="measurement")
+    _assert_no_value(runtime_api.calculate_runtime(hass, params), RUNTIME_STATUS_INVALID_UNIT)
+    _set(hass, CAPACITY, "unavailable", "kWh", state_class="measurement")
+    _assert_no_value(runtime_api.calculate_runtime(hass, params), RUNTIME_STATUS_UNAVAILABLE)
+    _assert_no_value(
+        runtime_api.calculate_runtime(
+            hass, _params(capacity_source="entity", capacity_entity="sensor.missing")
+        ),
+        RUNTIME_STATUS_UNAVAILABLE,
+    )
+
+
+async def test_current_soc_is_always_a_live_entity(hass: HomeAssistant, freezer) -> None:
+    freezer.move_to(FROZEN)
+    _set_defaults(hass, soc="80")
+    ok = runtime_api.calculate_runtime(hass, _params())
+    assert ok["status"] == RUNTIME_STATUS_OK
+    # A static/manual SOC payload has no equivalent in the new model.
+    for overrides in (
+        {"soc_entity": None},
+        {"soc_entity": None, "soc_source": "manual", "soc_value": 80},
+    ):
+        result = runtime_api.calculate_runtime(hass, _params(**overrides))
+        _assert_no_value(result, RUNTIME_STATUS_NOT_CONFIGURED)
+        assert result["error_field"] == "soc_entity"
+
     for value, unit, status in (
-        ("unavailable", "%", RUNTIME_STATUS_UNAVAILABLE),
         ("unknown", "%", RUNTIME_STATUS_UNAVAILABLE),
-        ("80", "kWh", RUNTIME_STATUS_INVALID_UNIT),
+        ("unavailable", "%", RUNTIME_STATUS_UNAVAILABLE),
+        ("80", "W", RUNTIME_STATUS_INVALID_UNIT),
         ("101", "%", RUNTIME_STATUS_INVALID_VALUE),
         ("-1", "%", RUNTIME_STATUS_INVALID_VALUE),
+        ("abc", "%", RUNTIME_STATUS_INVALID_VALUE),
     ):
-        _set(hass, SOC, value, unit, device_class="battery", state_class="measurement")
-        result = runtime_api.calculate_runtime(hass, _manual())
+        _set(hass, SOC, value, unit)
+        result = runtime_api.calculate_runtime(hass, _params())
         _assert_no_value(result, status)
         assert result["error_field"] == "soc_entity"
 
-    missing = runtime_api.calculate_runtime(hass, _manual(soc_source="entity", soc_entity=None))
-    _assert_no_value(missing, RUNTIME_STATUS_NOT_CONFIGURED)
-    assert missing["error_field"] == "soc_entity"
 
-
-async def test_min_soc_default_manual_entity_and_invalid(hass: HomeAssistant, freezer) -> None:
+async def test_soc_below_reserve_and_equal_reserve(hass: HomeAssistant, freezer) -> None:
     freezer.move_to(FROZEN)
-    _set_inputs(hass)
-    default = runtime_api.calculate_runtime(hass, _manual())
-    assert default["min_soc_percent"] == pytest.approx(10.0)
-    assert default["sources"]["min_soc"] == {
-        "source": "default",
-        "label_key": "default",
-        "value": pytest.approx(10.0),
-    }
-    # Explicit default ignores any stale numeric value left in hidden UI state.
-    hidden = runtime_api.calculate_runtime(hass, _manual(min_soc_source="default", min_soc=25))
-    assert hidden["min_soc_percent"] == pytest.approx(10.0)
-
-    manual = runtime_api.calculate_runtime(hass, _manual(min_soc_source="manual", min_soc=20))
-    assert manual["min_soc_percent"] == pytest.approx(20.0)
-    assert manual["sources"]["min_soc"]["source"] == "manual"
-    _set(hass, MIN_SOC_ENTITY, "15", "%")
-    entity = runtime_api.calculate_runtime(
-        hass,
-        _manual(min_soc_source="entity", min_soc_entity=MIN_SOC_ENTITY),
-    )
-    assert entity["min_soc_percent"] == pytest.approx(15.0)
-    assert entity["sources"]["min_soc"]["source"] == "entity"
-    assert entity["sources"]["min_soc"]["entity_id"] == MIN_SOC_ENTITY
-    for bad in (-0.1, 100.1, "abc"):
-        invalid = runtime_api.calculate_runtime(hass, _manual(min_soc_source="manual", min_soc=bad))
-        _assert_no_value(invalid, RUNTIME_STATUS_INVALID_MIN_SOC)
-        assert invalid["error_field"] == "min_soc"
-
-
-async def test_min_soc_entity_wrong_unit_and_soc_below_min(hass: HomeAssistant, freezer) -> None:
-    freezer.move_to(FROZEN)
-    _set_inputs(hass, soc="5")
-    below = runtime_api.calculate_runtime(hass, _manual(min_soc_source="manual", min_soc=10))
+    _set_defaults(hass, soc="9")
+    below = runtime_api.calculate_runtime(hass, _params())
     _assert_no_value(below, RUNTIME_STATUS_SOC_BELOW_MIN)
-    _set(hass, MIN_SOC_ENTITY, "10", "kWh")
-    wrong_unit = runtime_api.calculate_runtime(
-        hass, _manual(min_soc_source="entity", min_soc_entity=MIN_SOC_ENTITY)
-    )
-    _assert_no_value(wrong_unit, RUNTIME_STATUS_INVALID_UNIT)
-    assert wrong_unit["error_field"] == "min_soc_entity"
+    assert below["available_energy_kwh"] == pytest.approx(0.0)
+    _set_defaults(hass, soc="10")
+    equal = runtime_api.calculate_runtime(hass, _params())
+    assert equal["status"] == RUNTIME_STATUS_OK
+    assert equal["available_energy_kwh"] == pytest.approx(0.0)
+    assert equal["value"] == 0
 
 
-async def test_efficiency_default_manual_entity_and_invalid(hass: HomeAssistant, freezer) -> None:
-    freezer.move_to(FROZEN)
-    _set_inputs(hass)
-    default = runtime_api.calculate_runtime(hass, _manual())
-    assert default["efficiency_percent"] == pytest.approx(95.0)
-    assert default["sources"]["efficiency"]["source"] == "default"
-    assert default["sources"]["efficiency"]["manufacturer_measurement"] is False
-    hidden = runtime_api.calculate_runtime(hass, _manual(efficiency=80))
-    assert hidden["efficiency_percent"] == pytest.approx(95.0)
-
-    manual = runtime_api.calculate_runtime(hass, _manual(efficiency_source="manual", efficiency=90))
-    assert manual["efficiency_percent"] == pytest.approx(90.0)
-    assert manual["sources"]["efficiency"]["source"] == "manual"
-    _set(hass, EFFICIENCY_ENTITY, "92.5", "%", state_class="measurement")
-    entity = runtime_api.calculate_runtime(
-        hass,
-        _manual(efficiency_source="entity", efficiency_entity=EFFICIENCY_ENTITY),
-    )
-    assert entity["efficiency_percent"] == pytest.approx(92.5)
-    assert entity["sources"]["efficiency"]["source"] == "entity"
-    assert entity["sources"]["efficiency"]["entity_id"] == EFFICIENCY_ENTITY
-    assert entity["sources"]["efficiency"]["manufacturer_measurement"] is False
-    for bad in (0, -1, 100.1, 150, "abc"):
-        invalid = runtime_api.calculate_runtime(
-            hass, _manual(efficiency_source="manual", efficiency=bad)
-        )
-        _assert_no_value(invalid, RUNTIME_STATUS_INVALID_EFFICIENCY)
-        assert invalid["error_field"] == "efficiency"
-
-
-async def test_efficiency_entity_wrong_unit_and_missing(hass: HomeAssistant, freezer) -> None:
-    freezer.move_to(FROZEN)
-    _set_inputs(hass)
-    _set(hass, EFFICIENCY_ENTITY, "95", "W")
-    wrong = runtime_api.calculate_runtime(
-        hass, _manual(efficiency_source="entity", efficiency_entity=EFFICIENCY_ENTITY)
-    )
-    _assert_no_value(wrong, RUNTIME_STATUS_INVALID_UNIT)
-    missing = runtime_api.calculate_runtime(hass, _manual(efficiency_source="entity"))
-    _assert_no_value(missing, RUNTIME_STATUS_NOT_CONFIGURED)
-    assert missing["error_field"] == "efficiency_entity"
-
-
-# ---------------------------------------------------------------------------
-# Load semantics and changes
-# ---------------------------------------------------------------------------
-
-
-async def test_load_watts_kilowatts_and_changes(hass: HomeAssistant, freezer) -> None:
-    freezer.move_to(FROZEN)
-    _set_inputs(hass)
-    watts = runtime_api.calculate_runtime(hass, _manual())
-    assert watts["value"] == 19152
-    _set_inputs(hass, load="2", load_unit="kW")
-    kilowatts = runtime_api.calculate_runtime(hass, _manual())
-    assert kilowatts["value"] == 19152
-    assert kilowatts["load_power_w"] == pytest.approx(2000.0)
-    _set_inputs(hass, load="1000", load_unit="W")
-    changed_load = runtime_api.calculate_runtime(hass, _manual())
-    assert changed_load["value"] == 38304
-    _set_inputs(hass, load="2000", load_unit="W", soc="50")
-    changed_soc = runtime_api.calculate_runtime(hass, _manual())
-    assert changed_soc["available_energy_wh"] == pytest.approx(6080.0)
-    assert changed_soc["value"] == 10944
-
-
-async def test_load_wrong_unit_energy_counter_and_unknown_missing(
+async def test_zero_load_reports_no_load_without_infinite_time(
     hass: HomeAssistant, freezer
 ) -> None:
     freezer.move_to(FROZEN)
-    _set_inputs(hass)
-    _set(
-        hass,
-        "sensor.deye_falownik_today_energy_import",
-        "16.9",
-        "kWh",
-        device_class="energy",
-        state_class="total_increasing",
-    )
-    for entity_id, expected in (
-        ("sensor.deye_falownik_grid_power", RUNTIME_STATUS_INVALID_UNIT),
-        ("sensor.deye_falownik_today_energy_import", RUNTIME_STATUS_INVALID_UNIT),
-        ("sensor.missing_load", RUNTIME_STATUS_UNAVAILABLE),
+    _set_defaults(hass, load="0", load_unit="W")
+    result = runtime_api.calculate_runtime(hass, _params())
+    assert result["status"] == RUNTIME_STATUS_NO_LOAD
+    assert result["value"] is None
+    assert result["valid_until"] is not None
+    assert result["load_power_w"] == pytest.approx(0.0)
+    assert result["available_energy_kwh"] == pytest.approx(11.2)
+
+
+async def test_load_watts_and_kilowatts_are_equivalent(hass: HomeAssistant, freezer) -> None:
+    freezer.move_to(FROZEN)
+    _set_defaults(hass, load="2000", load_unit="W")
+    watts = runtime_api.calculate_runtime(hass, _params())
+    _set_defaults(hass, load="2", load_unit="kW")
+    kilowatts = runtime_api.calculate_runtime(hass, _params())
+    assert watts["status"] == kilowatts["status"] == RUNTIME_STATUS_OK
+    assert watts["load_power_w"] == kilowatts["load_power_w"] == pytest.approx(2000.0)
+    assert watts["value"] == kilowatts["value"] == 20160
+
+
+async def test_load_rejects_energy_negative_wrong_unit_and_missing(
+    hass: HomeAssistant, freezer
+) -> None:
+    freezer.move_to(FROZEN)
+    _set_defaults(hass)
+    for attrs, value, unit, status in (
+        ({"device_class": "energy"}, "2", "kWh", RUNTIME_STATUS_INVALID_UNIT),
+        ({"state_class": "total_increasing"}, "2", "W", RUNTIME_STATUS_INVALID_UNIT),
+        ({}, "-2", "kW", RUNTIME_STATUS_INVALID_VALUE),
+        ({}, "abc", "kW", RUNTIME_STATUS_INVALID_VALUE),
+        ({}, "0", "kWh", RUNTIME_STATUS_INVALID_UNIT),
+        ({}, "unknown", "W", RUNTIME_STATUS_UNAVAILABLE),
     ):
-        if entity_id == "sensor.deye_falownik_grid_power":
-            _set(hass, entity_id, "1485", "W", device_class="power", state_class="measurement")
-        result = runtime_api.calculate_runtime(hass, _manual(load_entity=entity_id))
-        if entity_id == "sensor.deye_falownik_grid_power":
-            # Grid power is a power entity; the backend accepts it only when the
-            # user explicitly selects it, never auto-substitutes it for load.
-            assert result["status"] == RUNTIME_STATUS_OK
-        else:
-            _assert_no_value(result, expected)
-            assert result["error_field"] == "load_entity"
-
-    _set_inputs(hass, load="2000", load_unit="kWh", load_dc=None)
-    wrong_unit = runtime_api.calculate_runtime(hass, _manual())
-    _assert_no_value(wrong_unit, RUNTIME_STATUS_INVALID_UNIT)
-
-    _set_inputs(hass, load="2000", load_unit="W", load_dc=None)
-    missing_dc = runtime_api.calculate_runtime(hass, _manual())
-    _assert_no_value(missing_dc, RUNTIME_STATUS_INVALID_UNIT)
-
-    _set_inputs(hass, load="2000", load_unit="W", load_dc="energy")
-    energy_dc = runtime_api.calculate_runtime(hass, _manual())
-    _assert_no_value(energy_dc, RUNTIME_STATUS_INVALID_UNIT)
+        _set(hass, LOAD, value, unit, **attrs)
+        result = runtime_api.calculate_runtime(hass, _params())
+        _assert_no_value(result, status)
+        assert result["error_field"] == "load_entity"
+    _assert_no_value(
+        runtime_api.calculate_runtime(hass, _params(load_entity=None)),
+        RUNTIME_STATUS_NOT_CONFIGURED,
+    )
+    _assert_no_value(
+        runtime_api.calculate_runtime(hass, _params(load_entity="sensor.missing")),
+        RUNTIME_STATUS_UNAVAILABLE,
+    )
 
 
-async def test_zero_load_and_unavailable_load(hass: HomeAssistant, freezer) -> None:
+async def test_min_and_max_soc_defaults_manual_and_entity_sources(
+    hass: HomeAssistant, freezer
+) -> None:
     freezer.move_to(FROZEN)
-    _set_inputs(hass, load="0")
-    zero = runtime_api.calculate_runtime(hass, _manual())
-    _assert_no_value(zero, RUNTIME_STATUS_NO_LOAD)
-    assert zero["load_power_w"] == pytest.approx(0.0)
-    assert "Infinity" not in str(zero)
-    for bad in ("unavailable", "unknown", "n/a"):
-        _set(hass, LOAD, bad, "W", device_class="power", state_class="measurement")
-        result = runtime_api.calculate_runtime(hass, _manual())
-        _assert_no_value(result, RUNTIME_STATUS_UNAVAILABLE)
+    _set_defaults(hass, soc="90")
+    defaults = runtime_api.calculate_runtime(hass, _params(min_soc=None, max_soc=None))
+    assert defaults["min_soc_percent"] == pytest.approx(10.0)
+    assert defaults["max_soc_percent"] == pytest.approx(100.0)
+    assert defaults["sources"]["min_soc"]["source"] == "manual"
+    assert defaults["sources"]["max_soc"]["source"] == "manual"
+
+    _set(hass, MIN_SOC, "20", "%")
+    _set(hass, MAX_SOC, "85", "%")
+    entity = runtime_api.calculate_runtime(
+        hass,
+        _params(
+            min_soc_source="entity",
+            min_soc_entity=MIN_SOC,
+            max_soc_source="entity",
+            max_soc_entity=MAX_SOC,
+        ),
+    )
+    assert entity["status"] == RUNTIME_STATUS_OK
+    assert entity["min_soc_percent"] == pytest.approx(20.0)
+    assert entity["max_soc_percent"] == pytest.approx(85.0)
+    assert entity["effective_soc_percent"] == pytest.approx(85.0)
+    assert entity["available_energy_kwh"] == pytest.approx(16 * 65 / 100)
+    assert entity["sources"]["min_soc"]["entity_id"] == MIN_SOC
+    assert entity["sources"]["max_soc"]["entity_id"] == MAX_SOC
 
 
-async def test_stale_data_is_never_presented_as_current(hass: HomeAssistant, freezer) -> None:
+@pytest.mark.parametrize(
+    "field,value,status",
+    [
+        ("min_soc", -1, RUNTIME_STATUS_INVALID_MIN_SOC),
+        ("min_soc", 101, RUNTIME_STATUS_INVALID_MIN_SOC),
+        ("min_soc", "abc", RUNTIME_STATUS_INVALID_MIN_SOC),
+        ("max_soc", -1, RUNTIME_STATUS_INVALID_MAX_SOC),
+        ("max_soc", 101, RUNTIME_STATUS_INVALID_MAX_SOC),
+        ("max_soc", "abc", RUNTIME_STATUS_INVALID_MAX_SOC),
+    ],
+)
+async def test_manual_soc_limits_reject_invalid_values(
+    hass: HomeAssistant, freezer, field: str, value: Any, status: str
+) -> None:
     freezer.move_to(FROZEN)
-    _set_inputs(hass)
-    fresh = runtime_api.calculate_runtime(hass, _manual())
+    _set_defaults(hass)
+    result = runtime_api.calculate_runtime(hass, _params(**{field: value}))
+    _assert_no_value(result, status)
+    assert result["error_field"] == field
+
+
+async def test_soc_limit_entities_reject_invalid_state_and_unit(
+    hass: HomeAssistant, freezer
+) -> None:
+    freezer.move_to(FROZEN)
+    _set_defaults(hass)
+    params = _params(min_soc_source="entity", min_soc_entity=MIN_SOC)
+    _assert_no_value(runtime_api.calculate_runtime(hass, params), RUNTIME_STATUS_UNAVAILABLE)
+    _set(hass, MIN_SOC, "20", "W")
+    _assert_no_value(runtime_api.calculate_runtime(hass, params), RUNTIME_STATUS_INVALID_UNIT)
+    _set(hass, MIN_SOC, "120", "%")
+    _assert_no_value(runtime_api.calculate_runtime(hass, params), RUNTIME_STATUS_INVALID_MIN_SOC)
+    max_params = _params(max_soc_source="entity", max_soc_entity=MAX_SOC)
+    _set(hass, MAX_SOC, "unavailable", "%")
+    _assert_no_value(runtime_api.calculate_runtime(hass, max_params), RUNTIME_STATUS_UNAVAILABLE)
+    _set(hass, MAX_SOC, "95", "%")
+    assert runtime_api.calculate_runtime(hass, max_params)["max_soc_percent"] == 95.0
+
+
+@pytest.mark.parametrize(("minimum", "maximum"), [(10, 10), (60, 40), (0, 0), (100, 100)])
+async def test_min_soc_must_be_lower_than_max_soc(
+    hass: HomeAssistant, freezer, minimum: int, maximum: int
+) -> None:
+    freezer.move_to(FROZEN)
+    _set_defaults(hass)
+    result = runtime_api.calculate_runtime(hass, _params(min_soc=minimum, max_soc=maximum))
+    _assert_no_value(result, RUNTIME_STATUS_INVALID_SOC_RANGE)
+    assert result["error_field"] == "min_soc"
+
+
+async def test_stale_load_or_soc_is_rejected(hass: HomeAssistant, freezer) -> None:
+    freezer.move_to(FROZEN)
+    _set_defaults(hass)
+    now = dt_util.utcnow()
+    fresh = runtime_api.calculate_runtime(hass, _params())
     assert fresh["status"] == RUNTIME_STATUS_OK
     assert fresh["valid_until"] is not None
-    freezer.tick(MAX_RUNTIME_INPUT_AGE_SECONDS + 1)
-    from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
-    async_fire_time_changed(hass, dt_util.utcnow() + __import__("datetime").timedelta(seconds=1))
-    await hass.async_block_till_done()
-    stale = runtime_api.calculate_runtime(hass, _manual())
+    stale_load = dt_util.utcnow().timestamp() - MAX_RUNTIME_INPUT_AGE_SECONDS - 1
+    fake_load = SimpleNamespace(
+        state="2000",
+        attributes={"unit_of_measurement": "W"},
+        last_reported=stale_load,
+    )
+    fake_soc = SimpleNamespace(
+        state="80",
+        attributes={"unit_of_measurement": "%"},
+        last_reported=now.timestamp(),
+    )
+    fake_hass = SimpleNamespace(
+        states=SimpleNamespace(get=lambda entity_id: fake_load if entity_id == LOAD else fake_soc)
+    )
+    stale = runtime_api.calculate_runtime(fake_hass, _params())
     _assert_no_value(stale, RUNTIME_STATUS_STALE_DATA)
-    assert stale["status"] == "stale_data"
-    assert stale["valid_until"] is None
+    assert stale["error_field"] == "load_entity"
 
-    # Manual SOC does not make the estimate stale, but stale load still does.
-    manual = runtime_api.calculate_runtime(hass, _manual(soc_source="manual", soc_value=80))
-    _assert_no_value(manual, RUNTIME_STATUS_STALE_DATA)
-
-
-# ---------------------------------------------------------------------------
-# Compatibility, permission and status safety
-# ---------------------------------------------------------------------------
+    fake_load.last_reported = now.timestamp()
+    fake_soc.last_reported = stale_load
+    stale_soc = runtime_api.calculate_runtime(fake_hass, _params())
+    _assert_no_value(stale_soc, RUNTIME_STATUS_STALE_DATA)
+    assert stale_soc["error_field"] == "soc_entity"
 
 
-async def test_legacy_2_1_payload_is_unchanged(hass: HomeAssistant, freezer) -> None:
+async def test_valid_until_uses_oldest_live_input(hass: HomeAssistant, freezer) -> None:
     freezer.move_to(FROZEN)
-    _set_inputs(hass)
-    params = {
+    _set_defaults(hass)
+    now = dt_util.utcnow().timestamp()
+    fake_load = SimpleNamespace(
+        state="2000",
+        attributes={"unit_of_measurement": "W"},
+        last_reported=now - 100,
+    )
+    fake_soc = SimpleNamespace(
+        state="80",
+        attributes={"unit_of_measurement": "%"},
+        last_reported=now - 20,
+    )
+    fake_hass = SimpleNamespace(
+        states=SimpleNamespace(get=lambda entity_id: fake_load if entity_id == LOAD else fake_soc)
+    )
+    result = runtime_api.calculate_runtime(fake_hass, _params())
+    assert result["status"] == RUNTIME_STATUS_OK
+    assert result["valid_until"] == pytest.approx(
+        now - 100 + MAX_RUNTIME_INPUT_AGE_SECONDS, abs=0.01
+    )
+
+
+async def test_permissions_do_not_leak_denied_entity_metadata(hass: HomeAssistant, freezer) -> None:
+    freezer.move_to(FROZEN)
+    _set_defaults(hass)
+    _set(hass, CAPACITY, "16", "kWh")
+    allowed = {LOAD, SOC, CAPACITY, MIN_SOC, MAX_SOC}
+    params = _params(capacity_source="entity", capacity_entity=CAPACITY)
+    assert (
+        runtime_api.calculate_runtime(hass, params, allowed_entities=frozenset(allowed))["status"]
+        == RUNTIME_STATUS_OK
+    )
+    denied = runtime_api.calculate_runtime(hass, params, allowed_entities=frozenset({LOAD, SOC}))
+    missing = runtime_api.calculate_runtime(
+        hass,
+        _params(capacity_source="entity", capacity_entity="sensor.missing"),
+        allowed_entities=frozenset({LOAD, SOC}),
+    )
+    for field in ("status", "value", "capacity_kwh", "capacity_details", "valid_until"):
+        assert denied.get(field) == missing.get(field)
+    assert denied["status"] == RUNTIME_STATUS_UNAVAILABLE
+    assert denied["capacity_details"] is None
+
+
+async def test_removed_v2_profile_payload_is_not_active(hass: HomeAssistant, freezer) -> None:
+    freezer.move_to(FROZEN)
+    _set_defaults(hass)
+    old_payload = {
         "mode": "calculated",
+        "capacity_source": "auto",
+        "profile": "deye_se_f16_c_lv",
+        "modules": 2,
+        "efficiency_source": "default",
         "load_entity": LOAD,
         "soc_entity": SOC,
-        "capacity_kwh": 16,
-        "min_soc": 10,
-        "efficiency": 95,
     }
-    result = runtime_api.calculate_runtime(hass, params)
-    assert result["schema_version"] == 1
+    result = runtime_api.calculate_runtime(hass, old_payload)
+    _assert_no_value(result, RUNTIME_STATUS_NOT_CONFIGURED)
+    assert result["error_field"] == "schema_version"
+    for removed in ("profile", "recognition", "available_profiles", "soc_manual"):
+        assert removed not in result
+
+
+async def test_websocket_simple_roundtrip_and_removed_fields_rejected(
+    hass: HomeAssistant, hass_ws_client
+) -> None:
+    _set_defaults(hass)
+    await setup_monitor(hass, register_service=False, notify=None)
+    ws = await hass_ws_client(hass)
+    await ws.send_json_auto_id({"type": WS_TYPE_RUNTIME_CALCULATE, **_params()})
+    response = await ws.receive_json()
+    assert response["success"] is True
+    result = response["result"]
     assert result["status"] == RUNTIME_STATUS_OK
-    assert result["value"] == 19152
-    assert result["capacity_source"] == "manual"
-    # 2.1 default semantics when min SOC/efficiency are absent are preserved.
-    minimal = dict(params)
-    minimal.pop("min_soc")
-    minimal.pop("efficiency")
-    old_defaults = runtime_api.calculate_runtime(hass, minimal)
-    assert old_defaults["min_soc_percent"] == pytest.approx(0.0)
-    assert old_defaults["efficiency_percent"] == pytest.approx(100.0)
-    assert old_defaults["value"] == 23040
+    assert result["value"] == 20160
+    assert result["available_energy_kwh"] == pytest.approx(11.2)
+    assert result["schema_version"] == 3
+    assert "profile" not in result
 
-
-def test_invalid_source_values_return_structured_status(hass: HomeAssistant, freezer) -> None:
-    # Pure structure check without needing HA state reads.
-    fake = SimpleNamespace(
-        states=SimpleNamespace(get=lambda _entity_id: None, async_all=lambda: [])
-    )
-    result = runtime_api.calculate_runtime(
-        fake,
+    await ws.send_json_auto_id(
         {
+            "type": WS_TYPE_RUNTIME_CALCULATE,
             "mode": "calculated",
-            "capacity_source": "magic",
+            "capacity_source": "auto",
+            "profile": "deye_se_f16_c_lv",
             "load_entity": LOAD,
             "soc_entity": SOC,
-        },
-    )
-    _assert_no_value(result, RUNTIME_STATUS_INVALID_VALUE)
-    assert result["error_field"] == "capacity_source"
-
-
-async def test_v2_payload_requires_device_class_power_and_preserves_manual_defaults(
-    hass: HomeAssistant, freezer
-) -> None:
-    freezer.move_to(FROZEN)
-    _set_inputs(hass, load_dc=None)
-    result = runtime_api.calculate_runtime(hass, _manual())
-    _assert_no_value(result, RUNTIME_STATUS_INVALID_UNIT)
-    assert result["error_field"] == "load_entity"
-
-
-__all__ = []
-
-
-# ---------------------------------------------------------------------------
-# WebSocket round-trip, permissions and disabled short-circuit
-# ---------------------------------------------------------------------------
-
-
-async def test_websocket_v2_source_roundtrip_and_read_permissions(
-    hass: HomeAssistant, hass_ws_client
-) -> None:
-    from tests.helpers import GRID, setup_monitor
-
-    _set_inputs(hass)
-    _set(
-        hass, CAPACITY_ENTITY, "20", "kWh", device_class="energy_storage", state_class="measurement"
-    )
-    _set(hass, MIN_SOC_ENTITY, "10", "%")
-    _set(hass, EFFICIENCY_ENTITY, "95", "%")
-    hass.states.async_set(GRID, "on")
-    await setup_monitor(hass)
-    ws = await hass_ws_client(hass)
-
-    payload = {
-        "type": "power_outages/runtime_calculate",
-        **_v2(profile=None),
-    }
-    payload.pop("profile")
-    payload.update(
-        {
-            "capacity_source": "entity",
-            "capacity_entity": CAPACITY_ENTITY,
-            "min_soc_source": "entity",
-            "min_soc_entity": MIN_SOC_ENTITY,
-            "efficiency_source": "entity",
-            "efficiency_entity": EFFICIENCY_ENTITY,
         }
     )
-    await ws.send_json_auto_id(payload)
-    admin = await ws.receive_json()
-    assert admin["success"] is True
-    assert admin["result"]["status"] == RUNTIME_STATUS_OK
-    assert admin["result"]["value"] == 23940
-    assert admin["result"]["sources"]["capacity"]["source"] == "entity"
-    assert admin["result"]["sources"]["min_soc"]["source"] == "entity"
-    assert admin["result"]["sources"]["efficiency"]["source"] == "entity"
-
-    # Explicit profile path works without any battery BMS entities; the
-    # response includes available profiles and transparent defaults.
-    profile_payload = {
-        "type": "power_outages/runtime_calculate",
-        **_v2(),
-    }
-    await ws.send_json_auto_id(profile_payload)
-    profile_response = (await ws.receive_json())["result"]
-    assert profile_response["status"] == RUNTIME_STATUS_OK
-    assert profile_response["value"] == 19152
-    assert profile_response["profile"]["model"] == "SE-F16-C LV"
-    assert profile_response["capacity_details"]["calculation_capacity_kwh"] == pytest.approx(16.0)
-    assert profile_response["available_profiles"][0]["id"] == "deye_se_f16_c_lv"
-
+    rejected = await ws.receive_json()
+    assert rejected["success"] is False
+    assert rejected["error"]["code"] == "invalid_format"
     await ws.close()
-
-
-async def test_websocket_v2_denied_source_entities_leak_nothing(
-    hass: HomeAssistant, hass_ws_client
-) -> None:
-    from pytest_homeassistant_custom_component.common import MockUser
-
-    from tests.helpers import GRID, setup_monitor
-
-    _set_inputs(hass)
-    _set(
-        hass, CAPACITY_ENTITY, "20", "kWh", device_class="energy_storage", state_class="measurement"
-    )
-    _set(hass, MIN_SOC_ENTITY, "10", "%")
-    _set(hass, EFFICIENCY_ENTITY, "95", "%")
-    hass.states.async_set(GRID, "on")
-    await setup_monitor(hass)
-    user = MockUser(name="Restricted source user", groups=[])
-    user.mock_policy({"entities": {"entity_ids": {LOAD: {"read": True}, SOC: {"read": True}}}})
-    user.add_to_hass(hass)
-    refresh = await hass.auth.async_create_refresh_token(user, "runtime-sources-test")
-    token = hass.auth.async_create_access_token(refresh)
-    ws = await hass_ws_client(hass, access_token=token)
-
-    await ws.send_json_auto_id(
-        {
-            "type": "power_outages/runtime_calculate",
-            **_v2(profile=None, capacity_source="entity", capacity_entity=CAPACITY_ENTITY),
-        }
-    )
-    denied = (await ws.receive_json())["result"]
-    await ws.send_json_auto_id(
-        {
-            "type": "power_outages/runtime_calculate",
-            **_v2(
-                profile=None, capacity_source="entity", capacity_entity="sensor.definitely_missing"
-            ),
-        }
-    )
-    missing = (await ws.receive_json())["result"]
-    assert denied["status"] == missing["status"] == RUNTIME_STATUS_UNAVAILABLE
-    assert denied["value"] is None and denied["capacity_details"] is None
-    assert denied["capacity_source"] == missing["capacity_source"]
-    assert denied["sources"].get("capacity", {}).get("status") == "unavailable"
-    assert denied["error_field"] == missing["error_field"] == "capacity_entity"
-
-    for params, field in (
-        ({"min_soc_source": "entity", "min_soc_entity": MIN_SOC_ENTITY}, "min_soc_entity"),
-        (
-            {"efficiency_source": "entity", "efficiency_entity": EFFICIENCY_ENTITY},
-            "efficiency_entity",
-        ),
-    ):
-        manual = _manual(**params)
-        manual.pop("profile", None)
-        await ws.send_json_auto_id({"type": "power_outages/runtime_calculate", **manual})
-        result = (await ws.receive_json())["result"]
-        assert result["status"] == RUNTIME_STATUS_UNAVAILABLE
-        assert result["value"] is None
-        assert result["error_field"] == field
-    await ws.close()
-
-
-def test_disabled_v2_payload_reads_no_states_or_registries() -> None:
-    class _NoRead:
-        def get(self, *_args: Any, **_kwargs: Any) -> Any:
-            raise AssertionError("disabled 2.2 mode must not read states")
-
-        def async_all(self) -> Any:
-            raise AssertionError("disabled 2.2 mode must not enumerate states")
-
-    fake_hass = SimpleNamespace(states=_NoRead())
-    result = runtime_api.calculate_runtime(
-        fake_hass,
-        {
-            "mode": "disabled",
-            "load_entity": LOAD,
-            "soc_source": "manual",
-            "soc_value": 80,
-            "capacity_source": "auto",
-            "min_soc_source": "default",
-            "efficiency_source": "default",
-        },
-    )
-    _assert_no_value(result, "disabled")
-    assert result["enabled"] is False
-    assert result["source"] == "none"
-    assert result["estimate"] is False
-    assert result["recognition"] is None

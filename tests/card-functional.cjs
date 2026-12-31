@@ -377,7 +377,7 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
   ok(html.includes('data-role="battery-runtime" data-state="ok" data-active="true" data-source="estimate" data-mode="" data-estimate="true"'), "runtime tile active when estimate data available");
   ok(html.includes("po-runtime-tile po-tile--active"), "runtime tile uses the active role");
   equal(count(html, "po-tile--active"), 1, "only the runtime tile is highlighted in normal grid operation");
-  ok(html.includes("Czas podtrzymania"), "runtime tile label rendered");
+  ok(html.includes("Czas zasilania z magazynu"), "runtime tile label rendered");
   ok(html.includes(">Szacunek<"), "estimate tag rendered");
   ok(html.includes('aria-label="Szacowany czas podtrzymania magazynu energii: 04:35:20"'), "runtime tile accessible label");
 
@@ -681,7 +681,7 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
     "sensor.power_outages_battery_runtime": state("unknown", { source: "none", status: "not_configured", estimate: false }),
   }), {}, NOW).vm.runtime;
   equal(notConfigured.available, false, "unconfigured runtime is unavailable");
-  equal(notConfigured.message, "Nie skonfigurowano", "unconfigured runtime message");
+  equal(notConfigured.message, "Brak danych", "unconfigured runtime message");
 }
 
 // ---------------------------------------------------------------------------
@@ -728,7 +728,7 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
   ok(card.shadowRoot.innerHTML.startsWith("<style>"), "shadow root contains styles");
   ok(card.shadowRoot.innerHTML.includes("Karta testowa"), "shadow root renders configured title");
   ok(card.shadowRoot.innerHTML.includes("po-card"), "shadow root renders ha-card");
-  ok(card.shadowRoot.innerHTML.includes("Czas podtrzymania"), "shadow root renders runtime tile");
+  ok(card.shadowRoot.innerHTML.includes("Czas zasilania z magazynu"), "shadow root renders runtime tile");
   ok(card.getCardSize() >= 8, "card size after render");
   equal(card.getGridOptions().columns, 12, "grid options for sections dashboards");
   const firstRender = card.shadowRoot.innerHTML;
@@ -897,7 +897,7 @@ ok(!/^\s*(?:import|export)\s/m.test(source) && !/\brequire\s*\(/.test(source), "
   ok(!disabled.html.includes('data-role="battery-runtime"'), "disabled runtime tile is not rendered");
   ok(!disabled.html.includes("po-runtime-tile") && !disabled.html.includes("po-runtime-empty"), "disabled runtime leaves no empty tile markup");
   ok(!disabled.html.includes("Brak danych"), "disabled runtime does not render no-data text");
-  ok(!disabled.html.includes("Czas podtrzymania"), "disabled runtime label not rendered");
+  ok(!disabled.html.includes("Czas zasilania z magazynu"), "disabled runtime label not rendered");
   ok(disabled.html.includes('data-role="power-source"') && disabled.html.includes("Statystyki awarii"), "other card sections stay rendered when runtime disabled");
   const disabledEn = viewFor(makeHass({
     "sensor.power_outages_battery_runtime": state("unknown", { source: "none", status: "disabled", estimate: false, mode: "disabled", enabled: false }),

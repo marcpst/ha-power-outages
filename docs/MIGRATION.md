@@ -1,7 +1,7 @@
 # Migrating from the legacy outage archive
 
 This short guide is for installations that used the earlier YAML/script outage solution. It
-maps that solution to the `power_outages` integration (current version **2.2.1**) and shows how
+maps that solution to the `power_outages` integration (current version **3.0.0**) and shows how
 to migrate without losing history or sending duplicate notifications. Examples use synthetic
 entity names; use your own entities in Home Assistant.
 
@@ -80,7 +80,7 @@ Import is explicit and never changes the legacy files.
 
 ## Cutover
 
-1. Install version 2.2.1. Do the initial import while mains power is stable so both archives
+1. Install version 3.0.0. Do the initial import while mains power is stable so both archives
    start from the same state.
 2. In the shadow period keep legacy automations running. Confirm power source, grid
    availability, backup status, history totals and statistics look correct, and check that the
@@ -249,3 +249,54 @@ Home Assistant Companion `mobile_app_*` services; all other messages remain non-
 - **New 2.2 contract unchanged.** Source-based 2.2 calculations still return `stale_data` for
   stale live inputs; all other runtime statuses keep their previous values. No UI or
   configuration behavior changes.
+
+
+## Changes in 3.0.0
+
+- **Simplified runtime configuration.** Automatic manufacturer/model/battery-profile recognition,
+  built-in profiles, module/module-count calculations, voltage/Ah calculations, manual SOC and
+  efficiency settings are removed from the active model. The editor now exposes six universal
+  parameters: mains grid entity, battery capacity (entity in Wh/kWh or manual + unit), live SOC
+  entity (%), minimum SOC (manual/entity, default 10 %), maximum SOC (manual/entity, default
+  100 %) and live house-load power entity (W/kW). No capacity, reserve or efficiency is guessed.
+- **Formula without efficiency.** `effective_soc = min(soc, max_soc)`,
+  `available_energy_kwh = capacity_kwh * max(0, effective_soc - min_soc) / 100`,
+  `runtime = available_energy_kwh / load_kw`. The control example 16 kWh / 80 % / 10 % / 100 % /
+  2 kW gives 11.2 kWh and **05:36:00**. Efficiency, profiles and catalogue data are not applied.
+- **Editor rebuild.** Fieldset/legend hierarchy is Karta Power Outages → Czas zasilania z
+  magazynu → Dane pomiarowe → Magazyn energii → Powiadomienia. Native `ha-entity-picker` renders
+  its own single label; the outer duplicate label was removed at the DOM source. Conditional
+  source fields, adjacent capacity units, inline validation, unified Halcyon/HA form tokens,
+  desktop two-column and mobile single-column layouts are covered by tests.
+- **Card UI.** Header margins/pill spacing follow the PowerWalker UPS/Halcyon pattern. The runtime
+  tile keeps the dominant HH:MM:SS clock and adds compact configuration/available-energy/SOC/range/
+  load rows. No data shows **— / Brak danych**, zero load shows **— / Brak obciążenia**, the
+  estimate tag remains on grid, and disabled legacy runtime cards render nothing and perform no
+  calculations. Recent outages keeps its unified panel, uses the Home Assistant history icon and
+  collapsible header with animated chevron, keyboard/ARIA/focus support and reduced motion; the
+  existing Start/Stop/clock/status row layout is unchanged.
+- **Notifications.** Outage and restore notifications are independently configurable
+  (enabled/title/message/icon/priority). Arbitrary SOC thresholds have stable IDs, optional name,
+  title/message/icon/priority/enabled, descending sort and duplicate/range validation. SOC alerts
+  trigger on downward crossings only during confirmed outages with confirmed battery supply, once
+  per threshold per outage cycle; handled IDs and cycle identity persist in a dedicated Store key.
+  Template variables are `{soc}`, `{threshold}`, `{duration}`, `{load}`, `{runtime}`,
+  `{capacity}`, `{name}`; unknown placeholders remain untouched. Extended notify metadata falls
+  back safely to title/message; message contents are not logged. The configured notify service
+  and legacy notifications remain compatible.
+- **Migration safety.** Config entry version/minor stays `1`/`4`; 23 entities and their
+  `entity_id`/`unique_id`/`device_class`/units, archive Store format, uptime/downtime definitions,
+  statistics, services and events are unchanged. No history is reset and no dashboard is edited
+  automatically. Cards without `runtime` still use `sensor.power_outages_battery_runtime`; legacy
+  `runtime: {mode: sensor, runtime_entity: ...}` and hidden `runtime: {mode: disabled}` remain
+  accepted. Old profile/module/efficiency fields are not copied into the new calculation config;
+  equivalent capacity/min/max/load/SOC entity settings are mapped where they exist. Runtime and
+  notification settings edited in the card are mirrored via admin `power_outages/settings_save`
+  for autonomous alerts; non-admins can still edit YAML locally but backend save reports
+  read-only.
+- **Tests and docs.** Added schema-3 calculation/validation/status tests, notification validation
+  and payload fallback tests, SOC crossing/dedup/restart/cycle/settings tests, rewritten Node
+  card/runtime tests and a real Firefox suite (23 theme profiles, responsive widths for card and
+  editor, contrast, token, disclosure, hover, label/validation workflow and screenshot PNG
+  checks). New synthetic screenshots cover Halcyon dark/light, HA default dark/light, desktop and
+  mobile editor, single/multiple SOC thresholds and outage/restore configuration. Vendor-specific documentation and examples were removed from the current guides; historical release notes 1.1.0–2.2.1 remain archived unchanged.

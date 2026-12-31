@@ -1,212 +1,169 @@
 # Power Outages
 
-Power Outages obserwuje zasilanie Twojego domu w Home Assistant. Zapisuje historię awarii, pokazuje dostępność zasilania w czasie, szacuje jak długo magazyn energii może jeszcze podtrzymać dom i może wysyłać powiadomienia na telefon.
+Power Outages obserwuje zasilanie domu w Home Assistant. Zapisuje historię awarii, oblicza dostępność i statystyki zasilania, szacuje czas pracy domu z magazynu energii przy bieżącym obciążeniu oraz wysyła powiadomienia o awarii, powrocie zasilania i spadku poziomu baterii.
 
 ![Karta Power Outages w motywie Halcyon](docs/images/power-outages-halcyon.png)
 
-*Karta Power Outages w motywie [Halcyon](https://github.com/M1ck0/halcyon) (Halcyon Modern Dark). Zrzut ekranu używa syntetycznych danych demonstracyjnych. Halcyon jest opcjonalny.*
+*Karta Power Outages z motywem [Halcyon](https://github.com/M1ck0/halcyon) (Halcyon Modern Dark) i syntetycznymi danymi demonstracyjnymi. Halcyon jest opcjonalny.*
 
 **English:** [README.md](README.md)
 
 ## Najważniejsze funkcje
 
-- Korzysta z czujników, które już masz w Home Assistant — nie wymaga nowego sprzętu ani dodatkowych czujników.
-- Zapisuje historię awarii wraz z początkiem, końcem i czasem trwania.
-- Pokazuje aktualne źródło zasilania i informację o trwającej awarii, z wyróżnieniem kafelków przy pracy z magazynu energii oraz podczas awarii.
-- Pokazuje kafelek **Czas podtrzymania** z szacowanym czasem zasilania domu przy obecnym obciążeniu — na podstawie istniejącego sensora czasu podtrzymania albo obliczony przez integrację z bieżącego obciążenia domu, SOC magazynu i pojemności ze wskazanego źródła (profil urządzenia, encja pojemności, obliczenie z danych BMS lub ręczna pojemność kWh), albo całkowicie ukryty po wyłączeniu funkcji.
-- Pokazuje liczbę awarii, łączny i średni czas awarii oraz dostępność zasilania dzisiaj, w tym miesiącu i w tym roku.
-- Dodaje gotową kartę **Power Outages** do dashboardu.
-- Może wysyłać powiadomienia push o zaniku i powrocie zasilania, krótkiej przerwie w dostawie oraz o powrocie zasilania podczas restartu Home Assistant.
-- Nie ingeruje w urządzenia: tylko odczytuje wybrane czujniki, a po włączeniu powiadomień korzysta z istniejącej usługi powiadomień.
+- Korzysta z istniejących encji Home Assistant — bez nowego sprzętu, integracji producenta, profili urządzeń ani usług chmurowych.
+- Wykrywa potwierdzoną utratę i powrót zasilania z jednego czujnika binarnego, traktując `unknown` i `unavailable` jako brak potwierdzenia awarii.
+- Prowadzi archiwum awarii z początkiem, końcem, czasem trwania i statusem oraz oblicza uptime, downtime, liczbę awarii, łączny i średni czas dla dnia, miesiąca, roku i całego okresu.
+- Pokazuje źródło zasilania, status awarii oraz kafelek **Czas zasilania z magazynu** z zegarem `HH:MM:SS` i kompaktowymi danymi: pojemność, dostępna energia, SOC, zakres min–max SOC i obciążenie domu.
+- Obsługuje istniejący sensor runtime dla zgodności oraz prosty model ręczny/encje: pojemność magazynu (`Wh`/`kWh` z encji lub ręcznie), bieżący SOC z encji, bieżące obciążenie domu z encji (`W`/`kW`), minimalny SOC i maksymalny SOC (encja lub wartość ręczna).
+- Wysyła konfigurowalne powiadomienia o awarii i powrocie zasilania oraz trwałe powiadomienia progowe SOC, wyłącznie podczas potwierdzonej pracy z magazynu.
+- Rozszerza dotychczasowe 23 encje, usługi, format archiwum i mechanizm notify, nie zastępując ich.
+- Nie steruje urządzeniami: tylko odczytuje wybrane encje i wywołuje skonfigurowaną usługę powiadomień.
 
 ## Instalacja
 
 ### Wymagania
 
-- Home Assistant **2026.10.0** lub nowszy. Instalacja przez Home Assistant Marketplace wymaga Home Assistant **2026.12** lub nowszego.
-- Czujnik binarny informujący, czy sieć energetyczna jest dostępna (`on` = zasilanie z sieci, `off` = awaria). Czujnik mocy lub energii w watach albo kWh nie nadaje się do tego celu.
-- Opcjonalnie: czujnik binarny informujący, że dom pracuje z zasilania zapasowego lub baterii.
-- Opcjonalnie: usługa powiadomień dla Twojego telefonu, na przykład `notify.mobile_app_moj_telefon`.
-- Opcjonalnie do kafelka czasu podtrzymania: istniejący sensor czasu podtrzymania albo sensor obciążenia domu, źródło SOC magazynu i źródło pojemności (profil magazynu, encja pojemności, obliczenie z danych BMS lub ręczna pojemność kWh). Czas podtrzymania konfiguruje się osobno dla każdej karty w edytorze karty Lovelace; gdy istnieją jednoznaczne sensory obciążenia i SOC falownika Deye, są one proponowane jako wartości początkowe, a każdą opcję można zmienić. Szczegóły: [Czas zasilania z magazynu](#czas-zasilania-z-magazynu).
+- Home Assistant **2026.10.0** lub nowszy. Instalacja przez Home Assistant Marketplace wymaga wersji wymaganej przez ten sklep.
+- Binarny sensor dostępności sieci (`on` = zasilanie obecne, `off` = awaria). Sensor mocy ani energii nie jest odpowiedni jako encja sieci.
+- Opcjonalnie: binarny sensor pracy z baterii lub zasilania zapasowego.
+- Opcjonalnie: usługa powiadomień, np. `notify.mobile_app_my_phone`.
+- Opcjonalnie do czasu zasilania z magazynu: istniejący sensor runtime albo bieżące obciążenie domu w `W`/`kW`, bieżący SOC baterii w `%`, pojemność w `Wh`/`kWh` (encja lub wartość ręczna) oraz minimalny/maksymalny SOC (encja lub wartość ręczna). Parametry konfiguruje się w edytorze karty Lovelace; selektory encji są wyszukiwalne, a każdą proponowaną wartość można zmienić. Szczegóły: [Czas zasilania z magazynu](#czas-zasilania-z-magazynu).
 
 ### HACS lub Home Assistant Marketplace
 
-1. Otwórz **HACS → Integracje**, znajdź **Power Outages** (albo dodaj `https://github.com/marcpst/ha-power-outages` jako niestandardowe repozytorium typu *Integration*).
-2. Zainstaluj wersję **2.2.1**.
-3. Uruchom ponownie Home Assistant, jeśli zostaniesz o to poproszony.
+1. Otwórz **HACS → Integracje**, wyszukaj **Power Outages** (lub dodaj `https://github.com/marcpst/ha-power-outages` jako repozytorium niestandardowe typu *Integration*).
+2. Zainstaluj wersję **3.0.0**.
+3. Uruchom ponownie Home Assistant, gdy zostaniesz o to poproszony.
 
 ### Instalacja ręczna
 
-Skopiuj folder `custom_components/power_outages` do folderu `custom_components` w Home Assistant i uruchom ponownie Home Assistant. Karta jest instalowana razem z integracją.
+Skopiuj katalog `custom_components/power_outages` do `custom_components` w konfiguracji Home Assistant i uruchom ponownie Home Assistant. Karta jest instalowana razem z integracją.
 
 ## Konfiguracja
 
 1. W Home Assistant otwórz **Ustawienia → Urządzenia i usługi → Dodaj integrację**.
 2. Wyszukaj **Power Outages**.
-3. Wybierz czujnik binarny dostępności sieci energetycznej.
-4. Opcjonalnie wybierz czujnik binarny zasilania zapasowego. Może to być ten sam rodzaj czujnika, którego używasz do sprawdzania, czy dom pracuje z baterii.
-5. Opcjonalnie wpisz usługę powiadomień, na przykład `notify.mobile_app_moj_telefon`. Pozostaw pole puste, aby wyłączyć powiadomienia z integracji Power Outages.
-6. Zakończ konfigurację. Historia i encje są gotowe od razu.
+3. Wybierz binarny sensor obecności zasilania z sieci. `ON` oznacza obecność zasilania, `OFF` brak zasilania.
+4. Opcjonalnie wybierz binarny sensor zasilania zapasowego.
+5. Opcjonalnie podaj istniejącą usługę powiadomień, np. `notify.mobile_app_my_phone`. Pozostaw puste, aby wyłączyć powiadomienia push.
+6. Zakończ konfigurację. Encje integracji i historia są gotowe od razu.
 
-Options Flow integracji zarządza wyłącznie monitorowanymi encjami sieci i zasilania zapasowego oraz usługą powiadomień. **Czas podtrzymania nie jest tam konfigurowany**: każda karta Lovelace ma własne ustawienia czasu podtrzymania w edytorze karty (zobacz [Czas zasilania z magazynu](#czas-zasilania-z-magazynu)). Aby później zmienić encje integracji, otwórz **Ustawienia → Urządzenia i usługi → Power Outages → Konfiguruj**. Zapis zachowuje historię i nie wymaga usuwania ani ponownego dodawania integracji.
+Czas podtrzymania nie jest tam konfigurowany. Przepływ opcji integracji zarządza monitorowanymi encjami sieci/backupu oraz usługą powiadomień; konfiguracja czasu pracy z magazynu i reguł powiadomień znajduje się w edytorze karty. Zapis opcji zachowuje historię i nie wymaga ponownego dodawania integracji. Selektory encji są wyszukiwalne. Wybrana tutaj usługa notify jest używana zarówno przez powiadomienia legacy, jak i przez reguły skonfigurowane w karcie; edytor karty odwzorowuje ustawienia runtime i powiadomień w integracji, aby alerty SOC działały bez otwartej przeglądarki.
 
 ## Czas zasilania z magazynu
 
-Kafelek **Czas podtrzymania** pokazuje, jak długo domowy magazyn energii może zasilać dom przy bieżącym obciążeniu. To szacunek oparty na aktualnych danych, a nie gwarantowany czas pracy: zmiany obciążenia, starzenie baterii, temperatura, rezerwa i zachowanie falownika mogą zmienić rzeczywisty czas.
+Kafelek **Czas zasilania z magazynu** (`Battery backup time` po angielsku) szacuje, jak długo magazyn energii może zasilać dom przy bieżącym obciążeniu. To estymacja, a nie gwarancja: obciążenie, temperatura, starzenie baterii i zachowanie falownika zmieniają rzeczywisty czas pracy. Model jest uniwersalny i niezależny od producenta: Power Outages nie rozpoznaje producentów ani modeli falowników/baterii, nie prowadzi bazy profili urządzeń i nie zgaduje pojemności ani rezerwy.
 
-Konfiguracja czasu podtrzymania należy do **każdej instancji karty osobno** i jest edytowana w edytorze wizualnym Lovelace w sekcji **Czas zasilania z magazynu** (`Battery backup time`) lub w YAML pod kluczem `runtime:`. Ten sam model danych obsługuje edytor i YAML. Zmiana trybu, źródeł, profilu lub wartości w jednej karcie nie zmienia innych kart. Całe rozpoznawanie modelu, walidację i obliczenia wykonuje integracja przez dedykowaną operację WebSocket `power_outages/runtime_calculate`: karta wysyła wyłącznie ustawienia tej instancji, a backend odczytuje bieżące stany i zwraca wynik wraz z informacją o źródłach parametrów. W JavaScript nie ma drugiego kalkulatora, integracja nie tworzy globalnego sensora dla kart ani nie modyfikuje dashboardów.
+Parametry runtime są edytowane w wizualnym edytorze karty w sekcji **Czas zasilania z magazynu** i zapisywane dla każdej karty w YAML pod `runtime:`. Integracja wykonuje walidację i obliczenia w operacji WebSocket `power_outages/runtime_calculate`; karta wysyła tylko sześć ustawień i prezentuje strukturalny wynik.
 
-**Trzy tryby pracy.** Wszystkie są dostępne w edytorze karty; przełączanie trybów ukrywa nieistotne pola, nie usuwając zapisanych wartości:
+W edytorze dostępnych jest sześć parametrów:
 
-1. **Istniejący sensor** (`mode: sensor`). Wybierz istniejącą encję podającą czas podtrzymania całego domu (jednostki `s`, `min`, `h` lub `d`, np. `sensor.power_outages_battery_runtime`). Widoczne jest tylko pole sensora. Wartość jest pokazywana bez przeliczania i bez etykiety „Szacunek”. Dane niedostępne, nieprawidłowe lub nieaktualne pokazują brak danych.
-2. **Automatyczne obliczanie** (`mode: calculated`). Edytor dzieli się na **Dane pomiarowe**, **Magazyn energii** i **Parametry zaawansowane**. Każde pole ma krótkie wyjaśnienie, a każdy parametr ma jednoznacznie określone źródło:
-   - **Obciążenie domu** (`load_entity`) — encja chwilowej mocy w `W` lub `kW` z `device_class: power`. Energia skumulowana (`kWh`), import z sieci (`grid_power` obejmuje też ładowanie baterii), moc baterii, wyjście UPS/backup i pojedyncze fazy nie są akceptowane jako zamiennik; backend odrzuca liczniki energii nawet przy błędnej jednostce. Wybrana jawnie encja mocy jest akceptowana tylko wtedy, gdy naprawdę reprezentuje obciążenie domu.
-   - **Aktualny SOC** — `soc_source: entity` z wyszukiwalnym selektorem SOC (preferowane; `%`, `0–100`, odczyt na bieżąco) albo `soc_source: manual` ze statyczną wartością `soc_value` (`0–100 %`). Ręczny SOC jest wyraźnie oznaczony jako statyczna wartość awaryjna, nie odczyt BMS, i nie zmienia się podczas rozładowywania.
-   - **Źródło pojemności** (`capacity_source`) — jedno z:
-     - `auto` — automatyczne rozpoznanie profilu urządzenia. Integracja przegląda Device Registry, Entity Registry, encje BMS i ich atrybuty w poszukiwaniu jednoznacznego modelu baterii i dopasowuje go do własnej bazy profili. Rozpoznanie modelu falownika **nigdy** nie oznacza automatycznie modelu baterii. Profil można też wybrać jawnie: `profile: deye_se_f16_c_lv`; edytor pokazuje rozpoznanego producenta, model, pojemność nominalną, użytkową, katalogową, pojemność przyjętą do obliczeń, liczbę modułów i źródło. Liczba modułów pochodzi z BMS, jeśli jest dostępna; w przeciwnym razie z profilu (jeden kompletny moduł) lub z jawnego pola `modules` — nigdy nie jest liczona podwójnie.
-     - `entity` — bezpośrednia encja pojemności w `kWh` lub `Wh` (`capacity_entity`). SOC, napięcie, prąd, moc i liczniki narastające energii są odrzucane; wartość encji jest używana bez mnożenia przez liczbę modułów.
-     - `calculated` — pojemność obliczana z kilku danych BMS (`capacity_calculation: voltage_ah` albo `modules_x_energy`). `modules_x_energy` mnoży liczbę identycznych modułów przez energię jednego modułu (`module_energy_entity` lub `module_energy_kwh`); `voltage_ah` mnoży napięcie nominalne przez pojemność w Ah (`nominal_voltage_entity`/`nominal_voltage_v` oraz `capacity_ah_entity`/`capacity_ah`). Domyślny zakres Ah to cały magazyn (`capacity_ah_scope: bank`) — całkowita pojemność z BMS nie jest ponownie mnożona przez moduły. Dla `capacity_ah_scope: module` poprawnie uwzględniana jest liczba modułów i topologia (`parallel` lub `series`). Akceptowane jest tylko napięcie nominalne; chwilowy sensor napięcia BMS jest odrzucany. Sprzeczne wartości encji i wartości ręcznych są odrzucane, nie zgadywane.
-     - `manual` — pojemność awaryjna `capacity_kwh` (`> 0`, `≤ 1000 kWh`), gdy nie ma rozpoznawalnego profilu ani odpowiednich encji.
-   - **Parametry zaawansowane** są domyślnie zwinięte i nie wymagają potwierdzania: minimalny SOC / rezerwa to **10 %** (`min_soc_source: default`, `manual` z `min_soc` albo `entity` z `min_soc_entity`), a sprawność to **95 %** (`efficiency_source: default`, `manual` z `efficiency` albo `entity` z `efficiency_entity`). Wartość 95 % jest założeniem do estymacji, a **nie** pomiarem falownika. Encja sprawności jest opcjonalna i nigdy nie jest sztucznie tworzona; ustawienia sprawności ładowania Deye nie są traktowane jako sprawność obiegu ani proponowane automatycznie.
-3. **Wyłączone** (`mode: disabled`). Kafelek i jego etykieta nie są renderowane, nie pojawia się komunikat „Brak danych”, a karta nie wykonuje żadnych wywołań backendu, subskrypcji ani obliczeń. Wybranie **Wyłączone** ukrywa wszystkie pozostałe pola; ukryte wartości są zachowane tylko po to, aby powrót do trybu przywrócił ustawienia.
+- **Stan zasilania z sieci** (`grid_entity`): binarny sensor decydujący o zasilaniu z sieci. Steruje istniejącym wykrywaniem i potwierdzaniem awarii; `unknown`/`unavailable` nigdy nie rozpoczynają awarii.
+- **Pojemność magazynu** (`capacity_source: manual` z `capacity_value` i `capacity_unit` `kWh`/`Wh` albo `capacity_source: entity` z `capacity_entity`): całkowita pojemność użytkowa większa od zera. Jednostka jest prezentowana obok pola, nie wpisywana w wartość. Pojemność nie jest wyliczana z napięcia, prądu, SOC, liczników energii ani liczby modułów.
+- **Aktualny SOC baterii** (`soc_entity`, obowiązkowa dynamiczna encja Home Assistant w `%`, zakres 0–100): brak ręcznego trybu SOC.
+- **Minimalny SOC** (`min_soc_source: manual` z `min_soc`, domyślnie 10 %, albo `min_soc_source: entity` z `min_soc_entity`): rezerwa, poniżej której nie zakładamy dalszego korzystania z energii.
+- **Maksymalny SOC** (`max_soc_source: manual` z `max_soc`, domyślnie 100 %, albo `max_soc_source: entity` z `max_soc_entity`): limit ładowania. Pozostaw 100 %, jeśli nie ma limitu; ogranicza SOC od góry i nie jest odejmowany drugi raz.
+- **Aktualne obciążenie domu** (`load_entity`, obowiązkowa dynamiczna encja Home Assistant w `W`/`kW`): chwilowa moc pobierana przez dom. Energia skumulowana w `kWh`, import dzienny, import z sieci (obejmujący też ładowanie baterii) ani pojedyncza faza nie są automatycznie podstawiane; wybierz świadomie encję łącznej mocy domu. Encja energii/`total_increasing` zostanie odrzucona nawet z błędnie opisaną jednostką.
 
-**Źródła parametrów i przejrzystość.** Odpowiedź backendu wskazuje źródło każdego parametru — profil urządzenia (`Profil urządzenia`), encję Home Assistant (`Encja Home Assistant`), obliczenie z danych BMS (`Obliczenie na podstawie danych BMS`), wartość ręczną (`Wartość ręczna`) lub wartość domyślną (`Wartość domyślna`) — zarówno w podglądzie edytora, jak i w danych diagnostycznych zwracanych karcie. Wartości domyślne nigdy nie są przedstawiane jako pomiary, a wartości profilu jako odczyt BMS. Kafelek ma niewidoczne atrybuty `data-*` oraz podpowiedź z rozpoznanym profilem/źródłem, zachowując dotychczasowy wygląd zegara.
+W uproszczonym modelu nie ma parametru sprawności: brak ręcznej/domyślnej wartości 95 % i brak encji sprawności.
 
-**Wbudowany profil Deye.** Pierwszy obsługiwany profil magazynu to **Deye SE-F16-C LV**: LiFePO4, napięcie nominalne 51,2 V, pojemność nominalna 314 Ah, energia nominalna ok. 16,08 kWh, pojemność katalogowa 16 kWh. Dokumentacja Deye podaje zalecaną głębokość rozładowania 90 % i 14,4 kWh energii użytkowej przy tym DoD; profil przechowuje obie wartości osobno. Obliczenia używają **16 kWh energii nominalnej** producenta i odejmują skonfigurowany minimalny SOC raz (domyślnie 10 %), co przy SOC 100 % daje dokładnie 14,4 kWh przed sprawnością; 90 % DoD **nie** jest stosowane jako drugi mnożnik. Dla kilku identycznych jednostek SE-F16-C LV połączonych równolegle pojemność rośnie z liczbą modułów; połączenie szeregowe kompletnych pakietów 51,2 V jest dla tego profilu odrzucane.
+Wzór backendu: `effective_soc = min(current_soc, max_soc)`; `available_soc = max(0, effective_soc - min_soc)`; `available_energy_kwh = capacity_kwh * available_soc / 100`; `runtime_hours = available_energy_kwh / load_kw`.
 
-**Rzeczywiste ograniczenia Deye.** Integracja używa tylko informacji, które integracja falownika i BMS rzeczywiście udostępniają w Home Assistant. W audytowanej instalacji urządzenie falownika to `Deye` / `SG0*LP3`, oddzielne urządzenie baterii/BMS to `Deye` **bez modelu**, a BMS udostępnia SOC pakietu, pojemność 314 Ah, SOH i dane ogniw, ale nie udostępnia modelu baterii, liczby modułów ani wiarygodnej encji sprawności systemu. Automatyczne rozpoznanie profilu nie może więc na podstawie tych danych wybrać `SE-F16-C LV`; edytor informuje, że model nie został rozpoznany, i pozwala wybrać profil `Deye SE-F16-C LV`, użyć encji/obliczenia pojemności albo wpisać kWh ręcznie. Nie zakładaj, że model falownika określa model baterii.
+Wynik jest prezentowany jako `HH:MM:SS`. Przykład: pojemność 16 kWh, SOC 80 %, minimalny SOC 10 %, maksymalny 100 % i obciążenie 2 kW dają 11,2 kWh dostępnej energii oraz **05:36:00**. Przy zasilaniu z sieci wynik jest wyraźnie oznaczony jako **Szacunek** i przedstawia hipotetyczny czas przy bieżącym obciążeniu; przy pracy z magazynu jest to szacowany pozostały czas.
 
-**Sensory Deye.** Do obciążenia domu używaj łącznego sensora chwilowej mocy **Load Power** (`sensor.deye_falownik_load_power`, W, `power`, `measurement`), a do SOC głównego sensora baterii (`sensor.deye_falownik_battery`, %, `battery`, `measurement`). **Nie** używaj `Today Energy Import` ani innych sensorów energii w kWh jako obciążenia: energia skumulowana to nie moc. **Nie** zakładaj, że import z sieci równa się obciążeniu domu — `Grid Power` zawiera też ładowanie baterii — i nie używaj `Load UPS Power` (tylko wyjście backup) ani sensorów faz. Niestabilny szacunek kWh `Battery Capacity` (liczony tylko podczas ładowania/rozładowania), chwilowe napięcie/prąd i SOC pojedynczego pakietu nie są automatycznie podstawiane za pojemność ani główny SOC. Zgodna encja pojemności Ah (np. `sensor.deye_falownik_battery_1_capacity`, 314 Ah) może być użyta tylko przez jawne obliczenie `voltage_ah` razem z wartością napięcia nominalnego i poprawnym zakresem Ah; nie jest po cichu mnożona przez chwilowe napięcie.
+Walidacja i stany: wartości ujemne, nienumeryczne, `unknown`/`unavailable`, błędne jednostki, liczniki energii jako obciążenie, SOC poza 0–100 %, pojemność ≤ 0, minimalny SOC ≥ maksymalny, SOC poniżej minimum oraz dane starsze niż 5 minut nigdy nie dają czasu. Kafelek pokazuje **— / Brak danych** dla brakujących, niedostępnych, nieaktualnych, błędnych lub niekompletnych danych, **— / Brak obciążenia** dla zerowego obciążenia (nigdy nieskończoności) i `HH:MM:SS` tylko dla poprawnej estymacji. Poniżej zegara widoczne są kompaktowe informacje: pojemność, dostępna energia, SOC, zakres min–max SOC i obciążenie z jednostkami.
 
-**Obliczenia.** Jeden wspólny algorytm backendu w `custom_components/power_outages/runtime.py` to `energia dostępna [Wh] = pojemność [kWh] × 1000 × max(0, (SOC − minimalny SOC) / 100) × sprawność / 100` oraz `czas [s] = energia dostępna [Wh] / bieżące obciążenie [W] × 3600`; wynik jest zwracany w sekundach i prezentowany jako `HH:MM:SS`. Przykład: 16 kWh, 80 % SOC, 10 % rezerwy, 95 % sprawności i 2 kW dają `16 × (80 − 10) / 100 × 0,95 = 10,64 kWh`; `10,64 / 2 = 5,32 h` = **05:19:12**. Szacunek używa tylko bieżących wartości i nie zakłada stałego obciążenia w przyszłości. Żadna niepodana pojemność, rezerwa ani sprawność nie jest zgadywana; jeśli bezpośrednia encja energii dostępnej nie istnieje (jak w audytowanej instalacji Deye), integracja używa wspólnego wzoru zamiast ją wymyślać.
-
-**Walidacja, aktualność i brak danych.** Backend waliduje każdy parametr i stan encji: obciążenie musi być nieujemną liczbą skończoną w `W`/`kW` z `device_class: power` (liczniki energii i nieobsługiwane jednostki są odrzucane); SOC `0–100 %`; pojemność `> 0` i `≤ 1000 kWh`; liczba modułów całkowita `1–64`; minimalny SOC `0–100 %`; sprawność `> 0` i `≤ 100 %`. Wartości `unknown`, `unavailable`, `none`, nieliczbowe, ujemne, poza zakresem, sprzeczne lub z błędną jednostką nigdy nie dają czasu. Nierozpoznany/niejednoznaczny model baterii zwraca `unknown_device`/`unknown_battery_model`/`ambiguous`, brak pojemności `missing_capacity`, a surowe wyjątki backendu nigdy nie trafiają do karty. Raporty obciążenia i żywego SOC starsze niż **5 minut** są nieaktualne (`stale_data`); karta planuje odświeżenie w chwili wygaśnięcia ważności i czyści starą wartość. Ręczny SOC jest statyczny i nie wygasa, ale nieaktualne obciążenie nadal unieważnia wynik. Stany kafelka: `HH:MM:SS` dla poprawnego wyniku, **— / Brak obciążenia** dla zerowego obciążenia (nigdy `Infinity` ani `NaN`), **— / Nie skonfigurowano** dla niekompletnej konfiguracji oraz **— / Brak danych** dla danych niedostępnych, nieprawidłowych, nierozpoznanego modelu, braku pojemności, nieaktualnych lub błędu komunikacji. Dotychczasowy sensor `sensor.power_outages_battery_runtime` zostaje zachowany dla kompatybilności: działa z ustawieniami z wersji 2.0.1 i może być wybrany w trybie **Istniejący sensor**.
-
-**Kompatybilność wsteczna.** Karty i YAML z wersji 2.1.0 (ręczne `capacity_kwh`, `min_soc`, `efficiency` z encjami obciążenia i SOC) działają bez zmian: takie żądania są traktowane jako zgodny schemat 2.1 z dotychczasowymi domyślnymi wartościami przy pominiętych polach. Otwarcie starszej karty w edytorze 2.2 mapuje zapisane wartości ręczne na jawne źródła, nie usuwając ich. Karty bez sekcji `runtime` nadal korzystają z dotychczasowego sensora integracji, a dashboardy nie są modyfikowane automatycznie.
-
-**Praca z sieci i z magazynu.** Gdy dom pracuje z sieci, obliczona wartość to hipotetyczny czas podtrzymania przy bieżącym obciążeniu i jest wyraźnie oznaczona **Szacunek**, a nie rzeczywistym pozostałym czasem pracy. Gdy dom pracuje z magazynu, kafelek pokazuje szacowany pozostały czas wynikający z energii dostępnej. Istniejący sensor czasu podtrzymania jest pokazywany bez etykiety szacunku.
+Kafelek jest renderowany, gdy funkcja jest włączona i oczekuje na dane lub je ma. Karty ze starszą konfiguracją wyłączoną `runtime: {mode: disabled}` (lub `{disabled: true}`) nie renderują kafelka, nie pokazują placeholdera i nie wykonują obliczeń WebSocket. Karty bez sekcji `runtime` nadal korzystają z dotychczasowego sensora integracji `sensor.power_outages_battery_runtime`. Stary YAML `runtime: {mode: sensor, runtime_entity: ...}` pozostaje akceptowany dla istniejących dashboardów; dawne pola profili/obliczeń/sprawności nie mają odpowiednika i nie są przenoszone do nowego modelu.
 
 ## Dodanie karty do dashboardu
 
-1. Otwórz dashboard i wybierz **Edytuj** (ikonę ołówka).
+1. Otwórz dashboard i wybierz **Edytuj** (ikona ołówka).
 2. Wybierz **Dodaj kartę**, wyszukaj **Power Outages** i wybierz ją.
-3. Dostosuj opcjonalne ustawienia w edytorze wizualnym: tytuł, język, liczbę wierszy historii, widoczność historii i kompaktowe odstępy.
-4. W sekcji **Czas zasilania z magazynu** (`Battery backup time`) wybierz tryb. W **Automatycznym obliczaniu** wskaż encje obciążenia i SOC oraz źródło pojemności: automatyczny profil, encję pojemności, obliczenie z danych BMS albo ręczną pojemność kWh; liczbę modułów oraz zaawansowane minimalny SOC/sprawność zmieniaj tylko w razie potrzeby. Selektory encji są wyszukiwalne, pola liczbowe mają jednostki i walidację, integracja pokazuje podgląd rozpoznanego profilu i źródeł parametrów, a zmiany zapisują się od razu bez dodatkowego zatwierdzania. Ponowne otwarcie edytora przywraca zapisane wartości.
-5. Zapisz dashboard.
+3. W edytorze ustaw opcjonalny tytuł, język, liczbę wierszy historii, widoczność historii i kompaktowy układ.
+4. W sekcji **Czas zasilania z magazynu** wybierz mierzone encje i wartości magazynu. Kolejność formularza: **Karta Power Outages → Czas zasilania z magazynu → Dane pomiarowe → Magazyn energii → Powiadomienia**. Każde pole ma jedną widoczną etykietę i jeden krótki opis. Selektory encji są natywnymi, wyszukiwalnymi komponentami `ha-entity-picker`, gdy Home Assistant je udostępnia; w innym środowisku używany jest bezpieczny wybór listy.
+5. Dostosuj reguły w sekcji **Powiadomienia** i zapisz dashboard. Zmiany od razu trafiają do konfiguracji karty, a ustawienia runtime i powiadomień są odwzorowywane w integracji przez administracyjne wywołanie WebSocket, dzięki czemu alerty działają autonomicznie.
 
-Karta jest konfigurowana dla każdej instancji osobno, więc możesz dodać kilka kart z różnymi ustawieniami czasu podtrzymania (np. inną pojemnością magazynu lub innymi sensorami). Zaawansowani użytkownicy mogą dodać kartę w YAML, korzystając z tego samego modelu danych co edytor wizualny:
+Zaawansowani użytkownicy mogą dodać ten sam model w YAML:
 
 ```yaml
 type: custom:power-outages-card
-title: Awarie zasilania
+title: Power outages
 language: auto        # auto | en | pl
 show_history: true
-history_limit: 5      # od 1 do 25 wierszy
+history_limit: 5      # 1–25 rows
 compact: false
+grid_entity: binary_sensor.mains_power
 runtime:
-  mode: calculated    # calculated | sensor | disabled
-  load_entity: sensor.deye_falownik_load_power
-  soc_source: entity  # entity | manual (dla manual dodaj soc_value: 80)
-  soc_entity: sensor.deye_falownik_battery
-  capacity_source: auto  # auto | entity | calculated | manual
-  profile: deye_se_f16_c_lv  # opcjonalny jawny profil; pomiń, aby integracja rozpoznała baterię
-  min_soc_source: default  # default (10 %) | manual | entity
-  efficiency_source: default  # default (95 %) | manual | entity
-# Przykłady awaryjne:
-# capacity_source: manual, capacity_kwh: 16, min_soc: 10, efficiency: 95
-# capacity_source: entity, capacity_entity: sensor.battery_capacity_kwh
-# capacity_source: calculated, capacity_calculation: voltage_ah, capacity_ah_entity: sensor.battery_capacity_ah, nominal_voltage_v: 51.2, capacity_ah_scope: bank, modules: 1
-# Istniejący sensor: runtime: {mode: sensor, runtime_entity: sensor.power_outages_battery_runtime}
-# Tryb wyłączony:    runtime: {mode: disabled}
+  capacity_source: manual   # manual | entity
+  capacity_value: 16        # total usable capacity, > 0
+  capacity_unit: kWh        # kWh | Wh
+  soc_entity: sensor.battery_soc
+  min_soc_source: manual    # manual | entity
+  min_soc: 10               # default 10 %
+  max_soc_source: manual    # manual | entity
+  max_soc: 100              # default 100 %
+  load_entity: sensor.house_load_power
+# Entity capacity example: capacity_source: entity + capacity_entity: sensor.battery_capacity_kwh
+# Entity limits example: min_soc_source: entity + min_soc_entity: number.min_soc
+# Legacy sensor compatibility: runtime: {mode: sensor, runtime_entity: sensor.power_outages_battery_runtime}
+# Legacy hidden tile: runtime: {mode: disabled}
 ```
-
-Jeśli masz więcej niż jedną integrację Power Outages lub chcesz nadpisać inną encję, zobacz [docs/TECHNICAL.md](docs/TECHNICAL.md).
 
 ## Wygląd
 
-Podstawowym wyglądem jest Halcyon: karta używa jego kolorów, powierzchni, cieni, zaokrągleń, odstępów i typografii, a zmiana motywu działa od razu — bez przeładowania strony i bez ponownej konfiguracji karty.
+Halcyon jest głównym systemem projektowym: karta i edytor korzystają z jednej warstwy tokenów — najpierw prawdziwe tokeny Halcyon, potem standardowe tokeny Home Assistant, na końcu bezpieczne fallbacki. Nie ma osobnej wersji UI tylko dla Halcyon ani wykrywania motywu w JavaScript. Halcyon jest opcjonalny; w standardowym jasnym i ciemnym motywie Home Assistant wszystkie komponenty pozostają czytelne i funkcjonalne.
 
-Karta jest jednym, czytelnym układem w stylu karty PowerWalker UPS:
+Karta zachowuje nagłówek w stylu PowerWalker UPS: edytowalny tytuł wyrównany do lewej, pastylkę pracy z sieci z zieloną kropką bezpośrednio pod tytułem i odstępy Halcyon między nagłówkiem a kolejną sekcją. Kafelki wyróżniają źródło zasilania i aktywną awarię. Pełnoszerokościowy kafelek runtime prezentuje zegar `HH:MM:SS` oraz kompaktowe metryki pojemności/energii/SOC/zakresu/obciążenia. Sekcja **Ostatnie awarie** to jeden panel o jednolitym tle z ikoną historii Home Assistant; cały nagłówek rozwija i zwija sekcję z animowaną strzałką, atrybutem `aria-expanded`, obsługą klawiatury, widocznym focusem i obsługą `prefers-reduced-motion`, bez ponownego pobierania historii i bez utraty wierszy. Kafelki dostępności i statystyk awarii pozostają zachowane.
 
-- **Tytuł i pastylka stanu.** Edytowalny tytuł jest wyrównany do lewej, bez ikony i podtytułu. Bezpośrednio pod nim pastylka **Praca z sieci** ma zieloną kropkę, gdy dom zasilany jest z sieci energetycznej; podczas pracy z magazynu zmienia się w pastylkę pracy z magazynu energii. Marginesy nagłówka, odstęp tytuł–pastylka i odstęp od kolejnej sekcji wynikają ze wzorca nagłówka karty PowerWalker UPS oraz tokenów odstępów Halcyon z fallbackami Home Assistant.
-- **Kafelki źródła zasilania i awarii.** Dwa kafelki w jednym rzędzie. Kafelek źródła jest wyróżniony, gdy dom korzysta z magazynu energii, a kafelek awarii — gdy trwa awaria; po zakończeniu wracają do standardowego wyglądu. Usunięto starą pastylkę „Zasilanie zapasowe” i sekcję „Dostępność sieci”, bo te informacje niosą już kafelki.
-- **Czas podtrzymania.** Kafelek na całą szerokość, wzorowany na kafelku czasu podtrzymania karty PowerWalker UPS: duży zegar `HH:MM:SS` z małymi etykietami `h / min / s` pod cyframi. Jest wyróżniony, gdy wartość jest dostępna, przy braku danych pokazuje **—** i krótki komunikat, a po wyłączeniu funkcji nie jest renderowany.
-- **Ostatnie awarie.** Jeden panel na jednolitym tle z ikoną historii (bez znaku zachęty terminala). Klikalny nagłówek rozwija i zwija sekcję: animowana strzałka wskazuje w dół przy rozwiniętej sekcji i w górę przy zwiniętej, stan początkowy jest rozwinięty, obsługiwane są Enter/Spacja i widoczny fokus klawiatury, atrybuty `aria-expanded`/`aria-controls`, a `prefers-reduced-motion` wyłącza animację. Zwinięcie ukrywa tylko zawartość i zachowuje wczytane dane. Każde zdarzenie zachowuje wiersz **Start** i **Stop** z datami wyrównanymi do lewej w tej samej kolumnie, czas trwania `HH:MM:SS` z etykietami `h / min / s` po prawej oraz pastylkę statusu.
-- **Dostępność zasilania.** Trzy kafelki: dzisiaj, bieżący miesiąc i bieżący rok (nazwy zmieniają się dynamicznie), z podsumowaniem awarii i kolorową kropką statusu. Usunięto poziome paski postępu.
-- **Statystyki awarii.** Trzy kafelki: ostatnia awaria (data i godzina w osobnych wierszach), średni czas (`HH:MM:SS` z etykietami jednostek) oraz łącznie awarie z łącznym czasem pod liczbą.
+Edytor wizualny korzysta ze spójnego systemu formularzy Halcyon/HA: fieldset z legendą w układzie block, która nie nachodzi na zawartość, pojedyncze etykiety nad natywnymi selektorami, jednostka obok pola, komunikaty błędów inline, przyciski główne/krytyczne oraz jedna kolumna na telefonie. Screeny przedstawiają syntetyczne dane w Halcyonie ciemnym/jasnym, standardowym HA ciemnym/jasnym, edytor desktop/mobile i konfigurację powiadomień.
 
-**Ikona integracji.** Power Outages 2.1.0 dostarcza nową autorską ikonę w stylu ikony aplikacji: świecąca pomarańczowo-złota błyskawica w niebieskiej tarczy w kształcie domu na głębokim granatowym tle zaokrąglonego kwadratu. Home Assistant 2026.3+ automatycznie wczytuje lokalne zasoby marki z `custom_components/power_outages/brand/` (`icon.png` 256×256 i `icon@2x.png` 512×512), więc ikona pojawia się na liście integracji i w Home Assistant po instalacji. Edytowalne źródło wektorowe to [`docs/branding/power-outages-icon.svg`](docs/branding/power-outages-icon.svg), wersja wysokiej rozdzielczości [`docs/branding/power-outages-icon-1024.png`](docs/branding/power-outages-icon-1024.png), a podgląd rozmiarów na jasnym i ciemnym tle [`docs/images/power-outages-icon-preview.png`](docs/images/power-outages-icon-preview.png). Ścieżka ikony Home Assistant Marketplace (`brands.home-assistant.io/marketplace/power_outages/icon.png`) jest zasilana z najnowszego wydania GitHub przez synchronizację Home Assistant; dla obsługiwanych wersji Home Assistant nie jest wymagany osobny PR do repozytorium `home-assistant/brands`. Szczegóły publikacji opisano w [docs/TECHNICAL.md](docs/TECHNICAL.md).
-
-Halcyon jest opcjonalny. Bez niego karta korzysta ze standardowego motywu Home Assistant, w tym z jasnego i ciemnego wariantu. Każdy styl Halcyon ma odpowiednik w standardowym motywie Home Assistant, więc karta pozostaje czytelna z dowolnym motywem. Na wąskich kartach kafelki dostępności i statystyk układają się w jedną kolumnę, a daty w historii mieszczą się bez przewijania.
+**Ikona integracji.** Oryginalna ikona jest dostarczana lokalnie dla Home Assistant 2026.3+ (`brand/icon.png` 256×256 oraz `brand/icon@2x.png` 512×512). Źródło wektorowe to [docs/branding/power-outages-icon.svg](docs/branding/power-outages-icon.svg), plik główny [docs/branding/power-outages-icon-1024.png](docs/branding/power-outages-icon-1024.png), a podgląd jasny/ciemny [docs/images/power-outages-icon-preview.png](docs/images/power-outages-icon-preview.png). Ścieżka Marketplace `brands.home-assistant.io/marketplace/power_outages/icon.png` jest zapełniana z wydań GitHub przez Home Assistant; dla obsługiwanych wersji nie jest potrzebny osobny PR do repozytorium brands.
 
 ![Karta Power Outages w standardowym jasnym motywie Home Assistant](docs/images/power-outages-home-assistant.png)
 
-*Ta sama karta w standardowym jasnym motywie Home Assistant, z syntetycznymi danymi demonstracyjnymi.*
+*Ta sama karta w standardowym jasnym motywie Home Assistant z syntetycznymi danymi demonstracyjnymi.*
 
 ## Powiadomienia
 
-Powiadomienia są opcjonalne. Wpisz usługę powiadomień telefonu podczas dodawania lub edycji integracji.
+Powiadomienia są opcjonalne. Wybierz usługę powiadomień w opcjach integracji; edytor karty konfiguruje reguły i odwzorowuje je w integracji. Dotychczasowy mechanizm notify i domyślne powiadomienia legacy pozostają zgodne. Jeśli niestandardowe ustawienia nie zostały jeszcze zapisane, stare alerty nadal działają.
 
-- **Zanik zasilania:** natychmiastowe powiadomienie. W aplikacji Home Assistant Companion ma priorytet krytyczny.
-- **Powrót zasilania:** wysyłane po potwierdzeniu powrotu zasilania, z godziną zaniku, godziną powrotu i czasem pracy na zasilaniu zapasowym.
-- **Krótka przerwa:** wysyłane, gdy zasilanie wróci przed zapisaniem krótkiej awarii; taka przerwa nie tworzy wpisu w historii.
-- **Powrót podczas restartu Home Assistant:** wysyłane, gdy awaria była nadal otwarta, a po starcie Home Assistant zasilanie jest już dostępne.
+- **Powiadomienie o awarii:** wysyłane raz po potwierdzonym przejściu sieci `ON → OFF`, z konfigurowalnym włączeniem, tytułem, treścią, ikoną i priorytetem.
+- **Powiadomienie o powrocie zasilania:** wysyłane raz po potwierdzonym `OFF → ON`, jeśli wcześniej zarejestrowano awarię. Start integracji przy obecnym zasilaniu nie wysyła alertu powrotu.
+- **Powiadomienia o progach SOC:** dowolna liczba progów 0–100 %, każdy ze stabilnym ID, opcjonalną nazwą, tytułem, treścią, ikoną, priorytetem i flagą włączenia. Lista jest sortowana malejąco; edytor blokuje duplikaty progów. Alert jest wysyłany przy przekroczeniu progu w dół podczas potwierdzonej awarii i rzeczywistej pracy z magazynu, również gdy jedna aktualizacja SOC przeskoczy kilka progów. Każdy próg wysyła się najwyżej raz w cyklu awarii; obsłużone progi i identyfikacja cyklu są zapisywane trwale i przetrwają restart Home Assistant. Nowa awaria rozpoczyna nowy cykl.
 
-Powiadomienia są po polsku, gdy język skonfigurowany w Home Assistant to dokładnie `pl`. Każdy inny język — w tym angielski, niemiecki, francuski, hiszpański i wszystkie nieobsługiwane języki — używa angielskiego. Sposób wyboru języka opisano w [docs/TECHNICAL.md](docs/TECHNICAL.md).
+Dostępne zmienne to `{soc}`, `{threshold}`, `{duration}`, `{load}`, `{runtime}`, `{capacity}` i `{name}`. Nieznane placeholdery pozostają bez zmian i nigdy nie przerywają integracji. Opcjonalne metadane powiadomienia (ikona/priorytet) są wysyłane, gdy usługa je obsługuje; jeśli usługa odrzuci rozszerzony payload, Power Outages bezpiecznie ponawia samo tytuł i treść. Treść powiadomień nie trafia do logów.
 
 ## Najczęstsze pytania i rozwiązywanie problemów
 
-**Nie widzę karty Power Outages na liście kart.**
+**Nie widzę karty Power Outages na liście.** Uruchom ponownie Home Assistant po instalacji, odśwież przeglądarkę i spróbuj ponownie. Kartę można też dodać przez YAML powyżej.
 
-Po instalacji integracji uruchom ponownie Home Assistant, odśwież przeglądarkę i spróbuj ponownie. Możesz też dodać kartę ręcznie w YAML, jak pokazano wyżej.
+**Sensor nie jest akceptowany jako encja sieci.** Wybierz istniejący binary_sensor ze stanami `on`/`off` opisującymi obecność zasilania z sieci. Sensor mocy, napięcia ani energii nie jest encją sieci.
 
-**Czujnik nie jest akceptowany podczas konfiguracji.**
+**Kafelek pokazuje „Brak danych”.** Sprawdź, czy encje SOC i obciążenia istnieją i podają bieżące wartości liczbowe `%` oraz `W`/`kW`, pojemność jest większa od zera z poprawną jednostką `Wh`/`kWh` lub wartością ręczną, minimalny SOC jest mniejszy niż maksymalny, a dane obciążenia/SOC nie są starsze niż 5 minut. Panel źródeł parametrów w edytorze pokazuje rzeczywiste źródło, bieżącą wartość i jednostkę. Surowe statusy backendu nie są wyświetlane.
 
-Wybierz istniejący czujnik binarny, który przyjmuje wartości `on` lub `off` i informuje o dostępności sieci. Czujnik podający waty, wolty lub kWh nie może być użyty jako czujnik sieci. Do czasu podtrzymania wybierz istniejące sensory z jednostkami `W`/`kW` (obciążenie, `device_class: power`), `%` (poziom naładowania), zgodną encję pojemności (`kWh`/`Wh`) lub `s`/`min`/`h`/`d` (czas podtrzymania).
+**Kafelek pokazuje „Brak obciążenia”.** Wybrany sensor obciążenia domu podaje zero mocy; nie ma obciążenia do podziału, więc nie jest wyświetlany nieskończony czas.
 
-**Karta pokazuje „Brak danych” lub „—”.**
+**Dlaczego nie wybierać „Import energii dzisiaj” jako obciążenia?** Import energii to skumulowana energia w `kWh`, a nie chwilowa moc w `W`/`kW`. Import z sieci może też ładować baterię i nie jest równy całkowitemu obciążeniu domu podczas pracy PV lub magazynu. Wybierz świadomie encję chwilowej mocy pobieranej przez dom. Power Outages nie podstawia automatycznie importu z sieci ani jednej fazy.
 
-Sprawdź, czy wybrane czujniki są dostępne w Home Assistant i podają wartości liczbowe. Dla kafelka czasu podtrzymania sprawdź źródło pojemności: wybierz profil lub wpisz pojemność kWh, gdy model baterii nie jest rozpoznany, i upewnij się, że jednostki oraz `device_class` pasują do wybranego źródła. Jeśli historii nie da się odczytać, karta pokaże wyjaśnienie zamiast wymyślonych wartości.
+**Jak ukryć kafelek czasu zasilania?** Karty zmigrowane ze starszych wersji z `runtime: {mode: disabled}` pozostają ukryte i nie wykonują obliczeń. Nowy edytor udostępnia sześć parametrów prostego modelu; gdy funkcja jest wyłączona, nie jest renderowany żaden placeholder. Istniejące karty z sensorem runtime pozostają zgodne przez `runtime: {mode: sensor, runtime_entity: ...}`.
 
-**Kafelek czasu podtrzymania pokazuje „Brak danych” zamiast czasu.**
+**Nie otrzymuję powiadomień.** Sprawdź usługę notify w opcjach integracji, rejestrację telefonu i zgodę na powiadomienia oraz czy reguła i próg są włączone. Alerty SOC są wysyłane tylko podczas potwierdzonej awarii z zasilaniem z magazynu; nie są wysyłane przy sieci, nieznanym/niedostępnym stanie sieci ani bez potwierdzonej pracy z baterii.
 
-Backend nigdy nie wymyśla danych. Sensor obciążenia lub baterii może być niedostępny albo nieznany, jednostka lub `device_class` mogą być nieobsługiwane, model baterii może nie być rozpoznany, może brakować pojemności, wartość może być poza zakresem, dane mogą być sprzeczne, minimalny SOC może przekraczać bieżący SOC albo raport obciążenia/SOC może być starszy niż 5 minut (nieaktualny). Otwórz edytor karty, sekcję **Czas zasilania z magazynu** (`Battery backup time`), i sprawdź źródła, encje oraz parametry tej karty. Jeśli kafelek w ogóle się nie pojawia, tryb jest **Wyłączony** — wybierz **Istniejący sensor** albo **Automatyczne obliczanie**. Dla `unknown_battery_model`/`unknown_device` wybierz pasujący profil z listy albo podaj pojemność z encji lub ręcznie; dla **Nie skonfigurowano** uzupełnij wymagane pola.
+**Czy czas pracy z magazynu jest gwarantowany?** Nie. To estymacja na podstawie bieżącego obciążenia i bieżących/skonfigurowanych danych magazynu, a nie gwarancja BMS ani pomiar falownika.
 
-**Kafelek czasu podtrzymania pokazuje „Brak obciążenia”.**
+**Czy mogę zmienić motyw?** Tak. Wybierz Halcyon lub dowolny motyw Home Assistant; karta aktualizuje się bez przeładowania i rekonfiguracji.
 
-Sensor obciążenia domu podaje zero watów, więc nie ma aktualnego poboru, przez który można podzielić energię. Kafelek pokazuje **—** zamiast nieskończonego czasu.
+**Czy Power Outages steruje falownikiem, baterią lub BMS?** Nie. Tylko odczytuje istniejące encje Home Assistant, przechowuje historię i wysyła powiadomienia.
 
-**Które sensory Deye wybrać do szacowania?**
-
-Użyj `sensor.deye_falownik_load_power` dla obciążenia domu (łączna moc W wszystkich faz, `measurement`) oraz `sensor.deye_falownik_battery` dla SOC (%, `battery`, `measurement`). Nie używaj `today_energy_import` ani innych sensorów energii w kWh jako obciążenia, importu z sieci (obejmuje też ładowanie baterii), `load_ups_power` (tylko wyjście backup) ani sensorów pojedynczych modułów, np. `battery_1`. Rzeczywista integracja Deye udostępnia urządzenie falownika jako `SG0*LP3`, ale oddzielne urządzenie baterii/BMS nie ma modelu; automatyczne rozpoznanie profilu nie może więc wybrać `SE-F16-C LV` na podstawie nazwy falownika. W edytorze wybierz profil **Deye SE-F16-C LV** ręcznie, wskaż encję pojemności, użyj obliczenia z napięcia nominalnego i Ah albo wpisz pojemność kWh ręcznie. Minimalny SOC domyślnie wynosi 10 %, a sprawność 95 %; obie wartości są założeniami, chyba że podasz wiarygodną encję.
-
-**Czy czas podtrzymania jest gwarantowany?**
-
-Nie. To szacunek na podstawie aktualnego obciążenia i skonfigurowanych lub zmierzonych danych magazynu. Zmiany obciążenia, zużycie baterii, temperatura, ustawienia rezerwy i zachowanie falownika mogą zmienić rzeczywisty czas podtrzymania.
-
-**Nie dostaję powiadomień.**
-
-Sprawdź nazwę usługi powiadomień, czy telefon jest zarejestrowany w aplikacji Home Assistant Companion i czy aplikacja ma zgodę na powiadomienia. Upewnij się, że stara automatyzacja nie wysyła równocześnie tych samych alertów.
-
-**Czy mogę zmienić motyw?**
-
-Tak. Wybierz Halcyon albo dowolny standardowy motyw Home Assistant. Karta zmienia wygląd od razu, bez przeładowania i ponownej konfiguracji.
-
-**Czy Power Outages steruje falownikiem, baterią lub UPS?**
-
-Nie. Integracja tylko odczytuje istniejące czujniki, zapisuje historię i — jeśli ją skonfigurujesz — wysyła powiadomienia.
-
-**Gdzie jest zapisana historia?**
-
-Automatycznie w pamięci Home Assistant. Pozostaje zachowana po restarcie, przeładowaniu i aktualizacji integracji.
+**Gdzie jest przechowywana historia?** W magazynie Home Assistant; przetrwa restarty, przeładowania, zmiany opcji i aktualizacje. Format archiwum, identyfikatory encji i unique_id pozostają bez zmian w 3.0.0.
 
 ## Aktualizacja
 
-Zaktualizuj Power Outages przez HACS lub Home Assistant Marketplace albo zastąp folder integracji przy instalacji ręcznej. Uruchom ponownie Home Assistant, jeśli zostaniesz o to poproszony. Historia, ustawienia i identyfikatory encji są zachowywane między aktualizacjami; ponowne dodawanie integracji nie jest potrzebne. Wersja 2.2.1 to poprawka kompatybilności dla odbiorców legacy’owego runtime: `sensor.power_outages_battery_runtime`, tryb `sensor` starego API i stary payload obliczeniowy 2.1 ponownie zwracają status `stale` dla nieaktualnych danych, a nowy model 2.2 nadal zwraca `stale_data`. Zachowuje też migrację wpisu konfiguracji z 2.1.0 (dotychczasowe ustawienia czasu podtrzymania pozostają w `entry.data`, istniejący sensor `sensor.power_outages_battery_runtime` oraz stare karty bez sekcji `runtime` nadal działają, a **Konfiguruj** nadal zarządza tylko encjami sieci/backupu i usługą powiadomień). Dashboardy nie są modyfikowane automatycznie. Starszy YAML konfiguracji per karta działa bez zmian; otwórz edytor karty, aby użyć nowej sekcji **Czas zasilania z magazynu** (`Battery backup time`). Karty pozostawione bez zmian zachowują dotychczasową konfigurację.
+Zaktualizuj integrację przez HACS lub ręcznie, a następnie w razie potrzeby uruchom ponownie Home Assistant. Wersja **3.0.0** to duże uproszczenie: automatyczne rozpoznawanie producentów/modeli/profili baterii, obliczenia modułowe i sprawność zostały usunięte z aktywnego modelu; zastępują je prosty model ręczny/encje, przebudowany edytor, spójny wygląd Halcyon oraz konfigurowalne powiadomienia o awarii, powrocie i progach SOC. Historia, definicje uptime/downtime, 23 encje, usługi, format archiwum i usługa powiadomień pozostają zachowane. Stare karty bez `runtime` nadal korzystają z sensora integracji; stary YAML `sensor`/`disabled` pozostaje akceptowany. Dawne pola profili/modułów/obliczeń nie są przenoszone do nowego modelu obliczeń — po aktualizacji sprawdź edytor karty. Szczegóły: [docs/MIGRATION.md](docs/MIGRATION.md) i [docs/TECHNICAL.md](docs/TECHNICAL.md).
 
 ## Podziękowania
 
-- **Motyw Halcyon** autorstwa [M1ck0](https://github.com/M1ck0/halcyon). Zrzut ekranu w motywie Halcyon pokazuje ten osobny projekt razem z kartą Power Outages. Halcyon nie jest dołączony do tej integracji, nie jest przez nią modyfikowany ani nie jest wymagany do jej działania. Szczegóły atrybucji znajdziesz w [CREDITS.md](CREDITS.md).
+- **Motyw Halcyon** autorstwa [M1ck0](https://github.com/M1ck0/halcyon). Screen Halcyon przedstawia ten osobny projekt razem z Power Outages. Halcyon nie jest dołączony do integracji, nie jest przez nią modyfikowany ani wymagany. Szczegóły w [CREDITS.md](CREDITS.md).
 
 ## Licencja
 

@@ -1,38 +1,38 @@
 # Power Outages
 
-Power Outages watches the electricity supply to your home in Home Assistant. It keeps a history of outages, shows how reliable your supply is over time, estimates how long your home energy storage can still carry the house and can send a notification to your phone.
+Power Outages watches the electricity supply to your home in Home Assistant. It records outages, calculates supply availability and statistics, estimates how long a home battery can carry the house from the current load and can send notifications about outages, restores and falling battery SOC.
 
 ![Power Outages card in the Halcyon theme](docs/images/power-outages-halcyon.png)
 
-*The Power Outages card with the [Halcyon](https://github.com/M1ck0/halcyon) theme (Halcyon Modern Dark). The screenshot uses synthetic demo data. Halcyon is optional.*
+*The Power Outages card with the [Halcyon](https://github.com/M1ck0/halcyon) theme (Halcyon Modern Dark) and synthetic demo data. Halcyon is optional.*
 
 **Polski:** [README.pl.md](README.pl.md)
 
 ## What you get
 
-- Works with sensors you already have in Home Assistant — no new hardware or extra sensors.
-- Keeps a history of outages, including their start, end and duration.
-- Shows the current power source and whether an outage is active, with highlighted tiles when the house runs from storage or during an outage.
-- Shows a **Battery runtime** tile with the estimated hold-up time at the current load — taken from an existing runtime sensor, calculated by the integration from live home load, battery SOC and a source-driven storage capacity (recognised device profile, capacity entity, BMS-style calculation or manual kWh), or hidden completely when the feature is disabled.
-- Shows outage counts, total and average outage time, and supply availability for today, this month and this year.
-- Adds a ready-made **Power Outages** card to your dashboard.
-- Can send push notifications when power is lost, restored or briefly interrupted, and when power has returned during a Home Assistant restart.
-- Leaves your devices alone: it only reads the sensors you choose and, if you enable notifications, calls your existing notification service.
+- Works with sensors you already have in Home Assistant — no new hardware, vendor integration, device profiles or cloud service.
+- Detects confirmed mains-power loss and return from one binary sensor while ignoring `unknown` and `unavailable` as outage evidence.
+- Keeps an archive of outages with start, stop, duration and status, and calculates uptime, downtime, counts, total time and average outage duration for today, this month, this year and all time.
+- Shows the current power source, outage status and a **Battery backup time** (`Czas zasilania z magazynu`) tile with `HH:MM:SS` plus compact capacity, available energy, SOC, SOC range and house load information.
+- Supports an existing runtime sensor for compatibility as well as the simple manual/entity model: battery capacity (entity in `Wh`/`kWh` or manual value), live battery SOC entity, live house load entity (W/kW), minimum SOC and maximum SOC (each from an entity or a manual value).
+- Sends configurable outage and power-restored notifications and persistent SOC-threshold notifications while the house is actually running from storage.
+- Extends the existing 23 integration entities, services, archive format and notification target without replacing them.
+- Leaves devices alone: it only reads the sensors you choose and calls your existing notification service when configured.
 
 ## Installation
 
 ### Requirements
 
-- Home Assistant **2026.10.0** or newer. Installation through the Home Assistant Marketplace requires Home Assistant **2026.12** or newer.
-- A binary sensor that shows whether mains power is present (`on` = power present, `off` = outage). A power or energy sensor in watts or kWh is not suitable.
-- Optional: a binary sensor that shows when your home is running from backup power or a battery.
-- Optional: a notification service for your phone, for example `notify.mobile_app_my_phone`.
-- Optional for the hold-up time tile: an existing battery runtime sensor, or a home load power sensor, a battery SOC source and a capacity source (built-in storage profile, capacity entity, calculation from BMS data or manual kWh). Configure runtime per card in the Lovelace card editor; when unambiguous Deye inverter load/SOC entities exist they are proposed as initial values and every option can be changed. See [Battery runtime](#battery-backup-time).
+- Home Assistant **2026.10.0** or newer. Installation through the Home Assistant Marketplace requires newer Home Assistant versions as required by that store.
+- A binary sensor showing whether mains power is present (`on` = present, `off` = outage). A power or energy sensor is not suitable as the grid sensor.
+- Optional: a binary sensor showing when the house is running from backup power or a battery.
+- Optional: a notification service such as `notify.mobile_app_my_phone`.
+- Optional for battery backup time: an existing runtime sensor, or live house load power in `W`/`kW`, live battery SOC in `%`, a battery capacity value in `Wh`/`kWh` (entity or manual) and minimum/maximum SOC (entity or manual). Configure these in the Lovelace card editor; entity selectors are searchable and every proposed value can be changed. See [Battery backup time](#battery-backup-time).
 
 ### HACS or Home Assistant Marketplace
 
 1. Open **HACS → Integrations**, search for **Power Outages** (or add `https://github.com/marcpst/ha-power-outages` as a custom repository of type *Integration*).
-2. Install version **2.2.1**.
+2. Install version **3.0.0**.
 3. Restart Home Assistant when prompted.
 
 ### Manual installation
@@ -43,58 +43,49 @@ Copy the `custom_components/power_outages` folder into your Home Assistant `cust
 
 1. In Home Assistant open **Settings → Devices & services → Add integration**.
 2. Search for **Power Outages**.
-3. Choose your mains-power binary sensor.
-4. Optionally choose a backup-power binary sensor. It can be the same kind of sensor you already use to see when the house is running from a battery.
-5. Optionally enter a notification service, for example `notify.mobile_app_my_phone`. Leave it empty to disable notifications from Power Outages.
-6. Finish the setup. Your history and entities are ready immediately.
+3. Choose your mains-power binary sensor. `ON` means mains power is present; `OFF` means an outage.
+4. Optionally choose a backup-power binary sensor.
+5. Optionally enter an existing notification service, for example `notify.mobile_app_my_phone`. Leave it empty to disable push notifications.
+6. Finish setup. The integration entities and history are ready immediately.
 
-The integration Options Flow only manages the monitored mains/backup entities and notification target. **Battery runtime is not configured there**: each Lovelace card has its own runtime settings in the card editor (see [Battery runtime](#battery-backup-time)). To change the integration entities later, open **Settings → Devices & services → Power Outages → Configure**. Saving keeps your existing history and does not require removing or re-adding the integration.
+Battery runtime is not configured there. The integration Options Flow manages the monitored mains/backup entities and the notification target; **Battery runtime is not configured there**, and notification rules are edited in the card editor. Saving options keeps history and never requires re-adding the integration. Entity selectors are searchable. The notification service selected here is used by both legacy notifications and custom card notifications; custom rules are mirrored to the integration by the card editor so SOC alerts work without an open browser.
 
 ## Battery backup time
 
-The **Battery runtime** tile (`Czas podtrzymania` in Polish) shows how long the home energy storage can carry the house at the current load. It is an estimate at the current load, not a guaranteed runtime: load changes, battery ageing, temperature, reserve settings and inverter behaviour can change the real hold-up time.
+The **Battery backup time** tile (`Czas zasilania z magazynu` in Polish) estimates how long the battery can supply the house at the current load. It is an estimate, not a guarantee: load, temperature, battery ageing and inverter behaviour change the real runtime. The design is vendor-neutral: Power Outages does not recognise inverter or battery manufacturers/models, keeps no device profile database and does not guess capacity or reserve values.
 
-Runtime configuration belongs to **each card instance** and is edited in the Lovelace visual editor in the **Battery backup time** (`Czas zasilania z magazynu`) section, or in YAML under `runtime:`. The same data model is used by both. Changing one card's runtime mode, sources, profile or values never changes another card. The integration performs all recognition, validation and calculation in its dedicated `power_outages/runtime_calculate` WebSocket operation: the card sends only the settings of that instance; the backend reads the current states and returns a structured result with the resolved parameter sources. No JavaScript calculator is used, no global runtime sensor is created per card and the integration does not modify dashboards.
+Runtime parameters are edited in the Lovelace visual editor under **Czas zasilania z magazynu** and saved per card in YAML under `runtime:`. The integration performs validation and calculation in the `power_outages/runtime_calculate` WebSocket operation; the card only sends the six settings and displays the structured result.
 
-**Three operating modes.** All three are available in the card editor; switching modes hides irrelevant fields without discarding your other settings:
+Six parameters are available in the editor:
 
-1. **Existing runtime sensor** (`mode: sensor`). Select an existing entity that reports the hold-up time of the whole home (units `s`, `min`, `h` or `d`, for example `sensor.power_outages_battery_runtime`). Only the runtime sensor field is shown. Its value is displayed without recalculation and without an estimate tag. Unavailable, invalid or stale values show no data.
-2. **Automatic calculation** (`mode: calculated`). The editor is divided into **Measurements** (`Dane pomiarowe`), **Energy storage** (`Magazyn energii`) and **Advanced parameters** (`Parametry zaawansowane`). Every field has a short explanation and every parameter has an explicit source:
-   - **Home load** (`load_entity`) — an instantaneous power entity in `W` or `kW` with `device_class: power`. Cumulative energy (`kWh`), grid import (`grid_power` also covers battery charging), battery power, UPS-backup output and phase-only sensors are not accepted as equivalents; the backend rejects energy counters even if the unit is misconfigured. A matching power entity selected explicitly is accepted only when it really represents the house load.
-   - **Current SOC** — `soc_source: entity` with a searchable SOC entity selector (preferred; `%`, `0–100`, live updates), or `soc_source: manual` with a static `soc_value` (`0–100 %`). Manual SOC is clearly labelled as a static fallback, not a BMS reading, and is not updated while the battery discharges.
-   - **Capacity source** (`capacity_source`) — one of:
-     - `auto` — automatic device-profile recognition. The integration inspects the Home Assistant Device Registry, Entity Registry, BMS entities and their attributes for an explicit battery model and matches it with its own profile database. A recognised inverter model **never** implies a battery model. A profile can also be selected explicitly with `profile: deye_se_f16_c_lv`; the editor shows the recognised manufacturer, model, nominal energy, usable energy, catalog capacity, capacity used in calculation, number of modules and source. The number of modules is taken from BMS data if available, otherwise from the profile default of one complete module or from your explicit `modules` value; it is never counted twice.
-     - `entity` — a direct capacity entity in `kWh` or `Wh` (`capacity_entity`). SOC, voltage, current, power and cumulative energy counters are rejected; the entity value is used without a module multiplier.
-     - `calculated` — capacity calculated from several BMS values (`capacity_calculation: voltage_ah` or `modules_x_energy`). `modules_x_energy` multiplies the number of identical modules by the energy of one module (`module_energy_entity` or `module_energy_kwh`); `voltage_ah` multiplies nominal voltage by capacity in Ah (`nominal_voltage_entity`/`nominal_voltage_v` and `capacity_ah_entity`/`capacity_ah`). The Ah scope defaults to the whole battery bank (`capacity_ah_scope: bank`): a total BMS capacity is never multiplied by modules again. With `capacity_ah_scope: module`, the module count and topology (`parallel` or `series`) are applied correctly. Only a nominal-voltage entity is accepted; an instantaneous BMS voltage sensor is rejected. Conflicting entity/manual values are rejected rather than guessed.
-     - `manual` — fallback `capacity_kwh` (`> 0`, `≤ 1000 kWh`) for installations without recognisable profile or suitable entities.
-   - **Advanced parameters** are collapsed for defaults and need no confirmation: minimum SOC / reserve defaults to **10 %** (`min_soc_source: default`, or `manual` with `min_soc`, or `entity` with `min_soc_entity`), and efficiency defaults to **95 %** (`efficiency_source: default`, or `manual` with `efficiency`, or `entity` with `efficiency_entity`). The 95 % value is an assumption for estimation, **not** an inverter measurement. An efficiency entity is optional and is never synthesised; Deye's charge-efficiency setting is not treated as round-trip efficiency or proposed automatically.
-3. **Disabled** (`mode: disabled`). The runtime tile and its label are not rendered, no `No data` message is shown, and the card makes no backend runtime calls, subscriptions or calculations. Selecting **Disabled** hides all other runtime fields; hidden values are kept only so switching back restores them.
+- **Mains power state** (`grid_entity`): binary sensor that decides whether the home is powered from the grid. It drives the existing outage detection and confirmation state machine; `unknown`/`unavailable` never start an outage.
+- **Battery capacity** (`capacity_source: manual` with `capacity_value` and `capacity_unit` `kWh`/`Wh`, or `capacity_source: entity` with `capacity_entity`): total usable battery capacity, always greater than zero. The unit is shown beside the value, not typed into it. Capacity is never derived from voltage, current, SOC, energy counters or module counts.
+- **Current battery SOC** (`soc_entity`, mandatory live Home Assistant entity in `%`, 0–100): no manual SOC substitute exists.
+- **Minimum SOC** (`min_soc_source: manual` with `min_soc`, default 10 %, or `min_soc_source: entity` with `min_soc_entity`): reserve below which no further energy is assumed to be available.
+- **Maximum SOC** (`max_soc_source: manual` with `max_soc`, default 100 %, or `max_soc_source: entity` with `max_soc_entity`): charging limit. Leave at 100 % when there is no limit; it caps SOC from above and is not subtracted twice.
+- **Current house load** (`load_entity`, mandatory live Home Assistant entity in `W`/`kW`): instantaneous power drawn by the house. Cumulative energy in `kWh`, daily import energy, grid import (which also covers battery charging) and single-phase values are not silently substituted; choose the combined house-load power entity explicitly. An energy/`total_increasing` entity is rejected even if its unit is mislabelled.
 
-**Parameter sources and transparency.** The backend response identifies the source of every parameter — device profile (`Profil urządzenia`), Home Assistant entity (`Encja Home Assistant`), BMS-data calculation (`Obliczenie na podstawie danych BMS`), manual value (`Wartość ręczna`) or default (`Wartość domyślna`) — both in the editor preview and in diagnostic data returned to the card. Defaults are never presented as measurements; profile values are rated parameters, not live BMS readings. The tile carries non-visual `data-*` attributes and an accessible tooltip with the resolved profile/source, while keeping the existing clock appearance.
+There is no efficiency parameter in the simplified model: no manual/default 95 % factor and no efficiency entity.
 
-**Built-in Deye profile.** The first supported storage profile is **Deye SE-F16-C LV**: LiFePO4, nominal voltage 51.2 V, nominal capacity 314 Ah, nominal energy ≈ 16.08 kWh, catalog capacity 16 kWh. Deye documentation states a recommended depth of discharge of 90 % and 14.4 kWh system usable energy at that DoD; the runtime profile therefore reports both values separately. The calculation uses the manufacturer's **16 kWh nominal energy** and subtracts the configured minimum SOC once (default 10 %), giving exactly 14.4 kWh at 100 % SOC before efficiency; the 90 % DoD is **not** applied as a second multiplier. For multiple identical SE-F16-C LV units connected in parallel, total capacity scales with the module count; series connection of complete 51.2 V packs is rejected for this profile.
+Formula used by the backend:
 
-**Real Deye limitations.** The integration only uses information the inverter integration and BMS actually expose in Home Assistant. In the audited installation the inverter device is identified as `Deye` / `SG0*LP3`, the separate battery/BMS device is `Deye` with **no model**, and the BMS exposes pack SOC, 314 Ah capacity, SOH and cell data but no battery model, module count or reliable system-efficiency entity. Therefore automatic battery-profile recognition cannot identify `SE-F16-C LV` from those data; the editor reports that the model is not recognised and lets you select the `Deye SE-F16-C LV` profile, use a capacity entity/calculation or enter manual kWh. Never assume that the inverter model identifies the battery.
+`effective_soc = min(current_soc, max_soc)`; `available_soc = max(0, effective_soc - min_soc)`; `available_energy_kwh = capacity_kwh * available_soc / 100`; `runtime_hours = available_energy_kwh / load_kw`.
 
-**Deye sensors.** Use the combined instantaneous **Load Power** sensor (`sensor.deye_falownik_load_power`, W, `power`, `measurement`) for house load and the primary battery SOC sensor (`sensor.deye_falownik_battery`, %, `battery`, `measurement`). Do **not** use `Today Energy Import` or any kWh energy sensor as load: cumulative energy is not power. Do **not** assume grid import equals house load — `Grid Power` also includes battery charging — and do not use `Load UPS Power` (backup output only) or phase sensors. The unstable kWh `Battery Capacity` estimate (calculated only while charging/discharging), instantaneous voltage/current and pack-only SOC sensors are not auto-substituted for capacity or primary SOC. A compatible Ah capacity entity (for example `sensor.deye_falownik_battery_1_capacity`, 314 Ah) can be used only through the explicit `voltage_ah` calculation together with a nominal voltage value and the correct Ah scope; it is not silently multiplied by an instantaneous voltage.
+The result is presented as `HH:MM:SS`. Example: 16 kWh capacity, 80 % SOC, 10 % minimum SOC, 100 % maximum SOC and 2 kW load give 11.2 kWh available energy and **05:36:00**. On grid the value is clearly tagged **Estimate** (`Szacunek`) as a hypothetical hold-up time at the current load; while running from storage it is the estimated remaining time.
 
-**Calculation.** The single backend algorithm in `custom_components/power_outages/runtime.py` is `available energy [Wh] = capacity [kWh] × 1000 × max(0, (SOC − minimum SOC) / 100) × efficiency / 100` and `time [s] = available energy [Wh] / current load [W] × 3600`, returned as whole seconds and presented in the card as `HH:MM:SS`. Example: 16 kWh, 80 % SOC, 10 % reserve, 95 % efficiency and 2 kW give `16 × (80 − 10) / 100 × 0.95 = 10.64 kWh`; `10.64 / 2 = 5.32 h` = **05:19:12**. The estimate uses current values only and does not assume a constant future load. No unmentioned capacity, reserve or efficiency is inferred; if a direct available-energy entity is not available (as for the audited Deye installation), the integration uses the shared formula rather than inventing one.
+Validation and states: negative, non-numeric, unknown or unavailable values, wrong units, energy counters as load, SOC outside 0–100 %, capacity ≤ 0, minimum SOC ≥ maximum SOC, SOC below minimum and inputs older than 5 minutes never produce a time. The tile shows **— / Brak danych** (`No data`) for missing, unavailable, stale, invalid or incomplete data, **— / Brak obciążenia** (`No load`) for zero load (never an infinite time), and `HH:MM:SS` only for a valid estimate. The compact rows below the clock show capacity, available energy, current SOC, min–max SOC range and load with explicit units.
 
-**Validation, freshness and missing data.** The backend validates every parameter and entity state: load must be a non-negative finite number in `W`/`kW` with `device_class: power` (energy counters and unsupported units are rejected); SOC must be `0–100 %`; capacity must be `> 0` and `≤ 1000 kWh`; module count must be an integer `1–64`; minimum SOC `0–100 %`; efficiency `> 0` and `≤ 100 %`. `unknown`, `unavailable`, `none`, non-numeric, negative, out-of-range, conflicting or wrongly unit-tagged inputs never produce a time. Unknown/ambiguous battery models report `unknown_device`/`unknown_battery_model`/`ambiguous`, missing capacity reports `missing_capacity`, and no raw backend exception is shown. Load and live SOC reports older than **5 minutes** are stale (`stale_data`); the card schedules a refresh at the freshness deadline and clears the old value. Manual SOC is static and does not expire, but stale load still invalidates the result. States shown by the tile are `HH:MM:SS` for a valid result, **— / No load** (`Brak obciążenia`) for zero load (never `Infinity` or `NaN`), **— / Not configured** (`Nie skonfigurowano`) for incomplete configuration, and **— / No data** (`Brak danych`) for unavailable, invalid, unknown-model, missing-capacity, stale or communication-error results. The original `sensor.power_outages_battery_runtime` entity is preserved for compatibility: it keeps working with the legacy settings stored from 2.0.1 and can also be selected in **Existing runtime sensor** mode.
-
-**Backward compatibility.** Cards and YAML from 2.1.0 (manual `capacity_kwh`, `min_soc`, `efficiency` with load/SOC entities) keep working unchanged: such payloads are treated as the 2.1 compatibility schema with their original defaults when fields are omitted. Opening an older card in the 2.2 editor maps its saved manual values to explicit sources without deleting them. Cards without any `runtime` section still use the legacy integration runtime sensor, and no dashboard is modified automatically.
-
-**On grid vs on battery.** While the house runs from the grid, an estimated value is a hypothetical hold-up time at the current load and is clearly marked **Estimate** (`Szacunek`), not an actual remaining runtime. While running from storage, it shows the estimated time remaining from the available energy. The existing runtime sensor is shown without the estimate tag.
+The tile is rendered when runtime data is available or waiting; cards configured with the legacy disabled form `runtime: {mode: disabled}` (or `{disabled: true}`) do not render it, show no placeholder and perform no runtime WebSocket calculation. Cards with no `runtime` section continue to use the legacy integration runtime sensor `sensor.power_outages_battery_runtime`. Legacy YAML `runtime: {mode: sensor, runtime_entity: ...}` remains accepted for old dashboards; old profile/calculation/efficiency fields have no equivalent and are not copied into the new simple model.
 
 ## Add the card to your dashboard
 
 1. Open your dashboard and choose **Edit** (pencil icon).
 2. Choose **Add card**, search for **Power Outages** and select it.
-3. Adjust the optional settings in the visual editor: title, language, number of history rows, whether to show history and compact spacing.
-4. In the **Battery backup time** (`Czas zasilania z magazynu`) section choose the mode. In **Automatic calculation** pick the load/SOC entities and a capacity source: automatic profile, capacity entity, BMS-style calculation or manual kWh; adjust modules or advanced minimum SOC/efficiency only if needed. Entity selectors are searchable, numeric fields show units and validation, the recognised profile and parameter sources are previewed by the integration, and changes are saved immediately without a separate confirmation step. Editing the card reopens your saved values.
-5. Save the dashboard.
+3. In the visual editor set the optional title, language, history row limit, history visibility and compact layout.
+4. In **Czas zasilania z magazynu** choose the measured entities and storage values. The form is ordered **Karta Power Outages → Czas zasilania z magazynu → Dane pomiarowe → Magazyn energii → Powiadomienia**. Every field has one visible label and one short description. Entity pickers are native searchable `ha-entity-picker` components when Home Assistant provides them; a select fallback is used elsewhere.
+5. Adjust **Powiadomienia** rules if needed and save the dashboard. Changes are reflected immediately in the card configuration; runtime and notification settings are also saved to the integration through an admin WebSocket call so alerts run autonomously.
 
-The card is configured per instance, so you can add several cards with different runtime settings (for example different storage capacities or sensors). Advanced users can also add the card in YAML using the same configuration model as the visual editor:
+Advanced users can add the same model in YAML:
 
 ```yaml
 type: custom:power-outages-card
@@ -103,41 +94,32 @@ language: auto        # auto | en | pl
 show_history: true
 history_limit: 5      # 1–25 rows
 compact: false
+grid_entity: binary_sensor.mains_power
 runtime:
-  mode: calculated    # calculated | sensor | disabled
-  load_entity: sensor.deye_falownik_load_power
-  soc_source: entity  # entity | manual (manual also needs soc_value: 80)
-  soc_entity: sensor.deye_falownik_battery
-  capacity_source: auto  # auto | entity | calculated | manual
-  profile: deye_se_f16_c_lv  # optional explicit profile; omit to let the integration recognise the battery
-  min_soc_source: default  # default (10 %) | manual | entity
-  efficiency_source: default  # default (95 %) | manual | entity
-# Fallback examples:
-# capacity_source: manual, capacity_kwh: 16, min_soc: 10, efficiency: 95
-# capacity_source: entity, capacity_entity: sensor.battery_capacity_kwh
-# capacity_source: calculated, capacity_calculation: voltage_ah, capacity_ah_entity: sensor.battery_capacity_ah, nominal_voltage_v: 51.2, capacity_ah_scope: bank, modules: 1
-# Existing sensor mode: runtime: {mode: sensor, runtime_entity: sensor.power_outages_battery_runtime}
-# Disabled mode:         runtime: {mode: disabled}
+  capacity_source: manual   # manual | entity
+  capacity_value: 16        # total usable capacity, > 0
+  capacity_unit: kWh        # kWh | Wh
+  soc_entity: sensor.battery_soc
+  min_soc_source: manual    # manual | entity
+  min_soc: 10               # default 10 %
+  max_soc_source: manual    # manual | entity
+  max_soc: 100              # default 100 %
+  load_entity: sensor.house_load_power
+# Entity capacity example: capacity_source: entity + capacity_entity: sensor.battery_capacity_kwh
+# Entity limits example: min_soc_source: entity + min_soc_entity: number.min_soc
+# Legacy sensor compatibility: runtime: {mode: sensor, runtime_entity: sensor.power_outages_battery_runtime}
+# Legacy hidden tile: runtime: {mode: disabled}
 ```
-
-If you run more than one Power Outages integration or want to override another entity, see [docs/TECHNICAL.md](docs/TECHNICAL.md).
 
 ## Appearance
 
-Halcyon is the primary look: the card uses Halcyon's own colours, surfaces, shadows, corners, spacing and typography, and follows theme changes immediately without reloading or reconfiguring the card.
+Halcyon is the primary design system: the card and visual editor use one token layer with real Halcyon tokens first, standard Home Assistant tokens second and safe local fallbacks last. There is no Halcyon-only copy of the UI and no JavaScript theme detection. Halcyon is optional; under standard Home Assistant light or dark themes every component remains readable and functional.
 
-The card is a single, clear stack in the style of the PowerWalker UPS card:
+The card preserves the PowerWalker-style header: an editable left-aligned title, a grid-operation pill with a green dot directly below it and Halcyon spacing between the header and the next section. Tiles highlight the power source and active outage. The full-width runtime tile presents the `HH:MM:SS` clock and compact capacity/energy/SOC/range/load metrics. **Recent outages** is one unified-surface panel with a Home Assistant history icon; its whole header toggles the section with an animated up/down chevron, `aria-expanded`, keyboard operation, visible focus and reduced-motion support, without refetching history or losing rows. Supply-availability and outage-statistics tiles remain unchanged.
 
-- **Title and status pill.** The editable title is left-aligned without an icon or subtitle. Directly below it, a pill reads **Running on grid** (`Praca z sieci`) with a green dot while the house runs from the grid; it switches to battery operation during a battery supply. Header margins, title-to-pill spacing and the gap to the next section follow the PowerWalker UPS header pattern and Halcyon spacing tokens with Home Assistant fallbacks.
-- **Power source and outage tiles.** Two tiles share one row. The source tile is highlighted when the house runs from the energy storage, and the outage tile is highlighted while an outage is active; both return to the standard look afterwards. The old backup-power pill and grid-availability strip were removed because these tiles carry that information.
-- **Battery runtime.** A full-width tile styled like the PowerWalker UPS runtime tile, with a large `HH:MM:SS` clock and `h / min / s` labels under the digits. It is highlighted while a value is available, shows **—** with a short message when data is missing, and is not rendered at all when the runtime feature is disabled.
-- **Recent outages.** A single unified-surface panel with a history icon (no terminal prompt). The clickable header expands and collapses the section: the animated chevron points down when expanded and up when collapsed, starts expanded, supports Enter/Space and visible keyboard focus, exposes `aria-expanded`/`aria-controls`, and respects `prefers-reduced-motion`. Collapsing hides only the body and keeps all loaded data. Every event keeps its **Start** and **Stop** rows with dates left-aligned in the same column, duration in `HH:MM:SS` with `h / min / s` labels right-aligned, and status pill.
-- **Supply availability.** Three tiles for today, the current month and the current year (named dynamically) with an outage summary and a colour-coded status dot. Horizontal progress bars were removed.
-- **Outage statistics.** Three tiles: last outage (date and time on separate lines), average duration (`HH:MM:SS` with unit labels) and total outages with the total time underneath.
+The visual editor is one consistent Halcyon/HA form system: grouped fieldsets with block legends that cannot overlap, single labels over native pickers, adjacent units, inline validation errors, primary/danger buttons and responsive single-column layout on phones. Screenshots use synthetic data in Halcyon dark/light, Home Assistant default dark/light, desktop/mobile editor and notification configurations.
 
-**Integration icon.** Power Outages 2.1.0 ships a new original app-style brand icon: a glowing amber lightning bolt inside a blue protective house badge on a deep navy squircle. Home Assistant 2026.3+ automatically loads local brand assets from `custom_components/power_outages/brand/` (`icon.png` 256×256 and `icon@2x.png` 512×512), so it appears on the integration list and in Home Assistant after installation. The editable vector source is [`docs/branding/power-outages-icon.svg`](docs/branding/power-outages-icon.svg), the high-resolution master is [`docs/branding/power-outages-icon-1024.png`](docs/branding/power-outages-icon-1024.png), and a light/dark size preview is [`docs/images/power-outages-icon-preview.png`](docs/images/power-outages-icon-preview.png). The Home Assistant Marketplace icon path (`brands.home-assistant.io/marketplace/power_outages/icon.png`) is populated from the latest GitHub release by Home Assistant's sync; no separate PR to `home-assistant/brands` is required for supported Home Assistant versions. See [docs/TECHNICAL.md](docs/TECHNICAL.md) for publication details.
-
-Halcyon is optional. Without Halcyon the card uses the standard Home Assistant theme, including its light and dark modes. Every Halcyon style has a Home Assistant fallback, so the card stays readable with any installed theme. On narrow cards the availability and statistics tiles reflow to one column and history dates stay readable without overflow.
+**Integration icon.** The original app-style brand icon is shipped locally for Home Assistant 2026.3+ (`brand/icon.png` 256×256 and `brand/icon@2x.png` 512×512). The vector source is [docs/branding/power-outages-icon.svg](docs/branding/power-outages-icon.svg), the master is [docs/branding/power-outages-icon-1024.png](docs/branding/power-outages-icon-1024.png), and a light/dark preview is [docs/images/power-outages-icon-preview.png](docs/images/power-outages-icon-preview.png). The Marketplace path `brands.home-assistant.io/marketplace/power_outages/icon.png` is populated from GitHub releases by Home Assistant; no separate brands PR is required for supported versions.
 
 ![Power Outages card in the standard Home Assistant light theme](docs/images/power-outages-home-assistant.png)
 
@@ -145,68 +127,45 @@ Halcyon is optional. Without Halcyon the card uses the standard Home Assistant t
 
 ## Notifications
 
-Notifications are optional. Enter your phone's notification service while adding or editing the integration.
+Notifications are optional. Select the notification service in the integration options; the card editor configures the rules and mirrors them to the integration. The existing notify mechanism and legacy defaults remain compatible. If custom notification settings were never saved, legacy alerts keep working.
 
-- **Power lost:** an immediate alert. On the Home Assistant Companion app it uses the critical interruption level.
-- **Power restored:** sent after power has stayed back for the return-confirmation time, with the outage start, return time and time on backup power.
-- **Short interruption:** sent when power returns before a short outage is recorded; it does not create a history entry.
-- **Returned during a Home Assistant restart:** sent when an outage was still open and power is already back after Home Assistant starts.
+- **Outage notification:** sent once after a confirmed `ON → OFF` mains transition, with configurable enabled flag, title, message, icon and priority.
+- **Power-restored notification:** sent once after a confirmed `OFF → ON` return when an outage was previously recorded. Startup with mains already present does not send a restore alert.
+- **SOC threshold notifications:** any number of thresholds from 0 to 100 %, each with a stable ID, optional name, title, message, icon, priority and enabled flag. The list is sorted descending; duplicate thresholds are rejected in the editor. An alert fires when SOC crosses a threshold downwards during a confirmed outage while the house is actually running from storage, including when one SOC update crosses several thresholds. Each threshold fires at most once per outage cycle; handled thresholds and cycle identity are persisted across Home Assistant restarts, and a new outage starts a new cycle.
 
-Messages are sent in Polish when Home Assistant's configured language is exactly `pl`. Every other language—including English, German, French, Spanish and any unsupported language—uses English. See [docs/TECHNICAL.md](docs/TECHNICAL.md) for how the language is selected.
+Available template variables are `{soc}`, `{threshold}`, `{duration}`, `{load}`, `{runtime}`, `{capacity}` and `{name}`. Unknown placeholders are left unchanged and never break the integration. Optional notification metadata (icon/priority) is sent when supported; if the notify service rejects the extended payload, Power Outages retries safely with title and message only. Message contents are not written to logs.
 
 ## FAQ and troubleshooting
 
-**I cannot find Power Outages in the card list.**
+**I cannot find Power Outages in the card list.** Restart Home Assistant after installing, refresh the browser and try again. The card can also be added with the YAML above.
 
-Restart Home Assistant after installing the integration, refresh your browser and try again. You can also add the card with the YAML shown above.
+**A sensor is not accepted as grid entity.** Choose an existing binary sensor with `on`/`off` states indicating mains availability. Power, voltage or energy sensors are not grid sensors.
 
-**A sensor is not accepted during setup.**
+**The runtime tile shows "Brak danych" / "No data".** Check that the SOC and load entities exist and report live numeric `%` and `W`/`kW` values, capacity is greater than zero with a valid `Wh`/`kWh` unit or manual value, minimum SOC is lower than maximum SOC, and load/SOC data is not older than 5 minutes. Use the parameter-sources panel in the editor to see the real source, current value and unit. Raw backend statuses are not shown.
 
-Choose an existing binary sensor that is `on` or `off` and reports whether mains power is available. Sensors that report watts, volts or kWh cannot be used as the grid sensor. For the battery runtime inputs choose existing sensors with units `W`/`kW` (load, `device_class: power`), `%` (state of charge), a compatible capacity entity (`kWh`/`Wh`) or `s`/`min`/`h`/`d` (runtime).
+**The runtime tile shows "Brak obciążenia" / "No load".** The selected house-load sensor reports zero power; there is no load to divide by, so no infinite time is shown.
 
-**The card shows "No data" or "—".**
+**Why should I not select "Energy Import Today" as load?** Import energy is cumulative energy in `kWh`, not instantaneous power in `W`/`kW`. Grid import may also charge the battery and is not equal to total house load while solar or storage is active. Select the instantaneous house-load power entity explicitly. Power Outages does not auto-replace it with grid import or a single phase.
 
-Check that the selected sensors are available in Home Assistant and report numeric values. For the runtime tile check the capacity source: select a profile or enter capacity kWh when the battery model is not recognised, and make sure entity units and `device_class` match the selected source. If your history store cannot be read, the card shows an explanation instead of invented values.
+**How do I hide the runtime tile?** Cards migrated from older versions that use `runtime: {mode: disabled}` stay hidden and silent. The new editor exposes the six simple calculation parameters; no placeholder is rendered when the feature is disabled. Existing runtime-sensor cards remain compatible with `runtime: {mode: sensor, runtime_entity: ...}`.
 
-**The runtime tile shows "No data" instead of a time.**
+**I do not receive notifications.** Confirm the notify service in integration options, that the phone is registered and allows notifications, and that the rule and threshold are enabled. SOC alerts are only sent during a confirmed outage with battery supply; they are not sent on grid, unknown/unavailable grid state or when battery use is not confirmed.
 
-The backend never invents data. The load or battery sensor may be unavailable or unknown, its unit or `device_class` may be unsupported, the battery model may not be recognised, the capacity may be missing, a value may be out of range, inputs may conflict, the minimum SOC may exceed the current SOC, or the load/SOC report may be older than 5 minutes (stale). Open the card editor, **Battery backup time** (`Czas zasilania z magazynu`) section, and check the selected sources, entities and parameters for that card. If the tile is not shown at all, the mode is **Disabled** — select **Existing runtime sensor** or **Automatic calculation**. For `unknown_battery_model`/`unknown_device`, select the matching storage profile from the list or provide capacity from an entity or manually; for **Not configured**, complete the required fields.
+**Is battery runtime guaranteed?** No. It is an estimate based on current load and current/configured storage data, not a BMS guarantee or inverter measurement.
 
-**The runtime tile shows "No load".**
+**Can I change the theme?** Yes. Select Halcyon or any Home Assistant theme; the card updates without reload or reconfiguration.
 
-The home load sensor reports zero watts, so there is no current draw to divide by. The tile shows **—** instead of an infinite time.
+**Does Power Outages control my inverter, battery or BMS?** No. It only reads existing Home Assistant entities, stores history and sends notifications.
 
-**Which Deye sensors should I choose for the estimate?**
-
-Use `sensor.deye_falownik_load_power` for the home load (combined W power of all phases, `measurement`) and `sensor.deye_falownik_battery` for SOC (%, `battery`, `measurement`). Do not use `today_energy_import` or other kWh energy sensors as load, grid import (it also covers battery charging), `load_ups_power` (backup output only) or single-pack sensors such as `battery_1`. The real Deye integration exposes the inverter device as `SG0*LP3`, but the separate battery/BMS device has no model; automatic profile recognition therefore cannot select `SE-F16-C LV` from the inverter name. In the editor choose the **Deye SE-F16-C LV** profile manually, select a capacity entity, use a BMS calculation with nominal voltage and Ah, or enter capacity kWh manually. Minimum SOC defaults to 10 % and efficiency to 95 %; both are assumptions unless you supply a reliable entity.
-
-**Is the battery runtime guaranteed?**
-
-No. It is an estimate based on the current load and the configured or measured battery data. Load changes, battery ageing, temperature, reserve settings and inverter behaviour can change the real hold-up time.
-
-**I do not receive notifications.**
-
-Check that the notification service name is entered correctly, that your phone is registered with the Home Assistant Companion app and that the phone allows notifications. Make sure an old automation is not sending the same alerts at the same time.
-
-**Can I change the theme?**
-
-Yes. Select Halcyon or any standard Home Assistant theme. The card updates immediately; no reload or card reconfiguration is needed.
-
-**Does Power Outages control my inverter, battery or UPS?**
-
-No. It only reads existing sensors, stores history and, if configured, sends notifications.
-
-**Where is my history kept?**
-
-Automatically in Home Assistant storage. It is kept when you restart, reload or update the integration.
+**Where is history kept?** In Home Assistant storage; it survives restarts, reloads, options changes and updates. The archive format, entity IDs and unique IDs are unchanged in 3.0.0.
 
 ## Updating
 
-Update Power Outages through HACS or the Home Assistant Marketplace, or replace the integration folder for a manual installation. Restart Home Assistant if prompted. Existing history, settings, entity IDs and unique identifiers are preserved across updates; no integration re-add is needed. Version 2.2.1 is a compatibility patch for legacy runtime consumers: `sensor.power_outages_battery_runtime`, the legacy `sensor` API mode and the 2.1 calculated payload again return status `stale` for stale inputs, while the source-based 2.2 model keeps returning `stale_data`. It also keeps the 2.1.0 config-entry migration (legacy runtime settings remain in `entry.data`, the existing `sensor.power_outages_battery_runtime` and old cards without a `runtime` section continue working, and Options Flow still manages only the grid/backup entities and notification target). Existing dashboards are not modified automatically. Older per-card runtime YAML keeps working; open the card editor to use the new source-driven **Battery backup time** (`Czas zasilania z magazynu`) section. Cards left untouched keep their existing configuration.
+Update through HACS or manually, then restart Home Assistant if prompted. Version **3.0.0** is a major simplification: automatic manufacturer/model/battery-profile recognition, module calculations and efficiency settings were removed from the active model; the simple manual/entity runtime model, rebuilt editor, unified Halcyon styling and configurable outage/restore/SOC notifications replace them. Existing history, uptime/downtime definitions, the 23 entities, services, archive format and notification service remain intact. Old cards without `runtime` keep using the legacy integration runtime sensor; old `sensor`/`disabled` compatibility YAML remains accepted. Old profile/module/calculated fields are not carried into the new calculation model — review the card editor after upgrading. See [docs/MIGRATION.md](docs/MIGRATION.md) and [docs/TECHNICAL.md](docs/TECHNICAL.md).
 
 ## Credits
 
-- **Halcyon theme** by [M1ck0](https://github.com/M1ck0/halcyon). The Halcyon screenshot above shows this separate project together with Power Outages. Halcyon is not bundled with, modified by or required for this integration. See [CREDITS.md](CREDITS.md) for attribution details.
+- **Halcyon theme** by [M1ck0](https://github.com/M1ck0/halcyon). The Halcyon screenshot shows this separate project together with Power Outages. Halcyon is not bundled with, modified by or required for this integration. See [CREDITS.md](CREDITS.md).
 
 ## License
 

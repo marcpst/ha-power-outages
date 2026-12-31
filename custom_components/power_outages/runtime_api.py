@@ -45,9 +45,9 @@ from .runtime import (
     runtime_from_entity,
 )
 from .runtime_sources import (
-    calculate_v2_runtime,
-    is_v2_payload,
-    recognition_candidate_entity_ids,
+    calculate_simple_runtime,
+    has_removed_v2_fields,
+    is_simple_payload,
     requested_entity_ids,
 )
 
@@ -135,11 +135,7 @@ def _base_result(mode: str) -> dict[str, Any]:
         "schema_version": None,
         "capacity_source": None,
         "capacity_details": None,
-        "profile": None,
-        "recognition": None,
-        "available_profiles": None,
         "sources": {},
-        "soc_manual": False,
     }
 
 
@@ -191,8 +187,12 @@ def _calculate_estimated_runtime(
 ) -> dict[str, Any]:
     result["source"] = "estimate"
     result["estimate"] = True
-    if is_v2_payload(params):
-        return calculate_v2_runtime(hass, params, result, allowed_entities)
+    if is_simple_payload(params):
+        return calculate_simple_runtime(hass, params, result, allowed_entities)
+    if has_removed_v2_fields(params):
+        result["status"] = RUNTIME_STATUS_NOT_CONFIGURED
+        result["error_field"] = "schema_version"
+        return result
     load_entity = _text(params.get("load_entity"))
     soc_entity = _text(params.get("soc_entity"))
     result["load_entity"] = load_entity or None
@@ -293,28 +293,11 @@ def _calculate_estimated_runtime(
         result["valid_until"] = _valid_until(load_state, soc_state)
     result["schema_version"] = 1
     result["capacity_source"] = "manual"
-    result["soc_source"] = "entity"
-    result["min_soc_source"] = "legacy_default" if raw_min_soc in (None, "") else "manual"
-    result["efficiency_source"] = "legacy_default" if raw_efficiency in (None, "") else "manual"
-    result["sources"] = {
-        "load": {"source": "entity", "label_key": "entity", "entity_id": load_entity},
-        "soc": {"source": "entity", "label_key": "entity", "entity_id": soc_entity},
-        "capacity": {
-            "source": "manual",
-            "label_key": "manual",
-            "capacity_kwh": capacity,
-        },
-        "min_soc": {
-            "source": result["min_soc_source"],
-            "label_key": "manual" if result["min_soc_source"] == "manual" else "default",
-            "value": min_soc,
-        },
-        "efficiency": {
-            "source": result["efficiency_source"],
-            "label_key": "manual" if result["efficiency_source"] == "manual" else "default",
-            "value": efficiency,
-            "manufacturer_measurement": False,
-        },
+    result["capacity_details"] = {
+        "source": "manual",
+        "raw_value": capacity,
+        "unit": "kWh",
+        "capacity_kwh": capacity,
     }
     return result
 
@@ -357,32 +340,23 @@ def calculate_runtime(
 _OPTIONAL_STRINGS = (
     "runtime_entity",
     "load_entity",
-    "soc_source",
     "soc_entity",
     "capacity_source",
-    "profile",
-    "battery_profile",
     "capacity_entity",
-    "capacity_calculation",
-    "nominal_voltage_entity",
-    "capacity_ah_entity",
-    "capacity_ah_scope",
-    "module_energy_entity",
-    "capacity_topology",
+    "capacity_unit",
     "min_soc_source",
     "min_soc_entity",
-    "efficiency_source",
-    "efficiency_entity",
+    "max_soc_source",
+    "max_soc_entity",
 )
 _OPTIONAL_NUMBERS = (
+    "schema_version",
     "capacity_kwh",
+    "capacity_value",
     "min_soc",
+    "max_soc",
+    # Legacy 2.1 payload compatibility only; the simplified schema ignores it.
     "efficiency",
-    "soc_value",
-    "modules",
-    "nominal_voltage_v",
-    "capacity_ah",
-    "module_energy_kwh",
 )
 
 RUNTIME_CALCULATE_SCHEMA = {
@@ -411,13 +385,7 @@ async def websocket_calculate_runtime(
     if user is None:
         allowed: frozenset[str] = frozenset()
     else:
-        requested_allowed = frozenset(filter_entity_ids_by_permission(user, requested, POLICY_READ))
-        # Recognition may inspect only entities the caller is allowed to read.
-        recognition_candidates = recognition_candidate_entity_ids(hass)
-        recognition_allowed = frozenset(
-            filter_entity_ids_by_permission(user, recognition_candidates, POLICY_READ)
-        )
-        allowed = requested_allowed | recognition_allowed
+        allowed = frozenset(filter_entity_ids_by_permission(user, requested, POLICY_READ))
     connection.send_result(msg["id"], calculate_runtime(hass, msg, allowed_entities=allowed))
 
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "power_outages"
 NAME = "Power Outages"
-VERSION = "2.2.1"
+VERSION = "3.0.0"
 
 CONF_GRID_ENTITY = "grid_entity"
 CONF_BACKUP_ENTITY = "backup_entity"
@@ -16,6 +16,8 @@ CONF_BATTERY_SOC_ENTITY = "battery_soc_entity"
 CONF_BATTERY_CAPACITY_KWH = "battery_capacity_kwh"
 CONF_BATTERY_MIN_SOC = "battery_min_soc"
 CONF_BATTERY_EFFICIENCY = "battery_efficiency"
+CONF_RUNTIME_SETTINGS = "runtime_settings"
+CONF_NOTIFICATION_SETTINGS = "notification_settings"
 
 # Battery runtime modes: use an existing whole-home runtime sensor, estimate from
 # live load/SOC/capacity, or disable the feature (no tile, no subscriptions/timers).
@@ -38,6 +40,8 @@ CARD_RUNTIME_MODES = (
     CARD_RUNTIME_MODE_DISABLED,
 )
 WS_TYPE_RUNTIME_CALCULATE = "power_outages/runtime_calculate"
+WS_TYPE_SETTINGS_GET = "power_outages/settings_get"
+WS_TYPE_SETTINGS_SAVE = "power_outages/settings_save"
 
 # Optional battery runtime settings; absent keys in older entries use these defaults.
 MAX_BATTERY_CAPACITY_KWH = 1000.0
@@ -58,6 +62,8 @@ DEFAULT_NOTIFY_SERVICE = ""
 
 STORAGE_VERSION = 1
 STORAGE_KEY = f"{DOMAIN}.{{entry_id}}"
+NOTIFICATION_STATE_VERSION = 1
+NOTIFICATION_STATE_KEY = f"{DOMAIN}.notification_state.{{entry_id}}"
 
 # Valid values for the source fields stored in the archive.
 START_SOURCES = ("live", "recovered", "restored", "manual", "startup")
