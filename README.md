@@ -13,7 +13,7 @@ Power Outages watches the electricity supply to your home in Home Assistant. It 
 - Works with sensors you already have in Home Assistant — no new hardware or extra sensors.
 - Keeps a history of outages, including their start, end and duration.
 - Shows the current power source and whether an outage is active, with highlighted tiles when the house runs from storage or during an outage.
-- Shows a **Battery runtime** tile with the estimated hold-up time at the current load — taken from an existing runtime sensor or calculated from battery charge, usable capacity and home load.
+- Shows a **Battery runtime** tile with the estimated hold-up time at the current load — taken from an existing runtime sensor, calculated from live home load, battery charge and usable capacity, or hidden completely when the feature is disabled.
 - Shows outage counts, total and average outage time, and supply availability for today, this month and this year.
 - Adds a ready-made **Power Outages** card to your dashboard.
 - Can send push notifications when power is lost, restored or briefly interrupted, and when power has returned during a Home Assistant restart.
@@ -27,12 +27,12 @@ Power Outages watches the electricity supply to your home in Home Assistant. It 
 - A binary sensor that shows whether mains power is present (`on` = power present, `off` = outage). A power or energy sensor in watts or kWh is not suitable.
 - Optional: a binary sensor that shows when your home is running from backup power or a battery.
 - Optional: a notification service for your phone, for example `notify.mobile_app_my_phone`.
-- Optional for the hold-up time tile: an existing battery runtime sensor, or a home load power sensor, a battery state-of-charge sensor and the usable battery capacity. See [Battery runtime](#battery-runtime).
+- Optional for the hold-up time tile: an existing battery runtime sensor, or a home load power sensor, a battery state-of-charge sensor and the usable battery capacity. An unambiguous Deye inverter load/SOC pair is proposed automatically in the estimate steps; every suggestion can be changed. See [Battery runtime](#battery-runtime).
 
 ### HACS or Home Assistant Marketplace
 
 1. Open **HACS → Integrations**, search for **Power Outages** (or add `https://github.com/marcpst/ha-power-outages` as a custom repository of type *Integration*).
-2. Install version **2.0.0**.
+2. Install version **2.0.1**.
 3. Restart Home Assistant when prompted.
 
 ### Manual installation
@@ -46,27 +46,32 @@ Copy the `custom_components/power_outages` folder into your Home Assistant `cust
 3. Choose your mains-power binary sensor.
 4. Optionally choose a backup-power binary sensor. It can be the same kind of sensor you already use to see when the house is running from a battery.
 5. Optionally enter a notification service, for example `notify.mobile_app_my_phone`. Leave it empty to disable notifications from Power Outages.
-6. Optionally fill in the battery runtime inputs described in [Battery runtime](#battery-runtime).
+6. Choose the battery runtime mode: **existing runtime sensor**, **automatic estimate** or **disabled**. The next steps show only the fields required by that mode and are described in [Battery runtime](#battery-runtime).
 7. Finish the setup. Your history and entities are ready immediately.
 
-To change these choices later, open **Settings → Devices & services → Power Outages → Configure**. Saving keeps your existing history and does not require removing or re-adding the integration.
+To change these choices later, open **Settings → Devices & services → Power Outages → Configure**. Saving keeps your existing history and does not require removing or re-adding the integration. The Options Flow leads through the same mode and section steps: mode, home load, battery storage and calculation parameters.
 
 ## Battery runtime
 
-The **Battery runtime** tile (`Czas podtrzymania` in Polish) shows how long the home energy storage can carry the house at the current load. It is an estimate of the remaining time at the current load — not a guaranteed runtime. Real hold-up time depends on load changes, battery condition, temperature, reserve settings and inverter behaviour.
+The **Battery runtime** tile (`Czas podtrzymania` in Polish) shows how long the home energy storage can carry the house at the current load. It is an estimate at the current load, not a guaranteed runtime: load changes, battery ageing, temperature, reserve settings and inverter behaviour can change the real hold-up time.
 
-The integration fills the tile in this order:
+Choose one of three modes in **Settings → Devices & services → Power Outages → Configure** (Options Flow) or while adding the integration:
 
-1. **Existing runtime sensor.** If you select a sensor that already reports the hold-up time of the whole home (for example a battery or inverter runtime sensor with unit `s`, `min`, `h` or `d`), the integration uses it and does not run a second estimate. Choose it only when it really describes whole-home backup runtime, not a single device or a UPS.
-2. **Estimate from stored energy and load.** Without a runtime sensor, the integration estimates the time from the current home load in **W or kW**, the battery state of charge in **%**, the usable battery capacity in **kWh** (entered by you — it is never guessed), and optionally:
-   - **Minimum SOC / reserve (%)** — the part of the battery that should not be used; leave it empty for 0 %.
-   - **Conversion efficiency (%)** — applied to the stored energy; leave it empty for 100 % (no conversion loss).
+1. **Existing runtime sensor.** Select a sensor that already reports the hold-up time of the whole home (units `s`, `min`, `h` or `d`). Only the runtime sensor field is shown in this mode; load, SOC, capacity and calculation fields are hidden. The value is shown without recalculation, and the tile has no estimate tag. Choose only a whole-home runtime sensor, not a single UPS or device.
+2. **Automatic estimate.** The integration calculates the hold-up time from the current home load in **W or kW**, the battery state of charge in **%**, the **usable battery capacity in kWh** that you enter yourself, and the calculation parameters:
+   - **Minimum SOC / reserve (%)** — part of the battery excluded from usable energy (0–100 %, empty or `0` means no reserve; it is never inferred from inverter settings),
+   - **Conversion efficiency (%)** — conversion loss applied to usable energy (`> 0` and `≤ 100 %`; empty or `100` means no conversion loss).
 
-The estimate is `available energy [Wh] / current load [W]`, where available energy is `usable capacity × (SOC − reserve) × efficiency`. For example, 16 kWh usable capacity at 80 % SOC with a 10 % reserve leaves 11.2 kWh; at 2 kW load that is about 5.6 hours.
+   The configuration is split into separate steps for the mode, home load, battery storage and calculation parameters, each field has a short explanation, and hidden fields from other modes are not required. For a Deye/Solarman inverter, the integration conservatively proposes the combined **Load Power** sensor (`sensor.deye_falownik_load_power`, W, `power`, `measurement`) and the primary **Battery** SOC sensor (`sensor.deye_falownik_battery`, %, `battery`, `measurement`) when each can be identified unambiguously. It never proposes cumulative energy, grid import, UPS output, phase power, pack-only SOC or ambiguous sensors from multiple inverters; every proposal can be overridden.
+3. **Disabled.** The tile is not rendered at all, no `No data` message appears, and the integration does not subscribe to runtime inputs, schedule freshness checks or calculate estimates.
 
-When the inputs are missing or not trustworthy, the tile shows **—** with **No data** (`Brak danych`): for example when the load or battery sensor is unavailable or reports an unknown value, the unit is unsupported, the capacity is not set, or a value is out of range. When the home load is zero, the tile shows **No load** (`Brak obciążenia`) instead of an infinite time. The integration creates one additional sensor, `sensor.power_outages_battery_runtime`, which exposes the same value together with its source and status attributes; it does not duplicate your existing runtime sensor.
+**Calculation.** `available energy [kWh] = usable capacity × (SOC − reserve) / 100 × efficiency / 100`, then `time [h] = available energy / current load [kW]`, presented as `HH:MM:SS`. Example: 16 kWh, 80 % SOC, 10 % reserve and 95 % efficiency give `16 × 70 / 100 × 0.95 = 10.64 kWh`; at 2 kW that is `5.32 h` = **05:19:12**. The estimate uses current values only and does not assume a constant future load. Capacity is never guessed: Deye Ah values, nominal voltage and its kWh `Battery Capacity` estimate (calculated only while charging/discharging) are not a reliable usable capacity, and no reliable direct available-energy entity is used.
 
-Pick the sensors and enter the capacity in **Settings → Devices & services → Power Outages → Configure** (Options Flow). You do not need to re-add the integration.
+**Deye sensors.** Use the combined instantaneous **Load Power** sensor (`sensor.deye_falownik_load_power`) for the house load. Do **not** use `Today Energy Import` or any kWh energy sensor as load: cumulative energy is not power. Do **not** assume grid import equals house load — `Grid Power` also includes battery charging — and do not use `Load UPS Power` (backup output only) or phase sensors. Use the primary battery SOC sensor (`sensor.deye_falownik_battery`) rather than single-pack sensors. Example with the synthetic values 1.504 kW load, 80 % SOC and 16 kWh usable capacity: the estimate updates automatically when load or SOC changes.
+
+**Freshness and missing data.** Live load and SOC inputs must have been reported within the last **5 minutes**; older data is treated as stale and gives no value. Missing, unknown, unavailable, negative, out-of-range, wrongly unit-tagged or stale inputs show **—** with **No data** (`Brak danych`). Zero home load shows **No load** (`Brak obciążenia`) instead of an infinite time. The integration never invents capacity or reserve. It creates one sensor, `sensor.power_outages_battery_runtime`, with `mode`, `enabled`, `source`, `status`, `estimate` and input attributes; it does not duplicate an existing runtime sensor.
+
+**On grid vs on battery.** While the house runs from the grid, an estimated value is a hypothetical hold-up time at the current load and is clearly marked **Estimate** (`Szacunek`), not an actual remaining runtime. While running from storage, it shows the estimated time remaining from the available energy. The existing runtime sensor is shown without the estimate tag. When the feature is disabled, the tile and its label are not rendered.
 
 ## Add the card to your dashboard
 
@@ -94,10 +99,10 @@ Halcyon is the primary look: the card uses Halcyon's own colours, surfaces, shad
 
 The card is a single, clear stack in the style of the PowerWalker UPS card:
 
-- **Title and status pill.** The editable title is left-aligned without an icon or subtitle. Directly below it, a pill reads **Running on grid** (`Praca z sieci`) with a green dot while the house runs from the grid; it switches to battery operation during a battery supply.
+- **Title and status pill.** The editable title is left-aligned without an icon or subtitle. Directly below it, a pill reads **Running on grid** (`Praca z sieci`) with a green dot while the house runs from the grid; it switches to battery operation during a battery supply. Header margins, title-to-pill spacing and the gap to the next section follow the PowerWalker UPS header pattern and Halcyon spacing tokens with Home Assistant fallbacks.
 - **Power source and outage tiles.** Two tiles share one row. The source tile is highlighted when the house runs from the energy storage, and the outage tile is highlighted while an outage is active; both return to the standard look afterwards. The old backup-power pill and grid-availability strip were removed because these tiles carry that information.
-- **Battery runtime.** A full-width tile styled like the PowerWalker UPS runtime tile, with a large `HH:MM:SS` clock and `h / min / s` labels under the digits. It is highlighted while a value is available and shows **—** with a short message when data is missing.
-- **Recent outages.** A diagnostics-style panel. Every event has a **Start** row and a **Stop** row with the date and time left-aligned in the same column, the duration in `HH:MM:SS` with `h / min / s` labels right-aligned, and a status pill.
+- **Battery runtime.** A full-width tile styled like the PowerWalker UPS runtime tile, with a large `HH:MM:SS` clock and `h / min / s` labels under the digits. It is highlighted while a value is available, shows **—** with a short message when data is missing, and is not rendered at all when the runtime feature is disabled.
+- **Recent outages.** A single unified-surface panel with a history icon (no terminal prompt). The clickable header expands and collapses the section: the animated chevron points down when expanded and up when collapsed, starts expanded, supports Enter/Space and visible keyboard focus, exposes `aria-expanded`/`aria-controls`, and respects `prefers-reduced-motion`. Collapsing hides only the body and keeps all loaded data. Every event keeps its **Start** and **Stop** rows with dates left-aligned in the same column, duration in `HH:MM:SS` with `h / min / s` labels right-aligned, and status pill.
 - **Supply availability.** Three tiles for today, the current month and the current year (named dynamically) with an outage summary and a colour-coded status dot. Horizontal progress bars were removed.
 - **Outage statistics.** Three tiles: last outage (date and time on separate lines), average duration (`HH:MM:SS` with unit labels) and total outages with the total time underneath.
 
@@ -134,11 +139,15 @@ Check that the selected sensors are available in Home Assistant and report numer
 
 **The runtime tile shows "No data" instead of a time.**
 
-The integration never invents data. The load or battery sensor may be unavailable or unknown, its unit may be unsupported, the capacity may be missing, or a value may be out of range. Open **Configure** and check the selected entities and values.
+The integration never invents data. The load or battery sensor may be unavailable or unknown, its unit may be unsupported, the capacity may be missing, a value may be out of range, or the load/SOC report may be older than 5 minutes (stale). Open **Configure** and check the selected entities and values. If the tile is not shown at all, the runtime mode is **Disabled** — enable an existing sensor or the automatic estimate in **Configure**.
 
 **The runtime tile shows "No load".**
 
 The home load sensor reports zero watts, so there is no current draw to divide by. The tile shows **—** instead of an infinite time.
+
+**Which Deye sensors should I choose for the estimate?**
+
+Use `sensor.deye_falownik_load_power` for the home load (combined W power of all phases, `measurement`) and `sensor.deye_falownik_battery` for SOC (%, `battery`, `measurement`). Do not use `today_energy_import` or other kWh energy sensors as load, grid import (it also covers battery charging), `load_ups_power` (backup output only) or single-pack sensors such as `battery_1`. Enter the usable battery capacity in kWh yourself. When Open **Configure → Automatic estimate**, unambiguous Deye load/SOC sensors are proposed automatically; you can change every field.
 
 **Is the battery runtime guaranteed?**
 
@@ -162,7 +171,7 @@ Automatically in Home Assistant storage. It is kept when you restart, reload or 
 
 ## Updating
 
-Update Power Outages through HACS or the Home Assistant Marketplace, or replace the integration folder for a manual installation. Restart Home Assistant if prompted. Existing history, settings and unique identifiers are preserved across updates. Your existing configuration keeps working after updating to 2.0.0; optional battery runtime inputs can be added at any time in **Configure**.
+Update Power Outages through HACS or the Home Assistant Marketplace, or replace the integration folder for a manual installation. Restart Home Assistant if prompted. Existing history, settings and unique identifiers are preserved across updates. Existing configurations are migrated automatically to 2.0.1: an entry with a runtime sensor keeps using it, an entry with estimate inputs keeps estimating, and an entry without runtime configuration becomes **Disabled** (tile hidden). You can change the mode at any time in **Configure** without removing the integration.
 
 ## Credits
 

@@ -4,11 +4,12 @@ from __future__ import annotations
 
 DOMAIN = "power_outages"
 NAME = "Power Outages"
-VERSION = "2.0.0"
+VERSION = "2.0.1"
 
 CONF_GRID_ENTITY = "grid_entity"
 CONF_BACKUP_ENTITY = "backup_entity"
 CONF_NOTIFY_SERVICE = "notify_service"
+CONF_BATTERY_RUNTIME_MODE = "battery_runtime_mode"
 CONF_RUNTIME_ENTITY = "runtime_entity"
 CONF_LOAD_POWER_ENTITY = "load_power_entity"
 CONF_BATTERY_SOC_ENTITY = "battery_soc_entity"
@@ -16,13 +17,21 @@ CONF_BATTERY_CAPACITY_KWH = "battery_capacity_kwh"
 CONF_BATTERY_MIN_SOC = "battery_min_soc"
 CONF_BATTERY_EFFICIENCY = "battery_efficiency"
 
+# Battery runtime modes: use an existing whole-home runtime sensor, estimate from
+# live load/SOC/capacity, or disable the feature (no tile, no subscriptions/timers).
+RUNTIME_MODE_DISABLED = "disabled"
+RUNTIME_MODE_SENSOR = "sensor"
+RUNTIME_MODE_ESTIMATE = "estimate"
+RUNTIME_MODES = (RUNTIME_MODE_DISABLED, RUNTIME_MODE_SENSOR, RUNTIME_MODE_ESTIMATE)
+DEFAULT_BATTERY_RUNTIME_MODE = RUNTIME_MODE_DISABLED
+
 # Optional battery runtime settings; absent keys in older entries use these defaults.
 MAX_BATTERY_CAPACITY_KWH = 1000.0
 DEFAULT_MIN_SOC_PERCENT = 0.0
 DEFAULT_EFFICIENCY_PERCENT = 100.0
 
 CONFIG_ENTRY_VERSION = 1
-CONFIG_ENTRY_MINOR_VERSION = 2
+CONFIG_ENTRY_MINOR_VERSION = 3
 
 # Detection timings (seconds) preserved from the reference implementation.
 START_CONFIRM_DELAY = 10

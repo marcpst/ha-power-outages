@@ -27,7 +27,25 @@ class FakeElement {
     this.lastEvent = null;
   }
   attachShadow() {
-    this._shadow = { innerHTML: "", querySelectorAll: () => [] };
+    let html = "";
+    const nodes = new Map();
+    this._shadow = {
+      get innerHTML() { return html; },
+      set innerHTML(value) { html = String(value); nodes.clear(); },
+      querySelectorAll: () => [],
+      querySelector(selector) {
+        if (!nodes.has(selector)) {
+          nodes.set(selector, {
+            attrs: {},
+            hidden: false,
+            listeners: {},
+            setAttribute(name, value) { this.attrs[name] = String(value); },
+            addEventListener(type, listener) { this.listeners[type] = listener; },
+          });
+        }
+        return nodes.get(selector);
+      },
+    };
     return this._shadow;
   }
   get shadowRoot() { return this._shadow; }
@@ -71,7 +89,7 @@ function count(haystack, needle) {
 // ---------------------------------------------------------------------------
 // Registration & metadata
 // ---------------------------------------------------------------------------
-ok(I.VERSION === pkg.version && pkg.version === "2.0.0", "runtime version matches package.json");
+ok(I.VERSION === pkg.version && pkg.version === "2.0.1", "runtime version matches package.json");
 ok(I.CARD_TYPE === "power-outages-card" && I.EDITOR_TYPE === "power-outages-card-editor", "custom element names");
 equal(definedElements.map(([name]) => name), ["power-outages-card", "power-outages-card-editor"], "custom elements registered");
 ok(context.window.customCards.length === 1, "customCards entry registered");
@@ -355,7 +373,7 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
   equal(count(html, 'class="po-tile po-tile--status'), 1, "outage tile rendered");
   ok(html.includes('data-role="power-source" data-state="grid" data-active="false"'), "grid source tile stays standard");
   ok(html.includes('data-role="outage-status" data-state="none" data-active="false"'), "outage tile stays standard without outage");
-  ok(html.includes('data-role="battery-runtime" data-state="ok" data-active="true" data-source="estimate"'), "runtime tile active when data available");
+  ok(html.includes('data-role="battery-runtime" data-state="ok" data-active="true" data-source="estimate" data-mode="" data-estimate="true"'), "runtime tile active when estimate data available");
   ok(html.includes("po-runtime-tile po-tile--active"), "runtime tile uses the active role");
   equal(count(html, "po-tile--active"), 1, "only the runtime tile is highlighted in normal grid operation");
   ok(html.includes("Czas podtrzymania"), "runtime tile label rendered");
@@ -370,7 +388,14 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
 
   // History: diagnostics-style panel with Start/Stop rows and duration clock.
   ok(html.includes("po-panel") && html.includes("po-terminal"), "history uses the diagnostics panel structure");
-  ok(html.includes('class="po-terminal-prompt" aria-hidden="true">&gt;_</span>'), "terminal prompt rendered");
+  ok(!html.includes("po-terminal-prompt") && !html.includes("&gt;_"), "old terminal prompt removed from history header");
+  ok(html.includes('data-action="toggle-history"'), "history header is a disclosure button");
+  ok(html.includes('data-icon="mdi:history"') && html.includes('aria-hidden="true"'), "history uses the Home Assistant history icon");
+  ok(html.includes('data-icon="mdi:chevron-down"'), "history uses a chevron indicator");
+  ok(html.includes('aria-expanded="true"') && html.includes('aria-controls="po-history-body"'), "history starts expanded with ARIA state");
+  ok(html.includes('<div class="po-panel" data-expanded="true">'), "history panel starts expanded");
+  ok(html.includes('id="po-history-body" role="region" aria-labelledby="po-history-title">'), "history body is labelled by its title");
+  ok(html.includes('<h3 class="po-panel-heading"><button type="button" class="po-panel-head po-history-toggle"'), "entire history header is a native button");
   ok(html.includes("Ostatnie awarie"), "history title rendered");
   equal(count(html, 'class="po-event-key">Start<'), 2, "Start labels per event");
   equal(count(html, 'class="po-event-key">Stop<'), 2, "Stop labels per event");
@@ -461,6 +486,7 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
   ok(pl.html.includes('data-role="power-source" data-state="battery" data-active="true"'), "source tile marked active");
   ok(pl.html.includes('data-role="outage-status" data-state="ongoing" data-active="true"'), "status tile marked active");
   ok(pl.html.includes('data-role="battery-runtime" data-state="ok" data-active="true" data-source="runtime_entity"'), "runtime tile active with external source");
+  ok(pl.html.includes('data-estimate="false"'), "existing runtime sensor is not marked as an estimate");
   equal(count(pl.html, 'class="po-tile '), 3, "three tiles carry active state during outage");
   equal(count(pl.html, "po-tile--active"), 3, "source, outage and runtime tiles highlighted");
   ok(pl.html.includes("po-badge po-badge--ongoing"), "ongoing badge class");
@@ -817,5 +843,142 @@ ok(/--po-focus:\s*var\(--halcyon-accent-text/.test(css), "focus indicator uses H
 ok(!/--halcyon-(?:font|text|surface|on|grid|accent)/.test(jsSource), "JavaScript does not detect or require Halcyon");
 ok(!/\bfetch\s*\(|XMLHttpRequest|EventSource|new WebSocket|\.callService\s*\(|\.callWS\s*\(/.test(source), "card is read-only with no network or service calls");
 ok(!/^\s*(?:import|export)\s/m.test(source) && !/\brequire\s*\(/.test(source), "distribution has no imports or runtime dependencies");
+
+// ---------------------------------------------------------------------------
+// History disclosure, runtime disabled state and header geometry contract
+// ---------------------------------------------------------------------------
+{
+  const baseHass = makeHass();
+  const baseModel = viewFor(baseHass, {}).vm;
+  const expandedHtml = I.renderMarkup(baseModel, I.normalizeConfig({}), true);
+  const collapsedHtml = I.renderMarkup(baseModel, I.normalizeConfig({}), false);
+  ok(expandedHtml.includes('data-expanded="true"') && expandedHtml.includes('aria-expanded="true"'), "history markup expanded state");
+  ok(!expandedHtml.includes('id="po-history-body" role="region" aria-labelledby="po-history-title" hidden'), "expanded history body is visible");
+  ok(collapsedHtml.includes('data-expanded="false"') && collapsedHtml.includes('aria-expanded="false"'), "history markup collapsed state");
+  ok(collapsedHtml.includes('id="po-history-body" role="region" aria-labelledby="po-history-title" hidden'), "collapsed history hides the body");
+  ok(collapsedHtml.includes('po-event-list') && collapsedHtml.includes("Zakończona"), "collapsed markup keeps rendered history data without refetching");
+  ok(expandedHtml.includes("Po") && expandedHtml.includes("po-more") && collapsedHtml.includes("po-more"), "truncation note stays in the collapsible body");
+  ok(collapsedHtml.indexOf("po-more") > collapsedHtml.indexOf('id="po-history-body"'), "truncation note is inside the collapsible region");
+  equal(I.MDI_ICONS["mdi:history"] !== undefined && I.MDI_ICONS["mdi:chevron-down"] !== undefined, true, "MDI icon paths available");
+  ok(collapsedHtml.includes('data-icon="mdi:history"') && collapsedHtml.includes('data-icon="mdi:chevron-down"'), "collapsed header keeps history icon and chevron");
+  ok(!collapsedHtml.includes("po-terminal-prompt"), "no obsolete prompt glyph is rendered");
+
+  // Empty history still has a working disclosure structure and no invented rows.
+  const emptyHass = makeHass({
+    "sensor.power_outages_history": state("0", { events: [], last_events: [], total_events: 0 }),
+    "sensor.power_outages_count_total": state("0"),
+    "sensor.power_outages_count_month": state("0"),
+    "sensor.power_outages_count_year": state("0"),
+    "sensor.power_outages_count_today": state("0"),
+    "sensor.power_outages_time_total": state("0"),
+    "sensor.power_outages_average_duration": state("unknown"),
+    "sensor.power_outages_last_start": state("unknown"),
+    "sensor.power_outages_last_end": state("unknown"),
+    "sensor.power_outages_last_duration": state("unknown"),
+  });
+  const emptyVm = viewFor(emptyHass, {}).vm;
+  equal(emptyVm.history.rows.length, 0, "empty history has no rows");
+  const emptyHtml = I.renderMarkup(emptyVm, I.normalizeConfig({}), true);
+  ok(emptyHtml.includes('data-action="toggle-history"') && emptyHtml.includes("Brak zarejestrowanych awarii"), "empty history is still a disclosure with placeholder");
+  ok(emptyHtml.includes('aria-expanded="true"'), "empty history starts expanded");
+  const emptyCollapsed = I.renderMarkup(emptyVm, I.normalizeConfig({}), false);
+  ok(emptyCollapsed.includes('aria-expanded="false"') && emptyCollapsed.includes('id="po-history-body" role="region" aria-labelledby="po-history-title" hidden'), "empty history collapses to header only");
+
+  // Disabled runtime: tile not rendered at all, no "Brak danych".
+  const disabledHass = makeHass({
+    "sensor.power_outages_battery_runtime": state("unknown", { source: "none", status: "disabled", estimate: false, mode: "disabled", enabled: false }),
+  });
+  const disabled = viewFor(disabledHass, {});
+  equal(disabled.vm.runtime.visible, false, "disabled runtime hidden in view model");
+  equal(disabled.vm.runtime.available, false, "disabled runtime unavailable");
+  equal(disabled.vm.runtime.state, "disabled", "disabled runtime state");
+  ok(!disabled.html.includes('data-role="battery-runtime"'), "disabled runtime tile is not rendered");
+  ok(!disabled.html.includes("po-runtime-tile") && !disabled.html.includes("po-runtime-empty"), "disabled runtime leaves no empty tile markup");
+  ok(!disabled.html.includes("Brak danych"), "disabled runtime does not render no-data text");
+  ok(!disabled.html.includes("Czas podtrzymania"), "disabled runtime label not rendered");
+  ok(disabled.html.includes('data-role="power-source"') && disabled.html.includes("Statystyki awarii"), "other card sections stay rendered when runtime disabled");
+  const disabledEn = viewFor(makeHass({
+    "sensor.power_outages_battery_runtime": state("unknown", { source: "none", status: "disabled", estimate: false, mode: "disabled", enabled: false }),
+  }, { language: "en" }), {});
+  ok(!disabledEn.html.includes("No data") && !disabledEn.html.includes("battery-runtime"), "disabled runtime hidden in English too");
+  const readDisabled = I.readRuntime(disabledHass, I.discoverEntities(disabledHass, I.normalizeConfig({})));
+  equal([readDisabled.visible, readDisabled.disabled, readDisabled.status, readDisabled.mode], [false, true, "disabled", "disabled"], "readRuntime identifies disabled mode");
+  const readLegacy = I.readRuntime(makeHass({ "sensor.power_outages_battery_runtime": state("unknown", { status: "not_configured", source: "none" }) }), I.discoverEntities(makeHass(), I.normalizeConfig({})));
+  equal([readLegacy.visible, readLegacy.available, readLegacy.status], [true, false, "not_configured"], "legacy enabled-but-unconfigured runtime remains visible");
+  const stale = viewFor(makeHass({ "sensor.power_outages_battery_runtime": state("unknown", { status: "stale", source: "estimate", estimate: true, mode: "estimate", enabled: true }) }), {});
+  equal([stale.vm.runtime.visible, stale.vm.runtime.available, stale.vm.runtime.state, stale.vm.runtime.message], [true, false, "stale", "Brak danych"], "stale estimate shows no data in a visible tile");
+  ok(stale.html.includes('data-role="battery-runtime" data-state="stale" data-active="false" data-source="estimate"'), "stale runtime tile rendered inactive");
+  const sensorDisabledOnGrid = viewFor(disabledHass, {});
+  ok(sensorDisabledOnGrid.vm.pill.label === "Praca z sieci", "grid pill unaffected by disabled runtime");
+}
+
+// ---------------------------------------------------------------------------
+// Card class: collapse state, DOM mutation, persistence across re-render
+// ---------------------------------------------------------------------------
+{
+  const hass = makeHass();
+  const card = new I.PowerOutagesCard();
+  card.setConfig({ title: "Karta historii", language: "pl" });
+  card.hass = hass;
+  const initialHtml = card.shadowRoot.innerHTML;
+  ok(initialHtml.includes('aria-expanded="true"'), "class render starts expanded");
+  const toggle = card.shadowRoot.querySelector("[data-action='toggle-history']");
+  ok(typeof toggle.listeners.click === "function", "history toggle click listener attached");
+  toggle.listeners.click();
+  const panel = card.shadowRoot.querySelector(".po-panel");
+  const body = card.shadowRoot.querySelector("#po-history-body");
+  equal(card._historyExpanded, false, "click collapses history state");
+  equal(toggle.attrs["aria-expanded"], "false", "click updates aria-expanded");
+  equal(panel.attrs["data-expanded"], "false", "click updates data-expanded");
+  equal(body.hidden, true, "click hides history body");
+  ok(card.shadowRoot.innerHTML === initialHtml, "toggle mutates state without rebuilding or refetching data");
+  toggle.listeners.click();
+  equal(card._historyExpanded, true, "second click expands history");
+  equal(toggle.attrs["aria-expanded"], "true", "second click updates aria-expanded");
+  equal(body.hidden, false, "second click shows history body");
+  // Collapse, then receive a hass update: expanded state persists across render.
+  toggle.listeners.click();
+  const updatedCard = new I.PowerOutagesCard();
+  updatedCard.setConfig({ title: "Karta historii", language: "pl" });
+  updatedCard.hass = hass;
+  const updatedToggle = updatedCard.shadowRoot.querySelector("[data-action='toggle-history']");
+  updatedToggle.listeners.click();
+  card.hass = makeHass({ "sensor.power_outages_battery_runtime": runtimeState("7200") });
+  ok(card.shadowRoot.innerHTML.includes('aria-expanded="false"') && card.shadowRoot.innerHTML.includes('data-expanded="false"'), "collapsed state persists after hass re-render");
+  ok(card.shadowRoot.innerHTML.includes('id="po-history-body" role="region" aria-labelledby="po-history-title" hidden'), "re-rendered collapsed history body hidden");
+  const expandedCard = new I.PowerOutagesCard();
+  expandedCard.setConfig({ title: "Karta historii", language: "pl" });
+  expandedCard.hass = hass;
+  ok(card.getCardSize() < expandedCard.getCardSize(), "collapsed card reports smaller size");
+}
+
+// ---------------------------------------------------------------------------
+// Stylesheet contract for header geometry and unified collapsible history
+// ---------------------------------------------------------------------------
+{
+  const headBlock = (css.match(/\.po-head\s*\{([^}]*)\}/) || [])[1] || "";
+  ok(/flex-wrap:\s*wrap/.test(headBlock), "header wraps like the PowerWalker UPS header");
+  ok(/gap:\s*calc\(clamp\(4px,\s*2\.4cqw,\s*8px\)\s*\*\s*var\(--halcyon-gap,\s*1\)\)\s*calc\(clamp\(6px,\s*3\.1cqw,\s*12px\)\s*\*\s*var\(--halcyon-gap,\s*1\)\)/.test(headBlock), "header row/column gaps use PowerWalker/Halcyon formulas");
+  ok(/min-height:\s*48px/.test(headBlock), "header keeps the PowerWalker minimum height");
+  ok(/margin:\s*0 0 calc\(clamp\(8px,\s*4\.1cqw,\s*12px\)\s*\*\s*var\(--halcyon-gap,\s*1\)\)/.test(headBlock), "header bottom margin matches PowerWalker spacing token");
+  const topBlock = (css.match(/\.po-top-row\s*\{([^}]*)\}/) || [])[1] || "";
+  ok(/padding:\s*0/.test(topBlock) && /border-bottom:\s*0/.test(topBlock), "top row resets padding and border");
+  ok(/margin:\s*0 0 calc\(clamp\(10px,\s*4\.1cqw,\s*16px\)\s*\*\s*var\(--halcyon-gap,\s*1\)\)/.test(topBlock), "top row bottom margin separates header from next section");
+  const pillBlock = (css.match(/\.po-pill\s*\{([^}]*)\}/) || [])[1] || "";
+  ok(/margin:\s*0/.test(pillBlock), "pill has no stray outer margin");
+  ok(/--po-radius-circle:\s*var\(--halcyon-circle,\s*50%\)/.test(css), "circle geometry uses Halcyon token with fallback");
+  ok(/--po-motion-duration:\s*var\(--ha-dialog-show-duration,\s*220ms\)/.test(css), "disclosure motion duration uses theme token with HA fallback");
+  const panelBlock = (css.match(/\.po-panel\s*\{([^}]*)\}/) || [])[1] || "";
+  const terminalBlock = (css.match(/\.po-terminal\s*\{([^}]*)\}/) || [])[1] || "";
+  ok(/background:\s*var\(--po-surface-tile\)/.test(panelBlock) && /background:\s*var\(--po-surface-tile\)/.test(terminalBlock), "history header and body share the same Halcyon surface token");
+  ok(!/background:\s*var\(--po-surface-well\)/.test(terminalBlock), "history body no longer uses a different well background");
+  ok(/\.po-history-toggle:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--po-focus\)/.test(css), "history header has a visible theme-aware focus ring");
+  ok(/\.po-history-toggle\[aria-expanded="false"\]\s*\.po-history-chevron\s*\{\s*transform:\s*rotate\(180deg\)/.test(css), "chevron rotates to point up when collapsed");
+  ok(/@media \(prefers-reduced-motion: no-preference\)[\s\S]*?\.po-history-chevron\s*\{[^}]*transition:\s*transform var\(--po-motion-duration\) var\(--po-motion-ease\)/.test(css), "chevron rotates with tokenised transition only when motion is allowed");
+  ok(/@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.po-history-chevron\s*\{[^}]*transition:\s*none !important/.test(css), "reduced motion disables chevron animation");
+  ok(!/\.po-terminal-prompt\s*\{/.test(css), "obsolete terminal prompt styles removed");
+  ok(/\.po-panel-heading\s*\{[^}]*margin:\s*0/.test(css), "history heading wrapper has no extra margin");
+  ok(/\.po-history-toggle:hover\s*\{\s*background-color:\s*var\(--po-surface-raised\)/.test(css), "history header hover uses Halcyon raised surface");
+}
 
 console.log(`OK Power Outages Card ${I.VERSION}: ${assertions} functional assertions passed`);

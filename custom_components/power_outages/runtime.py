@@ -9,6 +9,7 @@ minimum reserve and conversion efficiency, and the current load.
 from __future__ import annotations
 
 import math
+from datetime import UTC, datetime
 from typing import Any
 
 RUNTIME_STATUS_OK = "ok"
@@ -17,6 +18,13 @@ RUNTIME_STATUS_UNAVAILABLE = "unavailable"
 RUNTIME_STATUS_INVALID_UNIT = "invalid_unit"
 RUNTIME_STATUS_INVALID_VALUE = "invalid_value"
 RUNTIME_STATUS_NO_LOAD = "no_load"
+RUNTIME_STATUS_DISABLED = "disabled"
+RUNTIME_STATUS_STALE = "stale"
+
+# Live power/SOC inputs older than this are not trusted for an estimate.
+# Home Assistant refreshes last_reported on every coordinator write, even when
+# the numeric state itself did not change.
+MAX_RUNTIME_INPUT_AGE_SECONDS = 300.0
 
 RUNTIME_UNIT_SECONDS: dict[str, float] = {
     "s": 1.0,
@@ -59,7 +67,50 @@ def _unit(value: str | None) -> str | None:
     return text or None
 
 
-def runtime_from_entity(value: Any, unit: str | None) -> tuple[int | None, str]:
+def _timestamp(value: Any) -> float | None:
+    """Return a POSIX timestamp for a datetime, number or ISO string."""
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, datetime):
+        moment = value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+        return moment.timestamp()
+    if isinstance(value, int | float):
+        number = float(value)
+        return number if math.isfinite(number) else None
+    text = str(value).strip()
+    if not text:
+        return None
+    try:
+        moment = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    return moment.timestamp()
+
+
+def is_stale(
+    reported_at: Any,
+    now: Any,
+    *,
+    max_age_seconds: float = MAX_RUNTIME_INPUT_AGE_SECONDS,
+) -> bool:
+    """Return True when an entity report is older than the accepted age."""
+    reported = _timestamp(reported_at)
+    current = _timestamp(now)
+    if reported is None or current is None:
+        return False
+    return current - reported > max_age_seconds
+
+
+def runtime_from_entity(
+    value: Any,
+    unit: str | None,
+    *,
+    reported_at: Any = None,
+    now: Any = None,
+    max_age_seconds: float = MAX_RUNTIME_INPUT_AGE_SECONDS,
+) -> tuple[int | None, str]:
     """Convert an existing runtime sensor value to whole seconds."""
     number = parse_state_number(value)
     if number is None:
@@ -69,6 +120,8 @@ def runtime_from_entity(value: Any, unit: str | None) -> tuple[int | None, str]:
         return None, RUNTIME_STATUS_INVALID_UNIT
     if number < 0:
         return None, RUNTIME_STATUS_INVALID_VALUE
+    if is_stale(reported_at, now, max_age_seconds=max_age_seconds):
+        return None, RUNTIME_STATUS_STALE
     seconds = number * factor
     if not math.isfinite(seconds):
         return None, RUNTIME_STATUS_INVALID_VALUE
@@ -109,6 +162,10 @@ def estimate_runtime(
     capacity_kwh: float | None,
     min_soc_percent: float | None = None,
     efficiency_percent: float | None = None,
+    load_reported_at: Any = None,
+    soc_reported_at: Any = None,
+    now: Any = None,
+    max_age_seconds: float = MAX_RUNTIME_INPUT_AGE_SECONDS,
 ) -> dict[str, Any]:
     """Estimate the remaining hold-up time from stored energy and current load.
 
@@ -164,6 +221,12 @@ def estimate_runtime(
         result["status"] = soc_status
         return result
     result["soc_percent"] = soc
+
+    if is_stale(load_reported_at, now, max_age_seconds=max_age_seconds) or is_stale(
+        soc_reported_at, now, max_age_seconds=max_age_seconds
+    ):
+        result["status"] = RUNTIME_STATUS_STALE
+        return result
 
     if load_watts == 0:
         result["status"] = RUNTIME_STATUS_NO_LOAD

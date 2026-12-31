@@ -1,7 +1,7 @@
 /* Power Outages Card — dedicated read-only Lovelace card for the Power Outages integration.
  * Visual layer follows Halcyon tokens when a theme provides them and keeps complete
  * Home Assistant / local fallbacks. No runtime dependencies, network calls or service calls. */
-const CARD_VERSION = "2.0.0";
+const CARD_VERSION = "2.0.1";
 const CARD_TYPE = "power-outages-card";
 const EDITOR_TYPE = "power-outages-card-editor";
 const STYLE = "__PO_STYLES__";
@@ -176,6 +176,12 @@ const ICONS = {
   alert: '<path d="M12 3 2.5 20h19L12 3Z"/><path d="M12 9v5M12 17.5v.5"/>',
 };
 
+// Material Design Icons shipped with Home Assistant (mdi:history, mdi:chevron-down).
+const MDI_ICONS = {
+  "mdi:history": "M13.5,8H12V13L16.28,15.54L17,14.33L13.5,12.25V8M13,3A9,9 0 0,0 4,12H1L4.96,16.03L9,12H6A7,7 0 0,1 13,5A7,7 0 0,1 20,12A7,7 0 0,1 13,19C11.07,19 9.32,18.21 8.06,16.94L6.64,18.36C8.27,20 10.5,21 13,21A9,9 0 0,0 22,12A9,9 0 0,0 13,3",
+  "mdi:chevron-down": "M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z",
+};
+
 function normalizeLanguage(value) {
   if (typeof value !== "string") return null;
   const lower = value.trim().toLowerCase();
@@ -317,12 +323,16 @@ function timestampStringFromState(state) {
 function readRuntime(hass, entities) {
   const state = stateOf(hass, entities, "battery_runtime");
   if (!state) {
-    return { present: false, available: false, status: "missing", source: "none", seconds: null };
+    return { present: false, visible: true, disabled: false, available: false, status: "missing", source: "none", mode: "", seconds: null };
   }
   const attrs = state.attributes || {};
   const status = typeof attrs.status === "string" ? attrs.status : "";
+  const mode = typeof attrs.mode === "string" ? attrs.mode : "";
   let source = typeof attrs.source === "string" ? attrs.source : "";
   if (!source) source = attrs.estimate === true ? "estimate" : "none";
+  if (status === "disabled" || mode === "disabled" || attrs.enabled === false) {
+    return { present: true, visible: false, disabled: true, available: false, status: "disabled", source: "none", mode: "disabled", seconds: null };
+  }
   let seconds = numberFromState(state);
   const usable = seconds !== null && seconds >= 0
     && (status === "ok" || status === "")
@@ -334,9 +344,12 @@ function readRuntime(hass, entities) {
   }
   return {
     present: true,
+    visible: true,
+    disabled: false,
     available: usable,
     status: usable ? "ok" : (status || "unavailable"),
     source: usable ? source : (source || "none"),
+    mode,
     seconds,
   };
 }
@@ -687,13 +700,30 @@ function buildViewModel(model, config, lang, timeZone, now) {
     };
   }
 
-  const runtimeData = model.runtime || { available: false, status: "missing", source: "none", seconds: null };
+  const runtimeData = model.runtime || { visible: true, available: false, status: "missing", source: "none", mode: "", seconds: null };
   let runtime;
-  if (runtimeData.available) {
+  if (runtimeData.visible === false) {
     runtime = {
+      visible: false,
+      available: false,
+      state: "disabled",
+      source: "none",
+      mode: "disabled",
+      estimate: false,
+      tag: "",
+      parts: null,
+      text: "—",
+      message: "",
+      seconds: null,
+    };
+  } else if (runtimeData.available) {
+    runtime = {
+      visible: true,
       available: true,
       state: "ok",
       source: runtimeData.source || "none",
+      mode: runtimeData.mode || "",
+      estimate: runtimeData.source === "estimate",
       tag: runtimeData.source === "estimate" ? s.runtime_estimate_tag : "",
       parts: clockParts(runtimeData.seconds, lang),
       text: formatHms(runtimeData.seconds),
@@ -702,9 +732,12 @@ function buildViewModel(model, config, lang, timeZone, now) {
     };
   } else {
     runtime = {
+      visible: true,
       available: false,
       state: runtimeData.status || "unavailable",
       source: runtimeData.source || "none",
+      mode: runtimeData.mode || "",
+      estimate: runtimeData.source === "estimate",
       tag: "",
       parts: null,
       text: "—",
@@ -852,6 +885,13 @@ function iconSvg(name, className) {
   return `<svg${cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${body}</svg>`;
 }
 
+function mdiIcon(name, className) {
+  const body = MDI_ICONS[name];
+  if (!body) return "";
+  const cls = className ? ` class="${className}"` : "";
+  return `<svg${cls} data-icon="${name}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="${body}"/></svg>`;
+}
+
 function renderClock(parts, className, label) {
   if (!Array.isArray(parts) || parts.length !== 3) return "";
   const text = parts.map((part) => part.digits).join(":");
@@ -866,7 +906,7 @@ function renderClock(parts, className, label) {
     + "</span>";
 }
 
-function renderMarkup(vm, config) {
+function renderMarkup(vm, config, historyExpanded = true) {
   void config;
   const s = STRINGS[vm.language] || STRINGS.en;
   const cardClass = `po-card${vm.compact ? " po-card--compact" : ""}`;
@@ -894,15 +934,17 @@ function renderMarkup(vm, config) {
     + `<span class="po-tile-sub">${escapeHtml(vm.status.sub)}</span></article>`
     + "</section>";
 
-  const runtimeActive = vm.runtime.available;
+  const runtimeActive = vm.runtime.visible && vm.runtime.available;
   const runtimeHead = `<span class="po-tile-head">${iconSvg("timer", "po-tile-icon")}<span class="po-tile-name">${escapeHtml(s.runtime_label)}</span>`
     + (vm.runtime.tag ? `<span class="po-runtime-tag">${escapeHtml(vm.runtime.tag)}</span>` : "")
     + "</span>";
   const runtimeBody = runtimeActive
     ? renderClock(vm.runtime.parts, "po-runtime-clock", vm.runtime.text)
     : `<span class="po-runtime-empty">—</span><span class="po-runtime-message">${escapeHtml(vm.runtime.message)}</span>`;
-  const runtime = `<article class="po-tile po-runtime-tile${runtimeActive ? " po-tile--active" : ""}" data-role="battery-runtime" data-state="${escapeHtml(vm.runtime.state)}" data-active="${runtimeActive ? "true" : "false"}" data-source="${escapeHtml(vm.runtime.source)}" aria-label="${escapeHtml(s.runtime_aria)}: ${escapeHtml(runtimeActive ? vm.runtime.text : vm.runtime.message)}">`
-    + runtimeHead + runtimeBody + "</article>";
+  const runtime = vm.runtime.visible
+    ? `<article class="po-tile po-runtime-tile${runtimeActive ? " po-tile--active" : ""}" data-role="battery-runtime" data-state="${escapeHtml(vm.runtime.state)}" data-active="${runtimeActive ? "true" : "false"}" data-source="${escapeHtml(vm.runtime.source)}" data-mode="${escapeHtml(vm.runtime.mode || "")}" data-estimate="${vm.runtime.estimate ? "true" : "false"}" aria-label="${escapeHtml(s.runtime_aria)}: ${escapeHtml(runtimeActive ? vm.runtime.text : vm.runtime.message)}">`
+      + runtimeHead + runtimeBody + "</article>"
+    : "";
 
   let history = "";
   if (vm.history.visible) {
@@ -922,12 +964,18 @@ function renderMarkup(vm, config) {
     const body = vm.history.rows.length
       ? `<div class="po-event-list" role="list" aria-label="${escapeHtml(s.history_title)}">${events}</div>`
       : `<p class="po-empty">${escapeHtml(vm.history.emptyText)}</p>`;
+    const expanded = historyExpanded !== false;
+    const more = vm.history.moreText ? `<p class="po-more">${escapeHtml(vm.history.moreText)}</p>` : "";
     history = `<section class="po-section po-history" aria-labelledby="po-history-title">`
-      + '<div class="po-panel">'
-      + `<div class="po-panel-head"><span class="po-terminal-prompt" aria-hidden="true">&gt;_</span><h3 class="po-panel-title" id="po-history-title">${escapeHtml(s.history_title)}</h3></div>`
-      + `<div class="po-terminal">${body}</div>`
+      + `<div class="po-panel" data-expanded="${expanded ? "true" : "false"}">`
+      + '<h3 class="po-panel-heading"><button type="button" class="po-panel-head po-history-toggle" data-action="toggle-history" aria-expanded="'
+      + (expanded ? "true" : "false") + '" aria-controls="po-history-body">'
+      + `<span class="po-history-icon">${mdiIcon("mdi:history", "po-history-icon-svg")}</span>`
+      + `<span class="po-panel-title" id="po-history-title">${escapeHtml(s.history_title)}</span>`
+      + `<span class="po-history-chevron">${mdiIcon("mdi:chevron-down", "po-history-chevron-svg")}</span>`
+      + "</button></h3>"
+      + `<div class="po-terminal" id="po-history-body" role="region" aria-labelledby="po-history-title"${expanded ? "" : " hidden"}>${body}${more}</div>`
       + "</div>"
-      + (vm.history.moreText ? `<p class="po-more">${escapeHtml(vm.history.moreText)}</p>` : "")
       + "</section>";
   }
 
@@ -1004,6 +1052,7 @@ class PowerOutagesCard extends HTMLElement {
     this._signature = "";
     this._rendered = false;
     this._viewModel = null;
+    this._historyExpanded = true;
   }
 
   static get version() {
@@ -1054,7 +1103,9 @@ class PowerOutagesCard extends HTMLElement {
   getCardSize() {
     if (!this._viewModel || !this._viewModel.found) return 6;
     let rows = 0;
-    if (this._viewModel.history.visible) rows = this._viewModel.history.rows.length;
+    if (this._viewModel.history.visible && this._historyExpanded) {
+      rows = this._viewModel.history.rows.length;
+    }
     return Math.max(8, 10 + Math.ceil(rows * 1.4));
   }
 
@@ -1070,8 +1121,21 @@ class PowerOutagesCard extends HTMLElement {
     this._signature = signature;
     const model = readMonitorState(this._hass, this._config);
     this._viewModel = buildViewModel(model, this._config, lang, readTimeZone(this._hass), new Date());
-    this.shadowRoot.innerHTML = `<style>${STYLE}</style>${renderMarkup(this._viewModel, this._config)}`;
+    this.shadowRoot.innerHTML = `<style>${STYLE}</style>${renderMarkup(this._viewModel, this._config, this._historyExpanded)}`;
+    const toggle = this.shadowRoot.querySelector("[data-action='toggle-history']");
+    if (toggle) toggle.addEventListener("click", () => this._toggleHistory());
     this._rendered = true;
+  }
+
+  _toggleHistory() {
+    const next = !this._historyExpanded;
+    this._historyExpanded = next;
+    const panel = this.shadowRoot.querySelector(".po-panel");
+    const toggle = this.shadowRoot.querySelector("[data-action='toggle-history']");
+    const body = this.shadowRoot.querySelector("#po-history-body");
+    if (panel) panel.setAttribute("data-expanded", next ? "true" : "false");
+    if (toggle) toggle.setAttribute("aria-expanded", next ? "true" : "false");
+    if (body) body.hidden = !next;
   }
 }
 
@@ -1164,6 +1228,8 @@ const INTERNALS = {
   ROLE_KEYS,
   STRINGS,
   ICONS,
+  MDI_ICONS,
+  mdiIcon,
   normalizeLanguage,
   resolveLanguage,
   t,

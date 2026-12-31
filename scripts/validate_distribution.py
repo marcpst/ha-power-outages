@@ -30,6 +30,8 @@ REQUIRED_FILES = (
     "docs/release-notes/1.1.0.pl.md",
     "docs/release-notes/2.0.0.en.md",
     "docs/release-notes/2.0.0.pl.md",
+    "docs/release-notes/2.0.1.en.md",
+    "docs/release-notes/2.0.1.pl.md",
     ".github/workflows/ci.yml",
     "src/power-outages-card.js",
     "src/power-outages-card.css",
@@ -50,6 +52,7 @@ REQUIRED_MODULES = (
     "config_flow.py",
     "const.py",
     "diagnostics.py",
+    "discovery.py",
     "entity.py",
     "frontend.py",
     "manager.py",
@@ -301,23 +304,36 @@ def main() -> None:
         "grid_available",
     }
     assert entity_keys == expected_entities, "translated entity keys match implemented entities"
+    runtime_step_fields = {
+        "runtime_sensor": ("runtime_entity",),
+        "runtime_load": ("load_power_entity",),
+        "runtime_battery": ("battery_soc_entity", "battery_capacity_kwh"),
+        "runtime_calculation": ("battery_min_soc", "battery_efficiency"),
+    }
     for category in ("config", "options"):
-        step = strings[category]["step"]["user" if category == "config" else "init"]
-        for field_name in (
-            "runtime_entity",
-            "load_power_entity",
-            "battery_soc_entity",
-            "battery_capacity_kwh",
-            "battery_min_soc",
-            "battery_efficiency",
-        ):
-            assert field_name in step["data"], (
-                f"{category} translates battery runtime field {field_name}"
+        first_step_name = "user" if category == "config" else "init"
+        first_step = strings[category]["step"][first_step_name]
+        assert "battery_runtime_mode" in first_step["data"], (
+            f"{category} translates battery runtime mode"
+        )
+        assert "battery_runtime_mode" in first_step["data_description"], (
+            f"{category} describes battery runtime mode"
+        )
+        for step_name, fields in runtime_step_fields.items():
+            step = strings[category]["step"].get(step_name)
+            assert isinstance(step, dict), f"{category} has step {step_name}"
+            assert step.get("title") and step.get("description"), (
+                f"{category} step {step_name} has title and description"
             )
-            assert field_name in step["data_description"], (
-                f"{category} describes battery runtime field {field_name}"
-            )
+            for field_name in fields:
+                assert field_name in step["data"], (
+                    f"{category} step {step_name} translates {field_name}"
+                )
+                assert field_name in step["data_description"], (
+                    f"{category} step {step_name} describes {field_name}"
+                )
         for error_key in (
+            "invalid_mode",
             "invalid_unit",
             "invalid_value",
             "invalid_capacity",
@@ -326,11 +342,43 @@ def main() -> None:
         ):
             assert error_key in strings[category]["error"], f"{category} error {error_key}"
         for language in ("en", "pl"):
-            translated_step = load(PACKAGE / "translations" / f"{language}.json")[category]
-            for field_name in step["data"]:
-                assert translated_step["step"]["user" if category == "config" else "init"][
-                    "data"
-                ].get(field_name), f"{category} {language} label {field_name}"
+            translated = load(PACKAGE / "translations" / f"{language}.json")[category]
+            translated_first = translated["step"][first_step_name]
+            for field_name in first_step["data"]:
+                assert translated_first["data"].get(field_name), (
+                    f"{category} {language} label {field_name}"
+                )
+            for step_name, fields in runtime_step_fields.items():
+                translated_step = translated["step"].get(step_name, {})
+                assert translated_step.get("title") and translated_step.get("description"), (
+                    f"{category} {language} step {step_name} localized"
+                )
+                for field_name in fields:
+                    assert translated_step.get("data", {}).get(field_name), (
+                        f"{category} {language} step {step_name} label {field_name}"
+                    )
+                    assert translated_step.get("data_description", {}).get(field_name), (
+                        f"{category} {language} step {step_name} description {field_name}"
+                    )
+    selector_options = (
+        strings.get("selector", {}).get("battery_runtime_mode", {}).get("options", {})
+    )
+    assert set(selector_options) == {"sensor", "estimate", "disabled"}, (
+        "battery runtime mode selector options"
+    )
+    for language in ("en", "pl"):
+        translated_selector = (
+            load(PACKAGE / "translations" / f"{language}.json")
+            .get("selector", {})
+            .get("battery_runtime_mode", {})
+            .get("options", {})
+        )
+        assert set(translated_selector) == {"sensor", "estimate", "disabled"}, (
+            f"battery runtime mode selector {language}"
+        )
+        assert all(str(value).strip() for value in translated_selector.values()), (
+            f"battery runtime mode selector {language} labels"
+        )
     for service in SERVICE_NAMES:
         assert service in strings["services"], f"service translation present: {service}"
         for field in ("name", "description"):
@@ -424,6 +472,10 @@ def main() -> None:
         "CREDITS.md",
         "battery_runtime",
         "estimate_runtime(",
+        "battery_runtime_mode",
+        "Deye",
+        "Load Power",
+        "stale",
         "20 sensors",
         "Options Flow",
         "no_load",
@@ -438,6 +490,7 @@ def main() -> None:
         "## Rollback",
         "## Notification changes in 1.1.0",
         "## Changes in 2.0.0",
+        "## Changes in 2.0.1",
     ):
         assert section in migration, f"migration guide section: {section}"
     assert "1.0.0" not in migration, "migration guide does not describe stale version as current"
@@ -449,7 +502,7 @@ def main() -> None:
         assert HALCYON_REPO in notes and MAIN_SCREENSHOT.split("docs/", 1)[1] in notes, (
             f"{language} release notes credit Halcyon and link screenshot"
         )
-        assert "644" in notes and "23" in notes, f"{language} release notes test summary"
+        assert "736" in notes and "23" in notes, f"{language} release notes test summary"
         assert f"v{version}" in notes, f"{language} release notes link release"
     for markdown in (
         "README.md",
@@ -461,6 +514,8 @@ def main() -> None:
         "docs/release-notes/1.1.0.pl.md",
         "docs/release-notes/2.0.0.en.md",
         "docs/release-notes/2.0.0.pl.md",
+        "docs/release-notes/2.0.1.en.md",
+        "docs/release-notes/2.0.1.pl.md",
     ):
         check_local_markdown_links(markdown)
     for screenshot in (MAIN_SCREENSHOT, FALLBACK_SCREENSHOT):

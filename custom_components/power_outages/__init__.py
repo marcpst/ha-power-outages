@@ -15,18 +15,20 @@ from .const import (
     CONF_BATTERY_CAPACITY_KWH,
     CONF_BATTERY_EFFICIENCY,
     CONF_BATTERY_MIN_SOC,
+    CONF_BATTERY_RUNTIME_MODE,
     CONF_BATTERY_SOC_ENTITY,
     CONF_LOAD_POWER_ENTITY,
     CONF_RUNTIME_ENTITY,
     CONFIG_ENTRY_MINOR_VERSION,
     CONFIG_ENTRY_VERSION,
+    DEFAULT_BATTERY_RUNTIME_MODE,
     DOMAIN,
 )
 from .frontend import (
     async_register_frontend,
     async_schedule_frontend_registration,
 )
-from .manager import OutageManager
+from .manager import OutageManager, infer_runtime_mode
 from .services import async_register_services
 
 PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.BINARY_SENSOR]
@@ -40,6 +42,7 @@ __all__ = [
 ]
 
 _RUNTIME_DEFAULTS: dict[str, object] = {
+    CONF_BATTERY_RUNTIME_MODE: DEFAULT_BATTERY_RUNTIME_MODE,
     CONF_RUNTIME_ENTITY: "",
     CONF_LOAD_POWER_ENTITY: "",
     CONF_BATTERY_SOC_ENTITY: "",
@@ -50,13 +53,21 @@ _RUNTIME_DEFAULTS: dict[str, object] = {
 
 
 async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Backfill battery runtime options added in 2.0.0."""
+    """Backfill battery runtime options and infer the mode for older entries.
+
+    Pre-2.0.1 entries had no explicit mode. A configured runtime sensor maps to
+    ``sensor``, any estimate input maps to ``estimate`` and an untouched entry
+    maps to ``disabled`` (no tile, no subscriptions, no computations).
+    """
     if entry.version != CONFIG_ENTRY_VERSION:
         return False
     if entry.minor_version < CONFIG_ENTRY_MINOR_VERSION:
+        merged = {**entry.data, **entry.options}
         data = dict(entry.data)
         for key, default in _RUNTIME_DEFAULTS.items():
             data.setdefault(key, default)
+        if not merged.get(CONF_BATTERY_RUNTIME_MODE):
+            data[CONF_BATTERY_RUNTIME_MODE] = infer_runtime_mode(merged)
         hass.config_entries.async_update_entry(
             entry, data=data, minor_version=CONFIG_ENTRY_MINOR_VERSION
         )

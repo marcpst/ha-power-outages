@@ -317,7 +317,12 @@ async def test_notifications_can_be_disabled_in_options(hass: HomeAssistant, fre
     result = await hass.config_entries.options.async_init(entry.entry_id)
     configured = await hass.config_entries.options.async_configure(
         result["flow_id"],
-        user_input={"grid_entity": GRID, "backup_entity": BACKUP},
+        user_input={
+            "grid_entity": GRID,
+            "backup_entity": BACKUP,
+            "notify_service": "",
+            "battery_runtime_mode": "disabled",
+        },
     )
     assert configured["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()

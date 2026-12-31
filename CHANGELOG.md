@@ -4,6 +4,64 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## 2.0.1 — 2026-12-31
+
+UI polish for the header and „Ostatnie awarie” section, explicit runtime modes with conservative
+Deye entity detection, stale-data protection and a fully disableable hold-up time feature.
+
+### Added
+
+- Explicit `battery_runtime_mode` (`sensor` / `estimate` / `disabled`) in setup and Options Flow,
+  with a matching dropdown selector in English and Polish. `disabled` hides the card tile, skips
+  runtime subscriptions, freshness timers and calculations, and emits no runtime warnings or
+  logs. Hidden values from another mode are preserved for later switching but ignored.
+- Mode-aware flow steps and validation: `runtime_sensor` for an existing runtime sensor,
+  `runtime_load` for instantaneous home load, `runtime_battery` for SOC and usable kWh capacity,
+  `runtime_calculation` for reserve and efficiency. Every field and step has a short localized
+  label/description; irrelevant fields are not shown.
+- Conservative Deye/Solarman discovery (`discovery.py`): proposes the combined
+  `sensor.deye_falownik_load_power` (W/kW, `power`, `measurement`) and primary
+  `sensor.deye_falownik_battery` (%, `battery`, `measurement`) only when unambiguous, never
+  cumulative kWh energy, grid import, UPS output, phase power, pack-only SOC or multi-inverter
+  candidates. Proposals are initial values only and all can be changed; usable kWh capacity is
+  never guessed.
+- Freshness checks: live load/SOC and runtime sensor reports older than 5 minutes produce status
+  `stale` and no value; a timer notifies listeners when inputs expire and fresh reports restore
+  the estimate.
+- `sensor.power_outages_battery_runtime` attributes `mode` and `enabled`, plus statuses
+  `disabled` and `stale`.
+- Card: clickable „Ostatnie awarie” header (`aria-expanded`, `aria-controls`, visible focus,
+  Enter/Space, native button) with an animated `mdi:chevron-down` that points up when collapsed;
+  `mdi:history` icon replaces the old `>_` prompt; header and body share one Halcyon surface;
+  collapse hides only the body and never refetches or loses loaded history; reduced motion
+  disables the rotation transition.
+
+### Changed
+
+- Header spacing now mirrors the real PowerWalker UPS header pattern with Halcyon spacing tokens
+  and Home Assistant fallbacks: header margins, title-to-pill gap, gap to the following section,
+  top-row padding/alignment and pill padding/margins, plus Halcyon circle geometry for dots.
+- Config entry minor version `2` → `3`: migrations infer `sensor` from a configured runtime
+  sensor (priority preserved), `estimate` from existing estimate inputs and `disabled` for
+  untouched entries (no permanent „Brak danych” tile).
+- Estimation documentation now states the exact formula/example (16 kWh, 80 % SOC, 10 % reserve,
+  95 % efficiency, 2 kW → 10.64 kWh → 05:19:12) and why Deye `Battery Capacity` (kWh) / Ah
+  values are not used as usable capacity or direct available energy.
+- Bumped integration, manifest and card versions to **2.0.1**.
+
+### Tests
+
+- Extended `tests/test_battery_runtime.py` with mode flows, disabled mode without computation or
+  logs, Deye discovery/ambiguity/energy-vs-power cases, per-step validation, Options Flow mode
+  switching, migration inference, stale inputs and the specification example.
+- Extended functional card tests to 574 assertions and the headless-Firefox suite to 736 rendered
+  combinations (23 token profiles, 8 synthetic states, 1280/820/520/380 px) plus real
+  Enter/Space and click disclosure interactions for Halcyon Modern Dark, HA Default Light and
+  HA Default Dark at all four widths; verifies header geometry, unified history surface, chevron
+  rotation, focus ring, preserved rows, disabled runtime tile absence and reduced-motion rule.
+
+[2.0.1]: https://github.com/marcpst/ha-power-outages/releases/tag/v2.0.1
+
 ## 2.0.0 — 2026-12-31
 
 Card rebuilt around PowerWalker UPS visual patterns with a battery hold-up time tile, estimated

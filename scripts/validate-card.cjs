@@ -37,6 +37,13 @@ for (const marker of [
   'data-role="battery-runtime"',
   'class="po-panel"',
   'class="po-terminal"',
+  'data-action="toggle-history"',
+  'aria-expanded="',
+  'aria-controls="po-history-body"',
+  'data-icon="${name}"',
+  'mdi:history',
+  'mdi:chevron-down',
+  'po-history-chevron',
   'class="po-event-times"',
   'po-event-duration',
   'class="po-availability"',
@@ -45,13 +52,14 @@ for (const marker of [
 ]) {
   check(source.includes(marker), `card renders ${marker}`);
 }
-for (const retired of ["po-brand", "po-subtitle", "po-status-strip", "po-meter", "source-pill", "grid-availability", "backup-power", "Dostępność sieci", "Zasilanie zapasowe", "Początek", "Koniec"]) {
+for (const retired of ["po-brand", "po-subtitle", "po-status-strip", "po-meter", "source-pill", "grid-availability", "backup-power", "po-terminal-prompt", "&gt;_", "Dostępność sieci", "Zasilanie zapasowe", "Początek", "Koniec"]) {
   check(!source.includes(retired), `retired card element removed: ${retired}`);
 }
 check(source.includes('power_pill_grid: "Praca z sieci"') && source.includes('power_pill_grid: "Running on grid"'), "grid operation pill strings in both languages");
 check(source.includes('runtime_label: "Czas podtrzymania"') && source.includes('runtime_label: "Backup runtime"'), "battery runtime tile label in both languages");
 check(source.includes('stat_last: "Ostatnio"') && source.includes('stat_average: "Średnio"') && source.includes('stat_total: "Łącznie"'), "Polish statistics labels");
 check(source.includes('runtime_no_load: "Brak obciążenia"') && source.includes('runtime_no_data: "Brak danych"'), "runtime empty-state messages");
+check(source.includes('status === "disabled"') && source.includes('vm.runtime.visible'), "disabled runtime mode hides the tile");
 check(source.includes("formatHms(") && source.includes("clockParts("), "HH:MM:SS clock formatting present");
 check(source.includes("calendarFor(") && source.includes("periodLabel(") && source.includes("Array.isArray(s.months)"), "dynamic month and year period labels");
 
@@ -70,7 +78,7 @@ for (const match of optionalUses) {
   const after = css.slice(match.index + match[0].length);
   check(/^\s*,/.test(after), `optional token lacks fallback: ${match[0]}var(...)`);
 }
-for (const token of ["--halcyon-surface", "--halcyon-surface-2", "--halcyon-surface-3", "--halcyon-bg-2", "--halcyon-hi", "--halcyon-text", "--halcyon-text-2", "--halcyon-ink", "--halcyon-strong", "--halcyon-faint", "--halcyon-muted", "--halcyon-line", "--halcyon-line-width", "--halcyon-accent", "--halcyon-accent-2", "--halcyon-accent-3", "--halcyon-accent-text", "--halcyon-on", "--halcyon-on-ink", "--halcyon-blue", "--halcyon-yellow", "--halcyon-red", "--halcyon-green", "--halcyon-warn-text", "--halcyon-font", "--halcyon-font-display", "--halcyon-number-font", "--halcyon-number-weight", "--halcyon-num-font", "--halcyon-num-weight", "--halcyon-num-spacing", "--halcyon-display-spacing", "--halcyon-label-font", "--halcyon-label-case", "--halcyon-label-spacing", "--halcyon-weight-shift", "--halcyon-pill", "--halcyon-round", "--halcyon-pad", "--halcyon-gap", "--halcyon-zoom", "--halcyon-blur", "--halcyon-card-shadow", "--halcyon-well-shadow", "--halcyon-tile-shadow", "--halcyon-on-shadow", "--hx-g"]) {
+for (const token of ["--halcyon-surface", "--halcyon-surface-2", "--halcyon-surface-3", "--halcyon-bg-2", "--halcyon-hi", "--halcyon-text", "--halcyon-text-2", "--halcyon-ink", "--halcyon-strong", "--halcyon-faint", "--halcyon-muted", "--halcyon-line", "--halcyon-line-width", "--halcyon-accent", "--halcyon-accent-2", "--halcyon-accent-3", "--halcyon-accent-text", "--halcyon-on", "--halcyon-on-ink", "--halcyon-blue", "--halcyon-yellow", "--halcyon-red", "--halcyon-green", "--halcyon-warn-text", "--halcyon-font", "--halcyon-font-display", "--halcyon-number-font", "--halcyon-number-weight", "--halcyon-num-font", "--halcyon-num-weight", "--halcyon-num-spacing", "--halcyon-display-spacing", "--halcyon-label-font", "--halcyon-label-case", "--halcyon-label-spacing", "--halcyon-weight-shift", "--halcyon-pill", "--halcyon-circle", "--halcyon-round", "--halcyon-pad", "--halcyon-gap", "--halcyon-zoom", "--halcyon-blur", "--halcyon-card-shadow", "--halcyon-well-shadow", "--halcyon-tile-shadow", "--halcyon-on-shadow", "--hx-g"]) {
   check(css.includes(`var(${token},`), `Halcyon token used with fallback: ${token}`);
 }
 check(/ha-card\.po-card[\s\S]*?container-type:\s*inline-size/.test(css), "card is a local query container");
@@ -84,6 +92,12 @@ check(/\.po-stats\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1f
 check(/\.po-tile--active\s*\{[^}]*background-color:\s*var\(--po-on\)[^}]*background-image:\s*var\(--po-active-gradient\)[^}]*box-shadow:\s*var\(--po-active-shadow\)[^}]*color:\s*var\(--po-on-ink\)/.test(css), "Halcyon active role drives highlighted tiles");
 check(/--po-on-ink:\s*var\(--halcyon-on-ink,\s*var\(--halcyon-ink,\s*var\(--text-primary-color,\s*var\(--po-ink\)\)\)\)/.test(css), "active ink falls back from Halcyon to HA text colour");
 check(/--po-live-dot:\s*var\(--halcyon-green,\s*var\(--success-color/.test(css), "green grid pill dot has a theme-aware fallback chain");
+check(/\.po-head\s*\{[^}]*margin:\s*0 0 calc\(clamp\(8px,\s*4\.1cqw,\s*12px\)\s*\*\s*var\(--halcyon-gap,\s*1\)\)/.test(css), "header bottom margin mirrors the PowerWalker UPS pattern");
+check(/\.po-top-row\s*\{[^}]*margin:\s*0 0 calc\(clamp\(10px,\s*4\.1cqw,\s*16px\)\s*\*\s*var\(--halcyon-gap,\s*1\)\)/.test(css), "header-to-content spacing mirrors the PowerWalker UPS pattern");
+check(/\.po-panel\s*\{[^}]*background:\s*var\(--po-surface-tile\)/.test(css) && /\.po-terminal\s*\{[^}]*background:\s*var\(--po-surface-tile\)/.test(css), "history header and body share one Halcyon surface token");
+check(/\.po-history-toggle:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--po-focus\)/.test(css), "history disclosure header has a visible focus ring");
+check(/\.po-history-toggle\[aria-expanded="false"\]\s*\.po-history-chevron\s*\{[^}]*rotate\(180deg\)/.test(css), "history chevron rotates to point up when collapsed");
+check(/\.po-history-chevron\s*\{[^}]*transition:\s*transform var\(--po-motion-duration\)/.test(css) && /prefers-reduced-motion:\s*reduce[\s\S]*?\.po-history-chevron\s*\{[^}]*transition:\s*none !important/.test(css), "history chevron animation respects reduced motion");
 check(/\.po-editor[^{]*:focus-visible|input:focus-visible|select:focus-visible|\.po-field input:focus-visible/.test(css), "theme-aware keyboard focus styles are defined");
 check(/\.po-tile:not\(\.po-tile--active\):hover|\.po-period:hover|--po-surface-raised/.test(css), "theme-aware hover styles are defined");
 check(/--po-fw-number:\s*calc\(var\(--halcyon-number-weight,\s*var\(--halcyon-num-weight/.test(css), "numeric weight reads Halcyon tokens with fallback");

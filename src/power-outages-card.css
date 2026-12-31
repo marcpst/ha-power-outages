@@ -80,6 +80,9 @@
   --po-radius-small: calc(var(--po-radius-tile) * 0.55);
   --po-radius-pill: calc(var(--halcyon-pill, 999px) * var(--halcyon-round, 1));
   --po-radius-badge: var(--ha-badge-border-radius, var(--po-radius-pill));
+  --po-radius-circle: var(--halcyon-circle, 50%);
+  --po-motion-duration: var(--ha-dialog-show-duration, 220ms);
+  --po-motion-ease: cubic-bezier(0.4, 0, 0.2, 1);
   --po-border-width: var(--halcyon-line-width, var(--ha-card-border-width, 1px));
   --po-card-shadow: var(--halcyon-card-shadow, var(--ha-card-box-shadow, none));
   --po-tile-shadow: var(--halcyon-tile-shadow, none);
@@ -133,14 +136,16 @@ ha-card.po-card {
 }
 
 /* Header: title left, then a row of independent status pills underneath. */
+/* Header mirrors the PowerWalker UPS card: title box, then a top row of pills. */
 .po-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: calc(clamp(6px, 3.1cqw, 12px) * var(--halcyon-gap, 1));
+  gap: calc(clamp(4px, 2.4cqw, 8px) * var(--halcyon-gap, 1)) calc(clamp(6px, 3.1cqw, 12px) * var(--halcyon-gap, 1));
   min-width: 0;
   min-height: 48px;
-  margin: 0 0 calc(clamp(4px, 2.4cqw, 8px) * var(--halcyon-gap, 1));
+  margin: 0 0 calc(clamp(8px, 4.1cqw, 12px) * var(--halcyon-gap, 1));
 }
 .po-title {
   margin: 0;
@@ -162,7 +167,9 @@ ha-card.po-card {
   gap: calc(clamp(2px, 1.3cqw, 8px) * var(--halcyon-gap, 1));
   flex-wrap: wrap;
   min-width: 0;
+  padding: 0;
   margin: 0 0 calc(clamp(10px, 4.1cqw, 16px) * var(--halcyon-gap, 1));
+  border-bottom: 0;
   font-size: calc(var(--po-fs-m) * 0.9285714286);
 }
 .po-pill {
@@ -173,6 +180,7 @@ ha-card.po-card {
   min-width: 0;
   max-width: 100%;
   padding: 0 calc(clamp(3px, 2.1cqw, 11px) * var(--halcyon-pad, 1));
+  margin: 0;
   border: 0;
   border-radius: var(--po-radius-pill);
   background: var(--po-surface-tile);
@@ -191,7 +199,7 @@ ha-card.po-card {
   flex: none;
   width: clamp(4px, 1.4cqw, 6px);
   height: clamp(4px, 1.4cqw, 6px);
-  border-radius: 50%;
+  border-radius: var(--po-radius-circle);
   background: var(--po-ink-muted);
 }
 .po-pill--ok .po-pill-dot { background: var(--po-live-dot); }
@@ -394,30 +402,59 @@ ha-card.po-card {
   text-transform: var(--po-label-case);
 }
 
-/* Recent outages: native diagnostics-style panel with a recessed terminal body. */
+/* Recent outages: one unified surface panel with an accessible disclosure header. */
 .po-panel {
   min-width: 0;
   border-radius: var(--po-radius-tile);
   background: var(--po-surface-tile);
   box-shadow: var(--po-tile-shadow);
 }
+.po-panel-heading {
+  margin: 0;
+  min-width: 0;
+  font: inherit;
+}
 .po-panel-head {
   display: flex;
   align-items: center;
   gap: calc(10px * var(--halcyon-gap, 1));
+  width: 100%;
   min-height: 56px;
   padding: calc(10px * var(--halcyon-pad, 1)) calc(14px * var(--halcyon-pad, 1));
-  border-radius: var(--po-radius-tile) var(--po-radius-tile) 0 0;
+  border: 0;
+  border-radius: var(--po-radius-tile);
+  background: var(--po-surface-tile);
   color: var(--po-ink-strong);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
-.po-terminal-prompt {
+.po-history-toggle[aria-expanded="true"] { border-radius: var(--po-radius-tile) var(--po-radius-tile) 0 0; }
+.po-history-toggle:focus-visible {
+  outline: 2px solid var(--po-focus);
+  outline-offset: 2px;
+}
+.po-history-icon,
+.po-history-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: none;
-  color: var(--po-accent-ink);
-  font-family: var(--po-font-code-role);
-  font-size: var(--po-fs-m);
-  font-weight: var(--po-fw-bold);
-  letter-spacing: -0.04em;
 }
+.po-history-icon { color: var(--po-accent-ink); }
+.po-history-icon svg { width: 19px; height: 19px; display: block; }
+.po-history-chevron {
+  width: 28px;
+  height: 28px;
+  margin-left: auto;
+  border-radius: var(--po-radius-circle);
+  background: var(--po-surface-raised);
+  color: var(--po-ink-strong);
+  box-shadow: var(--po-well-shadow);
+  transform: rotate(0deg);
+}
+.po-history-chevron svg { width: 18px; height: 18px; display: block; }
+.po-history-toggle[aria-expanded="false"] .po-history-chevron { transform: rotate(180deg); }
 .po-panel-title {
   margin: 0;
   flex: 1 1 auto;
@@ -435,7 +472,7 @@ ha-card.po-card {
   padding: calc(13px * var(--halcyon-pad, 1)) calc(10px * var(--halcyon-pad, 1)) calc(11px * var(--halcyon-pad, 1));
   border-top: var(--po-border-width) solid var(--po-line);
   border-radius: 0 0 var(--po-radius-tile) var(--po-radius-tile);
-  background: var(--po-surface-well);
+  background: var(--po-surface-tile);
   color: var(--po-ink-muted);
   font-family: var(--po-font-role);
   font-size: var(--po-fs-s);
@@ -825,6 +862,7 @@ ha-card.po-card {
   .po-period:hover,
   .po-stat:hover { background-color: var(--po-surface-raised); }
   .po-tile--active:hover { background-color: var(--po-active-hover); }
+  .po-history-toggle:hover { background-color: var(--po-surface-raised); }
   .po-event:hover { background-color: color-mix(in srgb, var(--po-hi) 5%, transparent); }
   .po-field input:hover,
   .po-field select:hover { border-color: var(--po-accent-hover); }
@@ -846,7 +884,6 @@ ha-card.po-card {
 }
 @container po-card (max-width: 300px) {
   .po-hero { grid-template-columns: minmax(0, 1fr); }
-  .po-top-row { margin-bottom: calc(10px * var(--halcyon-gap, 1)); }
   .po-tile { min-height: 112px; }
 }
 @container po-tile (max-width: 150px) {
@@ -890,6 +927,8 @@ ha-card.po-card {
     transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
   }
   .po-badge--ongoing .po-badge-dot { animation: po-pulse 1.8s ease-in-out infinite; }
+  .po-history-chevron { transition: transform var(--po-motion-duration) var(--po-motion-ease); }
+  .po-history-toggle { transition: background-color 160ms ease, border-radius 160ms ease; }
 }
 @media (prefers-reduced-motion: reduce) {
   .po-tile,
@@ -898,6 +937,8 @@ ha-card.po-card {
   .po-event,
   .po-field input,
   .po-field select { transition: none !important; }
+  .po-history-chevron { transition: none !important; }
+  .po-history-toggle { transition: none !important; }
   .po-badge--ongoing .po-badge-dot { animation: none !important; }
 }
 @keyframes po-pulse {

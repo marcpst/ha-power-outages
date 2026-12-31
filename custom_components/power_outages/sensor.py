@@ -398,11 +398,10 @@ class PowerOutagesUptimeSensor(PowerOutagesEntity, SensorEntity):
 
 
 class PowerOutagesBatteryRuntimeSensor(PowerOutagesEntity, SensorEntity):
-    """Estimated hold-up time of the home energy storage.
+    """Hold-up time of the home energy storage for the configured mode.
 
-    Uses an existing runtime sensor when one is configured; otherwise it
-    estimates the remaining time from state of charge, usable capacity,
-    optional reserve/efficiency and the current load.
+    Modes: an existing runtime sensor, an estimate from live load, SOC, usable
+    capacity and calculation parameters, or disabled (no value and no tile).
     """
 
     _attr_device_class = SensorDeviceClass.DURATION
@@ -428,6 +427,8 @@ class PowerOutagesBatteryRuntimeSensor(PowerOutagesEntity, SensorEntity):
             "source": runtime["source"],
             "status": runtime["status"],
             "estimate": runtime["source"] == "estimate",
+            "mode": runtime["mode"],
+            "enabled": runtime["enabled"],
         }
         for key in (
             "runtime_entity",

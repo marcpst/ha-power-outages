@@ -22,28 +22,62 @@
     "step": {
       "user": {
         "title": "Power Outages",
-        "description": "Monitor an existing mains-availability binary sensor (on = grid power present, off = outage). Optionally pick a backup-power binary sensor (on = house running from battery) and a notification service. You can also feed the hold-up time tile: point to an existing battery runtime sensor, or provide the home load power, battery state of charge and usable capacity so the integration estimates the remaining time. The integration only reads existing entities; it does not create source sensors.",
+        "description": "Monitor an existing mains-availability binary sensor (on = grid present, off = outage) and optionally a backup-power binary sensor and notification service. Choose the battery runtime mode: existing sensor, automatic estimate or disabled. The integration only reads existing entities and never creates source sensors.",
         "data": {
+          "battery_runtime_mode": "Battery runtime mode",
           "grid_entity": "Mains grid entity",
           "backup_entity": "Backup power entity (optional)",
-          "runtime_entity": "Battery runtime sensor (optional)",
-          "load_power_entity": "Home load power sensor (optional)",
-          "battery_soc_entity": "Battery state of charge sensor (optional)",
-          "battery_capacity_kwh": "Usable battery capacity (kWh, optional)",
-          "battery_min_soc": "Minimum SOC / reserve (%, optional)",
-          "battery_efficiency": "Conversion efficiency (%, optional)",
           "notify_service": "Notification service (optional)"
         },
         "data_description": {
+          "battery_runtime_mode": "Choose how the hold-up time tile gets its value: an existing runtime sensor, an automatic estimate from live load and battery data, or disabled (tile hidden, no runtime reads or calculations).",
           "grid_entity": "Existing binary sensor that is on while mains power is available and off during an outage.",
           "backup_entity": "Existing binary sensor that is on while the house runs from the battery or backup power. Together with the grid entity it determines the power source.",
-          "runtime_entity": "Existing sensor that already reports the hold-up time of the whole home. Units s, min, h and d are accepted. When set, it takes priority over the estimate.",
-          "load_power_entity": "Sensor with the current power drawn by the home in W or kW. Used only when no battery runtime sensor is configured.",
-          "battery_soc_entity": "Sensor with the battery state of charge in %. Used together with the load and usable capacity to estimate the hold-up time.",
-          "battery_capacity_kwh": "Usable energy capacity of the storage in kWh, as declared by its installer. The integration never guesses it.",
-          "battery_min_soc": "Lowest state of charge treated as reserve and excluded from the available energy. Leave empty for 0 %.",
-          "battery_efficiency": "Conversion efficiency in percent applied to the stored energy. Leave empty for 100 % (no conversion loss).",
           "notify_service": "Optional notify service name, for example notify.mobile_app_phone. Leave empty to disable push notifications from the integration."
+        }
+      },
+      "runtime_sensor": {
+        "title": "Existing runtime sensor",
+        "description": "Select a sensor that already reports the hold-up time of the whole home, not a single UPS or device. Only this field is needed in this mode.",
+        "data": {
+          "runtime_entity": "Battery runtime sensor"
+        },
+        "data_description": {
+          "runtime_entity": "Existing sensor with whole-home runtime. Units s, min, h and d are accepted. Its latest value is shown without recalculation; unavailable, invalid or stale data shows no value."
+        }
+      },
+      "runtime_load": {
+        "title": "Home load",
+        "description": "Select the sensor that reports the instantaneous active power consumed by the whole house. Cumulative energy in kWh and grid import are not a substitute for house load.",
+        "data": {
+          "load_power_entity": "Home load power sensor"
+        },
+        "data_description": {
+          "load_power_entity": "Sensor with current home load in W or kW. For a Deye inverter use the combined Load Power sensor; do not use Today Energy Import (kWh), Grid Power (includes battery charging) or Load UPS Power (backup output only)."
+        }
+      },
+      "runtime_battery": {
+        "title": "Battery storage",
+        "description": "State of charge and usable capacity of the storage. Capacity is never guessed: enter the usable kWh declared by the installer.",
+        "data": {
+          "battery_soc_entity": "Battery state of charge sensor",
+          "battery_capacity_kwh": "Usable battery capacity (kWh)"
+        },
+        "data_description": {
+          "battery_soc_entity": "Sensor with the battery state of charge in %. For a Deye inverter the primary Battery SOC sensor is preferred over single battery-pack sensors. Data older than 5 minutes is treated as stale.",
+          "battery_capacity_kwh": "Usable energy capacity in kWh, greater than 0 and at most 1000. Enter it manually: Deye Ah values and its kWh capacity estimate (only calculated while charging or discharging) are not a reliable usable capacity."
+        }
+      },
+      "runtime_calculation": {
+        "title": "Calculation parameters",
+        "description": "Reserve and conversion efficiency used to calculate available energy. Empty fields mean 0 % reserve and 100 % efficiency.",
+        "data": {
+          "battery_min_soc": "Minimum SOC / reserve (%)",
+          "battery_efficiency": "Conversion efficiency (%)"
+        },
+        "data_description": {
+          "battery_min_soc": "Lowest state of charge treated as reserve and excluded from available energy. Enter 0 for no reserve; it is never inferred from inverter settings.",
+          "battery_efficiency": "Conversion efficiency in percent applied to usable energy, greater than 0 and at most 100. Enter 100 for no conversion loss."
         }
       }
     },
@@ -58,7 +92,8 @@
       "invalid_min_soc": "Enter a minimum SOC between 0 and 100 %.",
       "invalid_efficiency": "Enter a conversion efficiency greater than 0 and at most 100 %.",
       "invalid_notify_service": "Enter a valid notify service name such as notify.mobile_app_phone.",
-      "already_configured": "This grid entity is already monitored by another Power Outages entry."
+      "already_configured": "This grid entity is already monitored by another Power Outages entry.",
+      "invalid_mode": "Select a valid battery runtime mode."
     },
     "abort": {
       "already_configured": "This grid entity is already configured."
@@ -68,28 +103,62 @@
     "step": {
       "init": {
         "title": "Power Outages options",
-        "description": "Change the monitored entities, battery runtime inputs or notification target. Saving reloads the integration and keeps the outage archive.",
+        "description": "Change monitored entities, notification target and battery runtime mode. Saving reloads the integration and keeps the outage archive. Runtime details depend on the selected mode and appear only when needed.",
         "data": {
+          "battery_runtime_mode": "Battery runtime mode",
           "grid_entity": "Mains grid entity",
           "backup_entity": "Backup power entity (optional)",
-          "runtime_entity": "Battery runtime sensor (optional)",
-          "load_power_entity": "Home load power sensor (optional)",
-          "battery_soc_entity": "Battery state of charge sensor (optional)",
-          "battery_capacity_kwh": "Usable battery capacity (kWh, optional)",
-          "battery_min_soc": "Minimum SOC / reserve (%, optional)",
-          "battery_efficiency": "Conversion efficiency (%, optional)",
           "notify_service": "Notification service (optional)"
         },
         "data_description": {
+          "battery_runtime_mode": "Choose how the hold-up time tile gets its value: an existing runtime sensor, an automatic estimate from live load and battery data, or disabled (tile hidden, no runtime reads or calculations).",
           "grid_entity": "Existing binary sensor that is on while mains power is available and off during an outage.",
-          "backup_entity": "Existing binary sensor that is on while the house runs from the battery or backup power.",
-          "runtime_entity": "Existing sensor that already reports the hold-up time of the whole home. Units s, min, h and d are accepted. When set, it takes priority over the estimate.",
-          "load_power_entity": "Sensor with the current power drawn by the home in W or kW. Used only when no battery runtime sensor is configured.",
-          "battery_soc_entity": "Sensor with the battery state of charge in %. Used together with the load and usable capacity to estimate the hold-up time.",
-          "battery_capacity_kwh": "Usable energy capacity of the storage in kWh, as declared by its installer. The integration never guesses it.",
-          "battery_min_soc": "Lowest state of charge treated as reserve and excluded from the available energy. Leave empty for 0 %.",
-          "battery_efficiency": "Conversion efficiency in percent applied to the stored energy. Leave empty for 100 % (no conversion loss).",
-          "notify_service": "Optional notify service name, for example notify.mobile_app_phone. Leave empty to disable push notifications."
+          "backup_entity": "Existing binary sensor that is on while the house runs from the battery or backup power. Together with the grid entity it determines the power source.",
+          "notify_service": "Optional notify service name, for example notify.mobile_app_phone. Leave empty to disable push notifications from the integration."
+        }
+      },
+      "runtime_sensor": {
+        "title": "Existing runtime sensor",
+        "description": "Select a sensor that already reports the hold-up time of the whole home, not a single UPS or device. Only this field is needed in this mode.",
+        "data": {
+          "runtime_entity": "Battery runtime sensor"
+        },
+        "data_description": {
+          "runtime_entity": "Existing sensor with whole-home runtime. Units s, min, h and d are accepted. Its latest value is shown without recalculation; unavailable, invalid or stale data shows no value."
+        }
+      },
+      "runtime_load": {
+        "title": "Home load",
+        "description": "Select the sensor that reports the instantaneous active power consumed by the whole house. Cumulative energy in kWh and grid import are not a substitute for house load.",
+        "data": {
+          "load_power_entity": "Home load power sensor"
+        },
+        "data_description": {
+          "load_power_entity": "Sensor with current home load in W or kW. For a Deye inverter use the combined Load Power sensor; do not use Today Energy Import (kWh), Grid Power (includes battery charging) or Load UPS Power (backup output only)."
+        }
+      },
+      "runtime_battery": {
+        "title": "Battery storage",
+        "description": "State of charge and usable capacity of the storage. Capacity is never guessed: enter the usable kWh declared by the installer.",
+        "data": {
+          "battery_soc_entity": "Battery state of charge sensor",
+          "battery_capacity_kwh": "Usable battery capacity (kWh)"
+        },
+        "data_description": {
+          "battery_soc_entity": "Sensor with the battery state of charge in %. For a Deye inverter the primary Battery SOC sensor is preferred over single battery-pack sensors. Data older than 5 minutes is treated as stale.",
+          "battery_capacity_kwh": "Usable energy capacity in kWh, greater than 0 and at most 1000. Enter it manually: Deye Ah values and its kWh capacity estimate (only calculated while charging or discharging) are not a reliable usable capacity."
+        }
+      },
+      "runtime_calculation": {
+        "title": "Calculation parameters",
+        "description": "Reserve and conversion efficiency used to calculate available energy. Empty fields mean 0 % reserve and 100 % efficiency.",
+        "data": {
+          "battery_min_soc": "Minimum SOC / reserve (%)",
+          "battery_efficiency": "Conversion efficiency (%)"
+        },
+        "data_description": {
+          "battery_min_soc": "Lowest state of charge treated as reserve and excluded from available energy. Enter 0 for no reserve; it is never inferred from inverter settings.",
+          "battery_efficiency": "Conversion efficiency in percent applied to usable energy, greater than 0 and at most 100. Enter 100 for no conversion loss."
         }
       }
     },
@@ -104,7 +173,17 @@
       "invalid_min_soc": "Enter a minimum SOC between 0 and 100 %.",
       "invalid_efficiency": "Enter a conversion efficiency greater than 0 and at most 100 %.",
       "invalid_notify_service": "Enter a valid notify service name such as notify.mobile_app_phone.",
-      "already_configured": "This grid entity is already monitored by another Power Outages entry."
+      "already_configured": "This grid entity is already monitored by another Power Outages entry.",
+      "invalid_mode": "Select a valid battery runtime mode."
+    }
+  },
+  "selector": {
+    "battery_runtime_mode": {
+      "options": {
+        "sensor": "Existing runtime sensor",
+        "estimate": "Automatic estimate",
+        "disabled": "Disabled"
+      }
     }
   },
   "entity": {

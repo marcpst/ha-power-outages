@@ -22,28 +22,62 @@
     "step": {
       "user": {
         "title": "Power Outages",
-        "description": "Monitoruj istniejący binarny sensor dostępności sieci (on = sieć obecna, off = awaria). Opcjonalnie wskaż binarny sensor zasilania zapasowego (on = dom pracuje z magazynu) oraz usługę powiadomień. Możesz też zasilić kafelek czasu podtrzymania: wskaż istniejący sensor czasu podtrzymania albo podaj obciążenie domu, poziom naładowania magazynu i pojemność użytkową, aby integracja oszacowała pozostały czas. Integracja tylko odczytuje istniejące encje i nie tworzy sensorów źródłowych.",
+        "description": "Monitoruj istniejący binarny sensor dostępności sieci (on = sieć obecna, off = awaria), opcjonalnie binarny sensor zasilania zapasowego i usługę powiadomień. Wybierz tryb pracy czasu podtrzymania: istniejący sensor, automatyczne szacowanie lub wyłączenie. Integracja tylko odczytuje istniejące encje i nie tworzy sensorów źródłowych.",
         "data": {
+          "battery_runtime_mode": "Tryb pracy czasu podtrzymania",
           "grid_entity": "Encja sieci zasilającej",
           "backup_entity": "Encja zasilania zapasowego (opcjonalnie)",
-          "runtime_entity": "Sensor czasu podtrzymania (opcjonalnie)",
-          "load_power_entity": "Sensor obciążenia domu (opcjonalnie)",
-          "battery_soc_entity": "Sensor poziomu naładowania magazynu (opcjonalnie)",
-          "battery_capacity_kwh": "Pojemność użytkowa magazynu (kWh, opcjonalnie)",
-          "battery_min_soc": "Minimalny SOC / rezerwa (%, opcjonalnie)",
-          "battery_efficiency": "Sprawność konwersji (%, opcjonalnie)",
           "notify_service": "Usługa powiadomień (opcjonalnie)"
         },
         "data_description": {
+          "battery_runtime_mode": "Wybierz sposób wyznaczania czasu podtrzymania: istniejący sensor czasu podtrzymania, automatyczne szacowanie na podstawie bieżącego obciążenia i danych magazynu albo wyłączenie funkcji (kafelek ukryty, brak odczytów i obliczeń).",
           "grid_entity": "Istniejący binary_sensor, który ma stan on, gdy sieć jest dostępna, i off podczas awarii.",
           "backup_entity": "Istniejący binary_sensor, który ma stan on, gdy dom pracuje z baterii lub zasilania zapasowego. Razem z encją sieci określa źródło zasilania.",
-          "runtime_entity": "Istniejący sensor, który już podaje czas podtrzymania całego domu. Akceptowane jednostki: s, min, h i d. Jeśli jest ustawiony, ma pierwszeństwo przed szacowaniem.",
-          "load_power_entity": "Sensor bieżącej mocy pobieranej przez dom w W lub kW. Używany tylko wtedy, gdy nie wskazano sensora czasu podtrzymania.",
-          "battery_soc_entity": "Sensor poziomu naładowania magazynu w %. Używany razem z obciążeniem i pojemnością użytkową do oszacowania czasu podtrzymania.",
-          "battery_capacity_kwh": "Pojemność użytkowa magazynu w kWh podana przez instalatora. Integracja nigdy jej nie zgaduje.",
-          "battery_min_soc": "Najniższy poziom naładowania traktowany jako rezerwa i wyłączony z energii dostępnej. Pozostaw puste dla 0 %.",
-          "battery_efficiency": "Sprawność konwersji w procentach, stosowana do energii zmagazynowanej. Pozostaw puste dla 100 % (bez strat konwersji).",
           "notify_service": "Opcjonalna nazwa usługi notify, np. notify.mobile_app_phone. Pozostaw puste, aby wyłączyć powiadomienia push z integracji."
+        }
+      },
+      "runtime_sensor": {
+        "title": "Istniejący sensor czasu podtrzymania",
+        "description": "Wskaż sensor, który już podaje czas podtrzymania całego domu, a nie pojedynczego UPS-a ani urządzenia. W tym trybie potrzebne jest tylko to pole.",
+        "data": {
+          "runtime_entity": "Sensor czasu podtrzymania"
+        },
+        "data_description": {
+          "runtime_entity": "Istniejący sensor czasu podtrzymania całego domu. Akceptowane jednostki: s, min, h i d. Jego bieżąca wartość jest prezentowana bez przeliczania; brak danych, błąd lub nieaktualny odczyt daje brak wartości."
+        }
+      },
+      "runtime_load": {
+        "title": "Obciążenie domu",
+        "description": "Wskaż sensor bieżącej mocy czynnej pobieranej przez cały dom. Energia skumulowana w kWh ani import z sieci nie zastępują chwilowego obciążenia domu.",
+        "data": {
+          "load_power_entity": "Sensor obciążenia domu"
+        },
+        "data_description": {
+          "load_power_entity": "Sensor bieżącego obciążenia domu w W lub kW. Dla falownika Deye wybierz łączny sensor Load Power; nie używaj Today Energy Import (kWh), Grid Power (zawiera ładowanie baterii) ani Load UPS Power (tylko wyjście backup)."
+        }
+      },
+      "runtime_battery": {
+        "title": "Magazyn energii",
+        "description": "Stan naładowania i pojemność użytkowa magazynu. Pojemność nigdy nie jest zgadywana: wpisz użytkowe kWh podane przez instalatora.",
+        "data": {
+          "battery_soc_entity": "Sensor poziomu naładowania magazynu",
+          "battery_capacity_kwh": "Pojemność użytkowa magazynu (kWh)"
+        },
+        "data_description": {
+          "battery_soc_entity": "Sensor poziomu naładowania (SOC) w %. Dla falownika Deye preferowany jest główny sensor Battery SOC, a nie sensory pojedynczych modułów. Dane starsze niż 5 minut są uznawane za nieaktualne.",
+          "battery_capacity_kwh": "Pojemność użytkowa w kWh, większa od 0 i nie większa niż 1000. Wpisz ją ręcznie: wartości Deye w Ah oraz szacunek kWh (liczony tylko podczas ładowania lub rozładowania) nie są wiarygodną pojemnością użytkową."
+        }
+      },
+      "runtime_calculation": {
+        "title": "Parametry obliczeń",
+        "description": "Rezerwa i sprawność przetwarzania energii użyte do obliczenia energii dostępnej. Puste pola oznaczają rezerwę 0 % i sprawność 100 %.",
+        "data": {
+          "battery_min_soc": "Minimalny SOC / rezerwa (%)",
+          "battery_efficiency": "Sprawność przetwarzania energii (%)"
+        },
+        "data_description": {
+          "battery_min_soc": "Najniższy poziom naładowania traktowany jako rezerwa i wyłączony z energii dostępnej. Wpisz 0, aby nie uwzględniać rezerwy; nie jest ona odczytowywana z ustawień falownika.",
+          "battery_efficiency": "Sprawność przetwarzania energii w procentach, większa od 0 i nie większa niż 100. Wpisz 100, aby nie uwzględniać strat konwersji."
         }
       }
     },
@@ -58,7 +92,8 @@
       "invalid_min_soc": "Podaj minimalny SOC z zakresu od 0 do 100 %.",
       "invalid_efficiency": "Podaj sprawność konwersji większą od 0 i nie większą niż 100 %.",
       "invalid_notify_service": "Podaj poprawną nazwę usługi notify, np. notify.mobile_app_phone.",
-      "already_configured": "Ta encja sieci jest już monitorowana przez inny wpis Power Outages."
+      "already_configured": "Ta encja sieci jest już monitorowana przez inny wpis Power Outages.",
+      "invalid_mode": "Wybierz prawidłowy tryb pracy czasu podtrzymania."
     },
     "abort": {
       "already_configured": "Ta encja sieci jest już skonfigurowana."
@@ -68,28 +103,62 @@
     "step": {
       "init": {
         "title": "Opcje Power Outages",
-        "description": "Zmień monitorowane encje, dane czasu podtrzymania lub usługę powiadomień. Zapis przeładuje integrację i zachowa archiwum awarii.",
+        "description": "Zmień monitorowane encje, usługę powiadomień i tryb pracy czasu podtrzymania. Zapis przeładuje integrację i zachowa archiwum awarii. Szczegóły czasu podtrzymania zależą od wybranego trybu i pojawiają się tylko wtedy, gdy są potrzebne.",
         "data": {
+          "battery_runtime_mode": "Tryb pracy czasu podtrzymania",
           "grid_entity": "Encja sieci zasilającej",
           "backup_entity": "Encja zasilania zapasowego (opcjonalnie)",
-          "runtime_entity": "Sensor czasu podtrzymania (opcjonalnie)",
-          "load_power_entity": "Sensor obciążenia domu (opcjonalnie)",
-          "battery_soc_entity": "Sensor poziomu naładowania magazynu (opcjonalnie)",
-          "battery_capacity_kwh": "Pojemność użytkowa magazynu (kWh, opcjonalnie)",
-          "battery_min_soc": "Minimalny SOC / rezerwa (%, opcjonalnie)",
-          "battery_efficiency": "Sprawność konwersji (%, opcjonalnie)",
           "notify_service": "Usługa powiadomień (opcjonalnie)"
         },
         "data_description": {
+          "battery_runtime_mode": "Wybierz sposób wyznaczania czasu podtrzymania: istniejący sensor czasu podtrzymania, automatyczne szacowanie na podstawie bieżącego obciążenia i danych magazynu albo wyłączenie funkcji (kafelek ukryty, brak odczytów i obliczeń).",
           "grid_entity": "Istniejący binary_sensor, który ma stan on, gdy sieć jest dostępna, i off podczas awarii.",
-          "backup_entity": "Istniejący binary_sensor, który ma stan on, gdy dom pracuje z baterii lub zasilania zapasowego.",
-          "runtime_entity": "Istniejący sensor, który już podaje czas podtrzymania całego domu. Akceptowane jednostki: s, min, h i d. Jeśli jest ustawiony, ma pierwszeństwo przed szacowaniem.",
-          "load_power_entity": "Sensor bieżącej mocy pobieranej przez dom w W lub kW. Używany tylko wtedy, gdy nie wskazano sensora czasu podtrzymania.",
-          "battery_soc_entity": "Sensor poziomu naładowania magazynu w %. Używany razem z obciążeniem i pojemnością użytkową do oszacowania czasu podtrzymania.",
-          "battery_capacity_kwh": "Pojemność użytkowa magazynu w kWh podana przez instalatora. Integracja nigdy jej nie zgaduje.",
-          "battery_min_soc": "Najniższy poziom naładowania traktowany jako rezerwa i wyłączony z energii dostępnej. Pozostaw puste dla 0 %.",
-          "battery_efficiency": "Sprawność konwersji w procentach, stosowana do energii zmagazynowanej. Pozostaw puste dla 100 % (bez strat konwersji).",
-          "notify_service": "Opcjonalna nazwa usługi notify, np. notify.mobile_app_phone. Pozostaw puste, aby wyłączyć powiadomienia."
+          "backup_entity": "Istniejący binary_sensor, który ma stan on, gdy dom pracuje z baterii lub zasilania zapasowego. Razem z encją sieci określa źródło zasilania.",
+          "notify_service": "Opcjonalna nazwa usługi notify, np. notify.mobile_app_phone. Pozostaw puste, aby wyłączyć powiadomienia push z integracji."
+        }
+      },
+      "runtime_sensor": {
+        "title": "Istniejący sensor czasu podtrzymania",
+        "description": "Wskaż sensor, który już podaje czas podtrzymania całego domu, a nie pojedynczego UPS-a ani urządzenia. W tym trybie potrzebne jest tylko to pole.",
+        "data": {
+          "runtime_entity": "Sensor czasu podtrzymania"
+        },
+        "data_description": {
+          "runtime_entity": "Istniejący sensor czasu podtrzymania całego domu. Akceptowane jednostki: s, min, h i d. Jego bieżąca wartość jest prezentowana bez przeliczania; brak danych, błąd lub nieaktualny odczyt daje brak wartości."
+        }
+      },
+      "runtime_load": {
+        "title": "Obciążenie domu",
+        "description": "Wskaż sensor bieżącej mocy czynnej pobieranej przez cały dom. Energia skumulowana w kWh ani import z sieci nie zastępują chwilowego obciążenia domu.",
+        "data": {
+          "load_power_entity": "Sensor obciążenia domu"
+        },
+        "data_description": {
+          "load_power_entity": "Sensor bieżącego obciążenia domu w W lub kW. Dla falownika Deye wybierz łączny sensor Load Power; nie używaj Today Energy Import (kWh), Grid Power (zawiera ładowanie baterii) ani Load UPS Power (tylko wyjście backup)."
+        }
+      },
+      "runtime_battery": {
+        "title": "Magazyn energii",
+        "description": "Stan naładowania i pojemność użytkowa magazynu. Pojemność nigdy nie jest zgadywana: wpisz użytkowe kWh podane przez instalatora.",
+        "data": {
+          "battery_soc_entity": "Sensor poziomu naładowania magazynu",
+          "battery_capacity_kwh": "Pojemność użytkowa magazynu (kWh)"
+        },
+        "data_description": {
+          "battery_soc_entity": "Sensor poziomu naładowania (SOC) w %. Dla falownika Deye preferowany jest główny sensor Battery SOC, a nie sensory pojedynczych modułów. Dane starsze niż 5 minut są uznawane za nieaktualne.",
+          "battery_capacity_kwh": "Pojemność użytkowa w kWh, większa od 0 i nie większa niż 1000. Wpisz ją ręcznie: wartości Deye w Ah oraz szacunek kWh (liczony tylko podczas ładowania lub rozładowania) nie są wiarygodną pojemnością użytkową."
+        }
+      },
+      "runtime_calculation": {
+        "title": "Parametry obliczeń",
+        "description": "Rezerwa i sprawność przetwarzania energii użyte do obliczenia energii dostępnej. Puste pola oznaczają rezerwę 0 % i sprawność 100 %.",
+        "data": {
+          "battery_min_soc": "Minimalny SOC / rezerwa (%)",
+          "battery_efficiency": "Sprawność przetwarzania energii (%)"
+        },
+        "data_description": {
+          "battery_min_soc": "Najniższy poziom naładowania traktowany jako rezerwa i wyłączony z energii dostępnej. Wpisz 0, aby nie uwzględniać rezerwy; nie jest ona odczytowywana z ustawień falownika.",
+          "battery_efficiency": "Sprawność przetwarzania energii w procentach, większa od 0 i nie większa niż 100. Wpisz 100, aby nie uwzględniać strat konwersji."
         }
       }
     },
@@ -104,7 +173,17 @@
       "invalid_min_soc": "Podaj minimalny SOC z zakresu od 0 do 100 %.",
       "invalid_efficiency": "Podaj sprawność konwersji większą od 0 i nie większą niż 100 %.",
       "invalid_notify_service": "Podaj poprawną nazwę usługi notify, np. notify.mobile_app_phone.",
-      "already_configured": "Ta encja sieci jest już monitorowana przez inny wpis Power Outages."
+      "already_configured": "Ta encja sieci jest już monitorowana przez inny wpis Power Outages.",
+      "invalid_mode": "Wybierz prawidłowy tryb pracy czasu podtrzymania."
+    }
+  },
+  "selector": {
+    "battery_runtime_mode": {
+      "options": {
+        "sensor": "Istniejący sensor czasu podtrzymania",
+        "estimate": "Automatyczne obliczanie",
+        "disabled": "Wyłączone"
+      }
     }
   },
   "entity": {

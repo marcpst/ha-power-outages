@@ -1,7 +1,7 @@
 # Migrating from the legacy outage archive
 
 This short guide is for installations that used the earlier YAML/script outage solution. It
-maps that solution to the `power_outages` integration (current version **2.0.0**) and shows how
+maps that solution to the `power_outages` integration (current version **2.0.1**) and shows how
 to migrate without losing history or sending duplicate notifications. Examples use synthetic
 entity names; use your own entities in Home Assistant.
 
@@ -30,7 +30,7 @@ battery, UPS or relay and does not create template sensors or source sensors.
 
 Additional sensors added by the integration: `last_end`, `last_duration`, `count_today`,
 `time_today`, `count_total`, `time_total`, `uptime_today`, `uptime_month`, `uptime_year` and,
-since 2.0.0, `battery_runtime` (estimated hold-up time, see [TECHNICAL.md](TECHNICAL.md)).
+since 2.0.0 (modes added in 2.0.1), `battery_runtime` (estimated hold-up time, see [TECHNICAL.md](TECHNICAL.md)).
 `sensor.power_outages_history` exposes `total_events`, `total_seconds`, `total_hms`, `ongoing`,
 `ongoing_start`, `ongoing_start_local`, `ongoing_seconds`, `ongoing_hms`, `last_start`,
 `last_end`, `last_seconds`, `last_hms`, `last_status`, `month_count`, `month_seconds`,
@@ -80,7 +80,7 @@ Import is explicit and never changes the legacy files.
 
 ## Cutover
 
-1. Install version 2.0.0. Do the initial import while mains power is stable so both archives
+1. Install version 2.0.1. Do the initial import while mains power is stable so both archives
    start from the same state.
 2. In the shadow period keep legacy automations running. Confirm power source, grid
    availability, backup status, history totals and statistics look correct, and check that the
@@ -126,3 +126,28 @@ Home Assistant Companion `mobile_app_*` services; all other messages remain non-
   „Ostatnie awarie” panel, three availability tiles without progress bars and renamed outage
   statistics („Ostatnio”, „Średnio”, „Łącznie”). The backup-power pill, grid-availability section
   and the old „Sieć” header label were removed.
+
+## Changes in 2.0.1
+
+- The config entry is migrated automatically (minor version `2` → `3`). A 2.0.0 entry with a
+  configured runtime sensor keeps that sensor (`battery_runtime_mode: sensor`); an entry with
+  estimate inputs keeps estimating (`estimate`); an entry with no runtime configuration becomes
+  `disabled`, so its permanently empty „Brak danych” tile disappears until you enable the
+  feature in **Configure**. History, entity IDs, unique IDs, services and notifications are
+  unchanged and no integration re-add is needed.
+- **Configure** (Options Flow) now starts with the runtime mode and leads through only the
+  relevant steps: existing runtime sensor, or home load → battery storage → calculation
+  parameters. **Disabled** finishes immediately and hides all runtime settings. Unambiguous
+  Deye/Solarman load (`sensor.deye_falownik_load_power`) and primary battery SOC
+  (`sensor.deye_falownik_battery`) entities are proposed as initial values in the estimate
+  steps and can be changed; usable capacity in kWh must be entered manually.
+- The runtime estimate rejects stale load/SOC reports older than 5 minutes and no longer
+  calculates or subscribes to inputs when disabled; `sensor.power_outages_battery_runtime`
+  gains `mode` and `enabled` attributes and the `disabled`/`stale` statuses.
+- The card header spacing now follows the PowerWalker UPS pattern and Halcyon spacing tokens
+  (header outer margins, title-to-pill gap, gap to the next section, pill padding/alignment).
+  The „Ostatnie awarie” section uses an `mdi:history` icon, one unified Halcyon surface for
+  header and body, and a clickable accessible header that expands/collapses the history with an
+  animated chevron (keyboard, focus ring, `aria-expanded`, reduced-motion support; expanded by
+  default). Records keep the Start/Stop layout; other sections and outage detection are
+  unchanged.

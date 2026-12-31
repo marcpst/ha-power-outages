@@ -1,7 +1,7 @@
 /* Power Outages Card — dedicated read-only Lovelace card for the Power Outages integration.
  * Visual layer follows Halcyon tokens when a theme provides them and keeps complete
  * Home Assistant / local fallbacks. No runtime dependencies, network calls or service calls. */
-const CARD_VERSION = "2.0.0";
+const CARD_VERSION = "2.0.1";
 const CARD_TYPE = "power-outages-card";
 const EDITOR_TYPE = "power-outages-card-editor";
 const STYLE = `/* Power Outages Card — semantic visual layer for Halcyon and plain Home Assistant themes.
@@ -86,6 +86,9 @@ const STYLE = `/* Power Outages Card — semantic visual layer for Halcyon and p
   --po-radius-small: calc(var(--po-radius-tile) * 0.55);
   --po-radius-pill: calc(var(--halcyon-pill, 999px) * var(--halcyon-round, 1));
   --po-radius-badge: var(--ha-badge-border-radius, var(--po-radius-pill));
+  --po-radius-circle: var(--halcyon-circle, 50%);
+  --po-motion-duration: var(--ha-dialog-show-duration, 220ms);
+  --po-motion-ease: cubic-bezier(0.4, 0, 0.2, 1);
   --po-border-width: var(--halcyon-line-width, var(--ha-card-border-width, 1px));
   --po-card-shadow: var(--halcyon-card-shadow, var(--ha-card-box-shadow, none));
   --po-tile-shadow: var(--halcyon-tile-shadow, none);
@@ -139,14 +142,16 @@ ha-card.po-card {
 }
 
 /* Header: title left, then a row of independent status pills underneath. */
+/* Header mirrors the PowerWalker UPS card: title box, then a top row of pills. */
 .po-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: calc(clamp(6px, 3.1cqw, 12px) * var(--halcyon-gap, 1));
+  gap: calc(clamp(4px, 2.4cqw, 8px) * var(--halcyon-gap, 1)) calc(clamp(6px, 3.1cqw, 12px) * var(--halcyon-gap, 1));
   min-width: 0;
   min-height: 48px;
-  margin: 0 0 calc(clamp(4px, 2.4cqw, 8px) * var(--halcyon-gap, 1));
+  margin: 0 0 calc(clamp(8px, 4.1cqw, 12px) * var(--halcyon-gap, 1));
 }
 .po-title {
   margin: 0;
@@ -168,7 +173,9 @@ ha-card.po-card {
   gap: calc(clamp(2px, 1.3cqw, 8px) * var(--halcyon-gap, 1));
   flex-wrap: wrap;
   min-width: 0;
+  padding: 0;
   margin: 0 0 calc(clamp(10px, 4.1cqw, 16px) * var(--halcyon-gap, 1));
+  border-bottom: 0;
   font-size: calc(var(--po-fs-m) * 0.9285714286);
 }
 .po-pill {
@@ -179,6 +186,7 @@ ha-card.po-card {
   min-width: 0;
   max-width: 100%;
   padding: 0 calc(clamp(3px, 2.1cqw, 11px) * var(--halcyon-pad, 1));
+  margin: 0;
   border: 0;
   border-radius: var(--po-radius-pill);
   background: var(--po-surface-tile);
@@ -197,7 +205,7 @@ ha-card.po-card {
   flex: none;
   width: clamp(4px, 1.4cqw, 6px);
   height: clamp(4px, 1.4cqw, 6px);
-  border-radius: 50%;
+  border-radius: var(--po-radius-circle);
   background: var(--po-ink-muted);
 }
 .po-pill--ok .po-pill-dot { background: var(--po-live-dot); }
@@ -400,30 +408,59 @@ ha-card.po-card {
   text-transform: var(--po-label-case);
 }
 
-/* Recent outages: native diagnostics-style panel with a recessed terminal body. */
+/* Recent outages: one unified surface panel with an accessible disclosure header. */
 .po-panel {
   min-width: 0;
   border-radius: var(--po-radius-tile);
   background: var(--po-surface-tile);
   box-shadow: var(--po-tile-shadow);
 }
+.po-panel-heading {
+  margin: 0;
+  min-width: 0;
+  font: inherit;
+}
 .po-panel-head {
   display: flex;
   align-items: center;
   gap: calc(10px * var(--halcyon-gap, 1));
+  width: 100%;
   min-height: 56px;
   padding: calc(10px * var(--halcyon-pad, 1)) calc(14px * var(--halcyon-pad, 1));
-  border-radius: var(--po-radius-tile) var(--po-radius-tile) 0 0;
+  border: 0;
+  border-radius: var(--po-radius-tile);
+  background: var(--po-surface-tile);
   color: var(--po-ink-strong);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
-.po-terminal-prompt {
+.po-history-toggle[aria-expanded="true"] { border-radius: var(--po-radius-tile) var(--po-radius-tile) 0 0; }
+.po-history-toggle:focus-visible {
+  outline: 2px solid var(--po-focus);
+  outline-offset: 2px;
+}
+.po-history-icon,
+.po-history-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: none;
-  color: var(--po-accent-ink);
-  font-family: var(--po-font-code-role);
-  font-size: var(--po-fs-m);
-  font-weight: var(--po-fw-bold);
-  letter-spacing: -0.04em;
 }
+.po-history-icon { color: var(--po-accent-ink); }
+.po-history-icon svg { width: 19px; height: 19px; display: block; }
+.po-history-chevron {
+  width: 28px;
+  height: 28px;
+  margin-left: auto;
+  border-radius: var(--po-radius-circle);
+  background: var(--po-surface-raised);
+  color: var(--po-ink-strong);
+  box-shadow: var(--po-well-shadow);
+  transform: rotate(0deg);
+}
+.po-history-chevron svg { width: 18px; height: 18px; display: block; }
+.po-history-toggle[aria-expanded="false"] .po-history-chevron { transform: rotate(180deg); }
 .po-panel-title {
   margin: 0;
   flex: 1 1 auto;
@@ -441,7 +478,7 @@ ha-card.po-card {
   padding: calc(13px * var(--halcyon-pad, 1)) calc(10px * var(--halcyon-pad, 1)) calc(11px * var(--halcyon-pad, 1));
   border-top: var(--po-border-width) solid var(--po-line);
   border-radius: 0 0 var(--po-radius-tile) var(--po-radius-tile);
-  background: var(--po-surface-well);
+  background: var(--po-surface-tile);
   color: var(--po-ink-muted);
   font-family: var(--po-font-role);
   font-size: var(--po-fs-s);
@@ -831,6 +868,7 @@ ha-card.po-card {
   .po-period:hover,
   .po-stat:hover { background-color: var(--po-surface-raised); }
   .po-tile--active:hover { background-color: var(--po-active-hover); }
+  .po-history-toggle:hover { background-color: var(--po-surface-raised); }
   .po-event:hover { background-color: color-mix(in srgb, var(--po-hi) 5%, transparent); }
   .po-field input:hover,
   .po-field select:hover { border-color: var(--po-accent-hover); }
@@ -852,7 +890,6 @@ ha-card.po-card {
 }
 @container po-card (max-width: 300px) {
   .po-hero { grid-template-columns: minmax(0, 1fr); }
-  .po-top-row { margin-bottom: calc(10px * var(--halcyon-gap, 1)); }
   .po-tile { min-height: 112px; }
 }
 @container po-tile (max-width: 150px) {
@@ -896,6 +933,8 @@ ha-card.po-card {
     transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
   }
   .po-badge--ongoing .po-badge-dot { animation: po-pulse 1.8s ease-in-out infinite; }
+  .po-history-chevron { transition: transform var(--po-motion-duration) var(--po-motion-ease); }
+  .po-history-toggle { transition: background-color 160ms ease, border-radius 160ms ease; }
 }
 @media (prefers-reduced-motion: reduce) {
   .po-tile,
@@ -904,6 +943,8 @@ ha-card.po-card {
   .po-event,
   .po-field input,
   .po-field select { transition: none !important; }
+  .po-history-chevron { transition: none !important; }
+  .po-history-toggle { transition: none !important; }
   .po-badge--ongoing .po-badge-dot { animation: none !important; }
 }
 @keyframes po-pulse {
@@ -1149,6 +1190,12 @@ const ICONS = {
   alert: '<path d="M12 3 2.5 20h19L12 3Z"/><path d="M12 9v5M12 17.5v.5"/>',
 };
 
+// Material Design Icons shipped with Home Assistant (mdi:history, mdi:chevron-down).
+const MDI_ICONS = {
+  "mdi:history": "M13.5,8H12V13L16.28,15.54L17,14.33L13.5,12.25V8M13,3A9,9 0 0,0 4,12H1L4.96,16.03L9,12H6A7,7 0 0,1 13,5A7,7 0 0,1 20,12A7,7 0 0,1 13,19C11.07,19 9.32,18.21 8.06,16.94L6.64,18.36C8.27,20 10.5,21 13,21A9,9 0 0,0 22,12A9,9 0 0,0 13,3",
+  "mdi:chevron-down": "M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z",
+};
+
 function normalizeLanguage(value) {
   if (typeof value !== "string") return null;
   const lower = value.trim().toLowerCase();
@@ -1290,12 +1337,16 @@ function timestampStringFromState(state) {
 function readRuntime(hass, entities) {
   const state = stateOf(hass, entities, "battery_runtime");
   if (!state) {
-    return { present: false, available: false, status: "missing", source: "none", seconds: null };
+    return { present: false, visible: true, disabled: false, available: false, status: "missing", source: "none", mode: "", seconds: null };
   }
   const attrs = state.attributes || {};
   const status = typeof attrs.status === "string" ? attrs.status : "";
+  const mode = typeof attrs.mode === "string" ? attrs.mode : "";
   let source = typeof attrs.source === "string" ? attrs.source : "";
   if (!source) source = attrs.estimate === true ? "estimate" : "none";
+  if (status === "disabled" || mode === "disabled" || attrs.enabled === false) {
+    return { present: true, visible: false, disabled: true, available: false, status: "disabled", source: "none", mode: "disabled", seconds: null };
+  }
   let seconds = numberFromState(state);
   const usable = seconds !== null && seconds >= 0
     && (status === "ok" || status === "")
@@ -1307,9 +1358,12 @@ function readRuntime(hass, entities) {
   }
   return {
     present: true,
+    visible: true,
+    disabled: false,
     available: usable,
     status: usable ? "ok" : (status || "unavailable"),
     source: usable ? source : (source || "none"),
+    mode,
     seconds,
   };
 }
@@ -1660,13 +1714,30 @@ function buildViewModel(model, config, lang, timeZone, now) {
     };
   }
 
-  const runtimeData = model.runtime || { available: false, status: "missing", source: "none", seconds: null };
+  const runtimeData = model.runtime || { visible: true, available: false, status: "missing", source: "none", mode: "", seconds: null };
   let runtime;
-  if (runtimeData.available) {
+  if (runtimeData.visible === false) {
     runtime = {
+      visible: false,
+      available: false,
+      state: "disabled",
+      source: "none",
+      mode: "disabled",
+      estimate: false,
+      tag: "",
+      parts: null,
+      text: "—",
+      message: "",
+      seconds: null,
+    };
+  } else if (runtimeData.available) {
+    runtime = {
+      visible: true,
       available: true,
       state: "ok",
       source: runtimeData.source || "none",
+      mode: runtimeData.mode || "",
+      estimate: runtimeData.source === "estimate",
       tag: runtimeData.source === "estimate" ? s.runtime_estimate_tag : "",
       parts: clockParts(runtimeData.seconds, lang),
       text: formatHms(runtimeData.seconds),
@@ -1675,9 +1746,12 @@ function buildViewModel(model, config, lang, timeZone, now) {
     };
   } else {
     runtime = {
+      visible: true,
       available: false,
       state: runtimeData.status || "unavailable",
       source: runtimeData.source || "none",
+      mode: runtimeData.mode || "",
+      estimate: runtimeData.source === "estimate",
       tag: "",
       parts: null,
       text: "—",
@@ -1825,6 +1899,13 @@ function iconSvg(name, className) {
   return `<svg${cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${body}</svg>`;
 }
 
+function mdiIcon(name, className) {
+  const body = MDI_ICONS[name];
+  if (!body) return "";
+  const cls = className ? ` class="${className}"` : "";
+  return `<svg${cls} data-icon="${name}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="${body}"/></svg>`;
+}
+
 function renderClock(parts, className, label) {
   if (!Array.isArray(parts) || parts.length !== 3) return "";
   const text = parts.map((part) => part.digits).join(":");
@@ -1839,7 +1920,7 @@ function renderClock(parts, className, label) {
     + "</span>";
 }
 
-function renderMarkup(vm, config) {
+function renderMarkup(vm, config, historyExpanded = true) {
   void config;
   const s = STRINGS[vm.language] || STRINGS.en;
   const cardClass = `po-card${vm.compact ? " po-card--compact" : ""}`;
@@ -1867,15 +1948,17 @@ function renderMarkup(vm, config) {
     + `<span class="po-tile-sub">${escapeHtml(vm.status.sub)}</span></article>`
     + "</section>";
 
-  const runtimeActive = vm.runtime.available;
+  const runtimeActive = vm.runtime.visible && vm.runtime.available;
   const runtimeHead = `<span class="po-tile-head">${iconSvg("timer", "po-tile-icon")}<span class="po-tile-name">${escapeHtml(s.runtime_label)}</span>`
     + (vm.runtime.tag ? `<span class="po-runtime-tag">${escapeHtml(vm.runtime.tag)}</span>` : "")
     + "</span>";
   const runtimeBody = runtimeActive
     ? renderClock(vm.runtime.parts, "po-runtime-clock", vm.runtime.text)
     : `<span class="po-runtime-empty">—</span><span class="po-runtime-message">${escapeHtml(vm.runtime.message)}</span>`;
-  const runtime = `<article class="po-tile po-runtime-tile${runtimeActive ? " po-tile--active" : ""}" data-role="battery-runtime" data-state="${escapeHtml(vm.runtime.state)}" data-active="${runtimeActive ? "true" : "false"}" data-source="${escapeHtml(vm.runtime.source)}" aria-label="${escapeHtml(s.runtime_aria)}: ${escapeHtml(runtimeActive ? vm.runtime.text : vm.runtime.message)}">`
-    + runtimeHead + runtimeBody + "</article>";
+  const runtime = vm.runtime.visible
+    ? `<article class="po-tile po-runtime-tile${runtimeActive ? " po-tile--active" : ""}" data-role="battery-runtime" data-state="${escapeHtml(vm.runtime.state)}" data-active="${runtimeActive ? "true" : "false"}" data-source="${escapeHtml(vm.runtime.source)}" data-mode="${escapeHtml(vm.runtime.mode || "")}" data-estimate="${vm.runtime.estimate ? "true" : "false"}" aria-label="${escapeHtml(s.runtime_aria)}: ${escapeHtml(runtimeActive ? vm.runtime.text : vm.runtime.message)}">`
+      + runtimeHead + runtimeBody + "</article>"
+    : "";
 
   let history = "";
   if (vm.history.visible) {
@@ -1895,12 +1978,18 @@ function renderMarkup(vm, config) {
     const body = vm.history.rows.length
       ? `<div class="po-event-list" role="list" aria-label="${escapeHtml(s.history_title)}">${events}</div>`
       : `<p class="po-empty">${escapeHtml(vm.history.emptyText)}</p>`;
+    const expanded = historyExpanded !== false;
+    const more = vm.history.moreText ? `<p class="po-more">${escapeHtml(vm.history.moreText)}</p>` : "";
     history = `<section class="po-section po-history" aria-labelledby="po-history-title">`
-      + '<div class="po-panel">'
-      + `<div class="po-panel-head"><span class="po-terminal-prompt" aria-hidden="true">&gt;_</span><h3 class="po-panel-title" id="po-history-title">${escapeHtml(s.history_title)}</h3></div>`
-      + `<div class="po-terminal">${body}</div>`
+      + `<div class="po-panel" data-expanded="${expanded ? "true" : "false"}">`
+      + '<h3 class="po-panel-heading"><button type="button" class="po-panel-head po-history-toggle" data-action="toggle-history" aria-expanded="'
+      + (expanded ? "true" : "false") + '" aria-controls="po-history-body">'
+      + `<span class="po-history-icon">${mdiIcon("mdi:history", "po-history-icon-svg")}</span>`
+      + `<span class="po-panel-title" id="po-history-title">${escapeHtml(s.history_title)}</span>`
+      + `<span class="po-history-chevron">${mdiIcon("mdi:chevron-down", "po-history-chevron-svg")}</span>`
+      + "</button></h3>"
+      + `<div class="po-terminal" id="po-history-body" role="region" aria-labelledby="po-history-title"${expanded ? "" : " hidden"}>${body}${more}</div>`
       + "</div>"
-      + (vm.history.moreText ? `<p class="po-more">${escapeHtml(vm.history.moreText)}</p>` : "")
       + "</section>";
   }
 
@@ -1977,6 +2066,7 @@ class PowerOutagesCard extends HTMLElement {
     this._signature = "";
     this._rendered = false;
     this._viewModel = null;
+    this._historyExpanded = true;
   }
 
   static get version() {
@@ -2027,7 +2117,9 @@ class PowerOutagesCard extends HTMLElement {
   getCardSize() {
     if (!this._viewModel || !this._viewModel.found) return 6;
     let rows = 0;
-    if (this._viewModel.history.visible) rows = this._viewModel.history.rows.length;
+    if (this._viewModel.history.visible && this._historyExpanded) {
+      rows = this._viewModel.history.rows.length;
+    }
     return Math.max(8, 10 + Math.ceil(rows * 1.4));
   }
 
@@ -2043,8 +2135,21 @@ class PowerOutagesCard extends HTMLElement {
     this._signature = signature;
     const model = readMonitorState(this._hass, this._config);
     this._viewModel = buildViewModel(model, this._config, lang, readTimeZone(this._hass), new Date());
-    this.shadowRoot.innerHTML = `<style>${STYLE}</style>${renderMarkup(this._viewModel, this._config)}`;
+    this.shadowRoot.innerHTML = `<style>${STYLE}</style>${renderMarkup(this._viewModel, this._config, this._historyExpanded)}`;
+    const toggle = this.shadowRoot.querySelector("[data-action='toggle-history']");
+    if (toggle) toggle.addEventListener("click", () => this._toggleHistory());
     this._rendered = true;
+  }
+
+  _toggleHistory() {
+    const next = !this._historyExpanded;
+    this._historyExpanded = next;
+    const panel = this.shadowRoot.querySelector(".po-panel");
+    const toggle = this.shadowRoot.querySelector("[data-action='toggle-history']");
+    const body = this.shadowRoot.querySelector("#po-history-body");
+    if (panel) panel.setAttribute("data-expanded", next ? "true" : "false");
+    if (toggle) toggle.setAttribute("aria-expanded", next ? "true" : "false");
+    if (body) body.hidden = !next;
   }
 }
 
@@ -2137,6 +2242,8 @@ const INTERNALS = {
   ROLE_KEYS,
   STRINGS,
   ICONS,
+  MDI_ICONS,
+  mdiIcon,
   normalizeLanguage,
   resolveLanguage,
   t,

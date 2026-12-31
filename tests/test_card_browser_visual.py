@@ -13,6 +13,7 @@ from __future__ import annotations
 import datetime as _dt
 import http.server
 import json
+import math
 import os
 import pathlib
 import queue
@@ -66,6 +67,7 @@ REQUIRED_SCENARIOS = {
     "unavailable",
     "active_outage",
     "runtime_no_load",
+    "runtime_disabled",
     "degraded",
 }
 
@@ -170,6 +172,8 @@ def _base_states() -> dict:
             source="estimate",
             status="ok",
             estimate=True,
+            mode="estimate",
+            enabled=True,
             load_power_w=2000,
             soc_percent=80,
             available_energy_wh=11200,
@@ -315,7 +319,12 @@ def _unavailable_scenario() -> dict:
             warnings=["Synthetic archive warning"],
         )
     states["sensor.power_outages_battery_runtime"] = _state(
-        "unavailable", source="estimate", status="unavailable", estimate=True
+        "unavailable",
+        source="estimate",
+        status="unavailable",
+        estimate=True,
+        mode="estimate",
+        enabled=True,
     )
     return {"states": states}
 
@@ -363,6 +372,8 @@ def _active_outage_scenario() -> dict:
         source="runtime_entity",
         status="ok",
         estimate=False,
+        mode="sensor",
+        enabled=True,
         runtime_entity="sensor.synthetic_house_runtime",
     )
     states["sensor.power_outages_history"] = _state(
@@ -387,7 +398,15 @@ def _active_outage_scenario() -> dict:
 def _runtime_no_load_scenario() -> dict:
     states = _base_states()
     states["sensor.power_outages_battery_runtime"] = _state(
-        "unknown", source="estimate", status="no_load", estimate=True
+        "unknown", source="estimate", status="no_load", estimate=True, mode="estimate", enabled=True
+    )
+    return {"states": states}
+
+
+def _runtime_disabled_scenario() -> dict:
+    states = _base_states()
+    states["sensor.power_outages_battery_runtime"] = _state(
+        "unknown", source="none", status="disabled", estimate=False, mode="disabled", enabled=False
     )
     return {"states": states}
 
@@ -414,6 +433,7 @@ def _scenarios() -> dict:
         "unavailable": _unavailable_scenario(),
         "active_outage": _active_outage_scenario(),
         "runtime_no_load": _runtime_no_load_scenario(),
+        "runtime_disabled": _runtime_disabled_scenario(),
         "degraded": _degraded_scenario(),
     }
 
@@ -575,6 +595,121 @@ METRICS_JS = r"""
     const columns = tops.filter((top) => Math.abs(top - firstTop) <= 1).length;
     return { count: children.length, columns, tops, lefts };
   }
+  function disclosureSnapshot(root) {
+    const toggle = root.querySelector(".po-history-toggle");
+    const panel = root.querySelector(".po-panel");
+    const body = root.querySelector("#po-history-body");
+    const chevron = root.querySelector(".po-history-chevron");
+    const chevronSvg = chevron ? chevron.querySelector("svg") : null;
+    const iconSvg = root.querySelector(".po-history-icon svg");
+    const title = root.querySelector(".po-history .po-panel-title");
+    const toggleStyle = toggle ? getComputedStyle(toggle) : null;
+    const chevronStyle = chevron ? getComputedStyle(chevron) : null;
+    const bodyStyle = body ? getComputedStyle(body) : null;
+    return {
+      present: Boolean(toggle),
+      tagName: toggle ? toggle.tagName.toLowerCase() : "",
+      type: toggle ? toggle.getAttribute("type") || "" : "",
+      expanded: toggle ? toggle.getAttribute("aria-expanded") : null,
+      controls: toggle ? toggle.getAttribute("aria-controls") || "" : "",
+      panelPresent: Boolean(panel),
+      panelExpanded: panel ? panel.getAttribute("data-expanded") : null,
+      panelHeight: panel ? panel.getBoundingClientRect().height : null,
+      panelBackground: panel ? getComputedStyle(panel).backgroundColor : "",
+      bodyPresent: Boolean(body),
+      bodyId: body ? body.id : "",
+      bodyRole: body ? body.getAttribute("role") || "" : "",
+      bodyLabelledby: body ? body.getAttribute("aria-labelledby") || "" : "",
+      bodyHidden: body ? Boolean(body.hidden) : null,
+      bodyDisplay: bodyStyle ? bodyStyle.display : "",
+      bodyHeight: body ? body.getBoundingClientRect().height : null,
+      bodyBackground: bodyStyle ? bodyStyle.backgroundColor : "",
+      bodyBorderTopColor: bodyStyle ? bodyStyle.borderTopColor : "",
+      rows: body ? body.querySelectorAll(".po-event").length : 0,
+      rowIds: body ? [...body.querySelectorAll(".po-event")].map((row) => row.getAttribute("data-event-id") || "") : [],
+      empty: Boolean(body && body.querySelector(".po-empty")),
+      title: textOf(title),
+      titleId: title ? title.id : "",
+      iconName: iconSvg ? iconSvg.getAttribute("data-icon") || "" : "",
+      iconColor: iconSvg ? getComputedStyle(iconSvg).color : "",
+      chevronName: chevronSvg ? chevronSvg.getAttribute("data-icon") || "" : "",
+      chevronTransform: chevronStyle ? chevronStyle.transform : "",
+      chevronTransitionProperty: chevronStyle ? chevronStyle.transitionProperty : "",
+      chevronTransitionDuration: chevronStyle ? chevronStyle.transitionDuration : "",
+      chevronColor: chevronStyle ? chevronStyle.color : "",
+      chevronBackground: chevronStyle ? chevronStyle.backgroundColor : "",
+      chevronOutlineStyle: chevronStyle ? chevronStyle.outlineStyle : "",
+      toggleBackground: toggleStyle ? toggleStyle.backgroundColor : "",
+      toggleColor: toggleStyle ? toggleStyle.color : "",
+      toggleHeight: toggle ? toggle.getBoundingClientRect().height : null,
+      toggleOutlineStyle: toggleStyle ? toggleStyle.outlineStyle : "",
+      toggleOutlineWidth: toggleStyle ? toggleStyle.outlineWidth : "",
+      toggleOutlineColor: toggleStyle ? toggleStyle.outlineColor : "",
+      toggleOutlineOffset: toggleStyle ? toggleStyle.outlineOffset : "",
+      toggleCursor: toggleStyle ? toggleStyle.cursor : "",
+      toggleFocused: root.activeElement === toggle,
+      focusVisible: toggle ? toggle.matches(":focus-visible") : false,
+      promptPresent: Boolean(root.querySelector(".po-terminal-prompt")),
+    };
+  }
+  function headerMetrics(root) {
+    const haCard = root.querySelector("ha-card.po-card") || card;
+    const cardRect = haCard.getBoundingClientRect();
+    const cardStyle = getComputedStyle(haCard);
+    const shell = root.querySelector(".po-shell");
+    const head = root.querySelector(".po-head");
+    const title = root.querySelector(".po-title");
+    const topRow = root.querySelector(".po-top-row");
+    const pill = root.querySelector('[data-role="grid-pill"]');
+    const hero = root.querySelector(".po-hero");
+    const shellStyle = shell ? getComputedStyle(shell) : null;
+    const headStyle = head ? getComputedStyle(head) : null;
+    const topStyle = topRow ? getComputedStyle(topRow) : null;
+    const pillStyle = pill ? getComputedStyle(pill) : null;
+    const headR = rectOf(head), titleR = rectOf(title), topR = rectOf(topRow), pillR = rectOf(pill), heroR = rectOf(hero);
+    return {
+      cardLeft: cardRect.left,
+      cardTop: cardRect.top,
+      cardBorderLeft: parseFloat(cardStyle.borderLeftWidth) || 0,
+      cardBorderTop: parseFloat(cardStyle.borderTopWidth) || 0,
+      shellPaddingTop: shellStyle ? parseFloat(shellStyle.paddingTop) : null,
+      shellPaddingLeft: shellStyle ? parseFloat(shellStyle.paddingLeft) : null,
+      headLeft: headR ? headR.left : null,
+      headRight: headR ? headR.right : null,
+      headTop: headR ? headR.top : null,
+      headBottom: headR ? headR.bottom : null,
+      headHeight: headR ? headR.height : null,
+      headMarginTop: headStyle ? parseFloat(headStyle.marginTop) : null,
+      headMarginBottom: headStyle ? parseFloat(headStyle.marginBottom) : null,
+      headRowGap: headStyle ? parseFloat(headStyle.rowGap) : null,
+      headColumnGap: headStyle ? parseFloat(headStyle.columnGap) : null,
+      headMinHeight: headStyle ? parseFloat(headStyle.minHeight) : null,
+      titleLeft: titleR ? titleR.left : null,
+      titleRight: titleR ? titleR.right : null,
+      titleTop: titleR ? titleR.top : null,
+      titleBottom: titleR ? titleR.bottom : null,
+      titleHeight: titleR ? titleR.height : null,
+      topRowLeft: topR ? topR.left : null,
+      topRowRight: topR ? topR.right : null,
+      topRowTop: topR ? topR.top : null,
+      topRowBottom: topR ? topR.bottom : null,
+      topRowHeight: topR ? topR.height : null,
+      topRowMarginBottom: topStyle ? parseFloat(topStyle.marginBottom) : null,
+      topRowPaddingLeft: topStyle ? parseFloat(topStyle.paddingLeft) : null,
+      topRowPaddingRight: topStyle ? parseFloat(topStyle.paddingRight) : null,
+      pillLeft: pillR ? pillR.left : null,
+      pillRight: pillR ? pillR.right : null,
+      pillTop: pillR ? pillR.top : null,
+      pillBottom: pillR ? pillR.bottom : null,
+      pillHeight: pillR ? pillR.height : null,
+      pillPaddingLeft: pillStyle ? parseFloat(pillStyle.paddingLeft) : null,
+      pillPaddingRight: pillStyle ? parseFloat(pillStyle.paddingRight) : null,
+      heroLeft: heroR ? heroR.left : null,
+      heroTop: heroR ? heroR.top : null,
+      gapTitleBottomToPillTop: titleR && pillR ? pillR.top - titleR.bottom : null,
+      gapTopRowBottomToHeroTop: topR && heroR ? heroR.top - topR.bottom : null,
+    };
+  }
   function findOverlaps(root) {
     const elements = [...root.querySelectorAll(".po-tile, .po-period, .po-stat, .po-panel, .po-notes")];
     const rects = elements.map((el) => ({ el, r: el.getBoundingClientRect() }));
@@ -704,8 +839,13 @@ METRICS_JS = r"""
       totalTime: textOf(root.querySelector(".po-stat--total .po-stat-total-time")),
       totalEmpty: Boolean(root.querySelector(".po-stat--total .po-stat-empty")),
       notes: root.querySelectorAll(".po-notes li").length,
-      historyPrompt: textOf(root.querySelector(".po-terminal-prompt")),
       historyTitle: textOf(root.querySelector(".po-history .po-panel-title")),
+      header: headerMetrics(root),
+      disclosure: disclosureSnapshot(root),
+      runtimeCount: root.querySelectorAll('[data-role="battery-runtime"]').length,
+      runtimeTilePresent: Boolean(root.querySelector(".po-runtime-tile")),
+      runtimeLabelPresent: cardText.includes("Czas podtrzymania"),
+      noDataText: cardText.includes("Brak danych"),
       hasLegacySelector: legacySelectors.some((selector) => Boolean(root.querySelector(selector))),
       legacyTextFound: legacyText.filter((text) => cardText.includes(text)),
       events,
@@ -775,7 +915,12 @@ METRICS_JS = r"""
       totalUnit: styleOf(q(".po-stat--total .po-stat-unit"), ["color", "fontFamily", "fontSize", "fontWeight"]),
       totalTime: styleOf(q(".po-stat--total .po-stat-total-time"), textProps),
       panel: styleOf(q(".po-history .po-panel"), ["backgroundColor", "borderTopLeftRadius", "boxShadow"]),
-      prompt: styleOf(q(".po-terminal-prompt"), ["color", "fontFamily", "fontWeight"]),
+      historyHeading: styleOf(q(".po-history .po-panel-heading"), ["marginTop", "marginBottom", "marginLeft", "marginRight"]),
+      historyToggle: styleOf(q(".po-history-toggle"), ["backgroundColor", "color", "minHeight", "cursor", "borderTopWidth", "borderTopLeftRadius", "borderBottomLeftRadius", "paddingTop", "paddingLeft", "paddingRight", "fontFamily", "fontWeight"]),
+      historyIcon: styleOf(q(".po-history-icon"), ["color"]),
+      historyIconSvg: styleOf(q(".po-history-icon svg"), ["color", "width", "height"]),
+      historyChevron: styleOf(q(".po-history-chevron"), ["color", "backgroundColor", "boxShadow", "borderTopLeftRadius", "width", "height", "transform"]),
+      historyChevronSvg: styleOf(q(".po-history-chevron svg"), ["width", "height"]),
       panelTitle: styleOf(q(".po-history .po-panel-title"), textProps),
       terminal: styleOf(q(".po-history .po-terminal"), ["backgroundColor", "borderTopColor", "borderTopWidth", "borderBottomLeftRadius"]),
       eventKey: styleOf(q(".po-history .po-event-key"), textProps),
@@ -866,6 +1011,35 @@ METRICS_JS = r"""
     readVar: (selector, prop) => {
       const el = selector ? card.shadowRoot.querySelector(selector) : card;
       return getComputedStyle(el).getPropertyValue(prop).trim();
+    },
+    prepareDisclosure: async (profile, scenario, width) => {
+      applyProfile(profile);
+      stage.style.width = width + "px";
+      applyScenario(scenario);
+      await frames();
+      // Let the history toggle's 160ms theme transition settle before sampling.
+      await new Promise((resolve) => setTimeout(resolve, 260));
+      window.scrollTo(0, 0);
+      const root = card.shadowRoot;
+      const toggle = root.querySelector(".po-history-toggle");
+      document.body.focus();
+      toggle.focus();
+      await frames();
+      return disclosureSnapshot(root);
+    },
+    readDisclosure: () => disclosureSnapshot(card.shadowRoot),
+    clickDisclosure: () => {
+      const toggle = card.shadowRoot.querySelector(".po-history-toggle");
+      toggle.click();
+      return true;
+    },
+    readReducedMotionRule: () => {
+      const style = card.shadowRoot.querySelector("style");
+      const text = style ? style.textContent : "";
+      return {
+        matches: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+        hasReduceRule: /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.po-history-chevron\s*\{[^}]*transition:\s*none\s*!important/.test(text),
+      };
     },
   };
   window.addEventListener("load", async () => {
@@ -1026,6 +1200,87 @@ def _perform_hover(client, profile: str, scenario: str, width: int, selector: st
     return {"before": prep_value["before"], **(read_value or {})}
 
 
+def _unwrap_marionette(response):
+    if isinstance(response, dict) and "value" in response:
+        return response["value"]
+    return response
+
+
+def _read_disclosure(client) -> dict:
+    response = client.call(
+        "WebDriver:ExecuteScript",
+        {"script": "return window.__PO_TEST_HOOK__.readDisclosure();", "args": []},
+    )
+    return _unwrap_marionette(response) or {}
+
+
+def _exercise_disclosure(client, profile: str, width: int) -> dict:
+    # Move the pointer away so a lingering :hover from the hover suite cannot tint the header.
+    client.call(
+        "WebDriver:PerformActions",
+        {
+            "actions": [
+                {
+                    "type": "pointer",
+                    "id": "hover-pointer",
+                    "parameters": {"pointerType": "mouse"},
+                    "actions": [
+                        {"type": "pointerMove", "duration": 0, "x": 0, "y": 0, "origin": "viewport"}
+                    ],
+                }
+            ]
+        },
+    )
+    prepared = client.call(
+        "WebDriver:ExecuteAsyncScript",
+        {
+            "script": (
+                "const done = arguments[arguments.length - 1];"
+                "window.__PO_TEST_HOOK__.prepareDisclosure(arguments[0], arguments[1], arguments[2])"
+                ".then(done, (error) => done({error: String(error)}));"
+            ),
+            "args": [profile, "healthy", width],
+        },
+    )
+    before = _unwrap_marionette(prepared) or {}
+    if "error" in before:
+        return {"error": before["error"]}
+    result = {"before": before}
+    # Keyboard activation: Enter collapses, Space expands again.
+    for key, value in (("Enter", "\ue007"), ("Space", "\ue00d")):
+        client.call(
+            "WebDriver:PerformActions",
+            {
+                "actions": [
+                    {
+                        "type": "key",
+                        "id": "po-keyboard",
+                        "actions": [
+                            {"type": "keyDown", "value": value},
+                            {"type": "keyUp", "value": value},
+                        ],
+                    }
+                ]
+            },
+        )
+        time.sleep(0.38)
+        result[f"after{key}"] = _read_disclosure(client)
+    # Pointer-equivalent click through the button's native click activation.
+    client.call(
+        "WebDriver:ExecuteScript",
+        {"script": "return window.__PO_TEST_HOOK__.clickDisclosure();", "args": []},
+    )
+    time.sleep(0.38)
+    result["afterClickCollapse"] = _read_disclosure(client)
+    client.call(
+        "WebDriver:ExecuteScript",
+        {"script": "return window.__PO_TEST_HOOK__.clickDisclosure();", "args": []},
+    )
+    time.sleep(0.38)
+    result["afterClickExpand"] = _read_disclosure(client)
+    return result
+
+
 def run_browser_suite() -> dict:
     profiles = json.loads(PROFILES_FILE.read_text(encoding="utf-8"))["profiles"]
     scenarios = _scenarios()
@@ -1103,6 +1358,7 @@ def run_browser_suite() -> dict:
         for key, scenario, selector in (
             ("standard", "healthy", ".po-stat"),
             ("active", "active_outage", ".po-runtime-tile"),
+            ("history", "healthy", ".po-history-toggle"),
         ):
             try:
                 metrics["hovers"][key] = _perform_hover(
@@ -1110,6 +1366,20 @@ def run_browser_suite() -> dict:
                 )
             except Exception as exc:  # pragma: no cover - reported by the assertion below
                 metrics["hovers"][key] = {"error": str(exc)}
+        reduced = client.call(
+            "WebDriver:ExecuteScript",
+            {"script": "return window.__PO_TEST_HOOK__.readReducedMotionRule();", "args": []},
+        )
+        metrics["reducedMotionRule"] = _unwrap_marionette(reduced) or {}
+        metrics["disclosure"] = {}
+        for profile in ("halcyon-modern-dark", "ha-default-light", "ha-default-dark"):
+            for width in WIDTHS:
+                try:
+                    metrics["disclosure"][f"{profile}:{width}"] = _exercise_disclosure(
+                        client, profile, width
+                    )
+                except Exception as exc:  # pragma: no cover - reported by the assertion below
+                    metrics["disclosure"][f"{profile}:{width}"] = {"error": str(exc)}
         try:
             client.call("WebDriver:DeleteSession", {})
         except Exception:
@@ -1215,8 +1485,26 @@ def test_all_profiles_widths_and_states_render_without_overflow_or_clipping(
             failures.append(f"{label}: statistics labels {layout['statLabels']}")
         if layout["sourceHead"] != "Źródło zasilania" or layout["statusHead"] != "Awaria zasilania":
             failures.append(f"{label}: status tile headings missing")
-        if layout["historyPrompt"] != ">_" or layout["historyTitle"] != "Ostatnie awarie":
-            failures.append(f"{label}: history panel head missing")
+        disclosure = layout["disclosure"]
+        if (
+            layout["historyTitle"] != "Ostatnie awarie"
+            or not disclosure["present"]
+            or disclosure["tagName"] != "button"
+            or disclosure["type"] != "button"
+            or disclosure["expanded"] != "true"
+            or disclosure["controls"] != disclosure["bodyId"]
+            or disclosure["bodyId"] != "po-history-body"
+            or disclosure["bodyRole"] != "region"
+            or disclosure["bodyLabelledby"] != disclosure["titleId"]
+            or disclosure["panelExpanded"] != "true"
+            or disclosure["bodyHidden"] is not False
+            or disclosure["iconName"] != "mdi:history"
+            or disclosure["chevronName"] != "mdi:chevron-down"
+            or disclosure["promptPresent"]
+        ):
+            failures.append(
+                f"{label}: history disclosure header/body structure wrong: {disclosure}"
+            )
         scenario = rec["scenario"]
         if scenario == "long_history" and layout["rows"] != 25:
             failures.append(f"{label}: expected 25 history rows, got {layout['rows']}")
@@ -1298,6 +1586,27 @@ def test_all_profiles_widths_and_states_render_without_overflow_or_clipping(
                 failures.append(f"{label}: no tile should be highlighted without load")
             if "Brak obciążenia" not in layout["runtimeText"] or "—" not in layout["runtimeText"]:
                 failures.append(f"{label}: no-load message missing: {layout['runtimeText']!r}")
+        elif scenario == "runtime_disabled":
+            if (
+                layout["runtimeCount"] != 0
+                or layout["runtimeTilePresent"]
+                or layout["runtimeLabelPresent"]
+                or layout["noDataText"]
+            ):
+                failures.append(
+                    f"{label}: disabled runtime must not render tile, label or 'Brak danych' "
+                    f"(count={layout['runtimeCount']}, tile={layout['runtimeTilePresent']}, label={layout['runtimeLabelPresent']}, noData={layout['noDataText']})"
+                )
+            if layout["activeTiles"] != 0:
+                failures.append(f"{label}: disabled runtime must not highlight any tile")
+            if layout["rows"] != 6:
+                failures.append(
+                    f"{label}: disabled runtime must keep the history section ({layout['rows']})"
+                )
+            if layout["periodValues"] != ["100,00%", "99,42%", "98,91%"]:
+                failures.append(
+                    f"{label}: disabled runtime changed availability values {layout['periodValues']}"
+                )
         elif scenario == "unavailable":
             if layout["activeTiles"] != 0:
                 failures.append(f"{label}: unavailable state must not highlight tiles")
@@ -1311,6 +1620,92 @@ def test_all_profiles_widths_and_states_render_without_overflow_or_clipping(
                 )
             if layout["totalEmpty"] is not True or layout["averageEmpty"] is not True:
                 failures.append(f"{label}: statistics should show empty states")
+    assert not failures, "\n".join(failures[:30])
+
+
+def test_header_geometry_matches_powerwalker_and_halcyon_spacing(browser_metrics: dict) -> None:
+    failures = []
+    for rec in browser_metrics["records"]:
+        label = f"{rec['profile']} {rec['width']}px {rec['scenario']}"
+        header = rec["layout"]["header"]
+        try:
+            content_left = (
+                header["cardLeft"] + header["cardBorderLeft"] + header["shellPaddingLeft"]
+            )
+            content_top = header["cardTop"] + header["cardBorderTop"] + header["shellPaddingTop"]
+            if abs(header["headLeft"] - content_left) > 1.0:
+                failures.append(
+                    f"{label}: header left {header['headLeft']} != card content {content_left}"
+                )
+            if abs(header["headTop"] - content_top) > 1.0:
+                failures.append(
+                    f"{label}: header top {header['headTop']} != card content {content_top}"
+                )
+            if abs(header["headMarginTop"]) > 0.1:
+                failures.append(
+                    f"{label}: header has stray outer top margin {header['headMarginTop']}"
+                )
+            if header["headMarginBottom"] < 4.0:
+                failures.append(
+                    f"{label}: header bottom margin too small {header['headMarginBottom']}"
+                )
+            if header["headMinHeight"] < 47.5:
+                failures.append(f"{label}: header min-height {header['headMinHeight']} < 48px")
+            if header["headRowGap"] <= 0 or header["headColumnGap"] <= 0:
+                failures.append(
+                    f"{label}: header gaps not token-derived {header['headRowGap']}/{header['headColumnGap']}"
+                )
+            if (
+                header["titleLeft"] is None
+                or header["pillLeft"] is None
+                or abs(header["pillLeft"] - header["titleLeft"]) > 1.0
+            ):
+                failures.append(f"{label}: pill is not left aligned with title")
+            if header["titleLeft"] is None or abs(header["titleLeft"] - header["headLeft"]) > 1.0:
+                failures.append(f"{label}: title is not aligned with header content box")
+            if header["topRowLeft"] is None or abs(header["topRowLeft"] - header["headLeft"]) > 1.0:
+                failures.append(f"{label}: top row is not aligned with header content box")
+            if abs(header["topRowPaddingLeft"]) > 0.1 or abs(header["topRowPaddingRight"]) > 0.1:
+                failures.append(
+                    f"{label}: top row has stray padding {header['topRowPaddingLeft']}/{header['topRowPaddingRight']}"
+                )
+            if header["pillHeight"] is None or header["pillHeight"] < 27.5:
+                failures.append(f"{label}: pill height {header['pillHeight']} below 28px")
+            if (
+                header["pillPaddingLeft"] is None
+                or header["pillPaddingLeft"] <= 0
+                or abs(header["pillPaddingLeft"] - header["pillPaddingRight"]) > 0.5
+            ):
+                failures.append(
+                    f"{label}: pill horizontal padding wrong {header['pillPaddingLeft']}/{header['pillPaddingRight']}"
+                )
+            expected_title_pill_gap = (header["headHeight"] - header["titleHeight"]) / 2.0 + header[
+                "headMarginBottom"
+            ]
+            if (
+                header["gapTitleBottomToPillTop"] is None
+                or abs(header["gapTitleBottomToPillTop"] - expected_title_pill_gap) > 1.5
+            ):
+                failures.append(
+                    f"{label}: title-to-pill gap {header['gapTitleBottomToPillTop']} != {expected_title_pill_gap} (header margin + centering)"
+                )
+            if header["gapTitleBottomToPillTop"] is None or header["gapTitleBottomToPillTop"] <= 0:
+                failures.append(f"{label}: title and pill collide")
+            if header["topRowMarginBottom"] is None or header["topRowMarginBottom"] <= 0:
+                failures.append(
+                    f"{label}: header-to-next-section margin missing {header['topRowMarginBottom']}"
+                )
+            if (
+                header["gapTopRowBottomToHeroTop"] is None
+                or abs(header["gapTopRowBottomToHeroTop"] - header["topRowMarginBottom"]) > 1.0
+            ):
+                failures.append(
+                    f"{label}: header bottom gap {header['gapTopRowBottomToHeroTop']} != computed margin {header['topRowMarginBottom']}"
+                )
+            if header["heroLeft"] is None or abs(header["heroLeft"] - header["headLeft"]) > 1.0:
+                failures.append(f"{label}: following section is not aligned with header")
+        except (TypeError, KeyError) as exc:
+            failures.append(f"{label}: header metrics error {exc}")
     assert not failures, "\n".join(failures[:30])
 
 
@@ -1683,12 +2078,14 @@ def _roles(profile: dict, name: str):
     )
     if halcyon:
         tile_bg = _token(profile, "halcyon-surface-2")
+        raised_bg = _token(profile, "halcyon-surface-3")
         card_bg = _token(profile, "halcyon-surface")
         card_line = _token(profile, "halcyon-line")
         well_bg = _token(profile, "halcyon-bg-2")
     else:
         card_bg = _token(profile, "ha-card-background") or _token(profile, "card-background-color")
         tile_bg = _mix_srgb(_token(profile, "primary-text-color"), card_bg, 6)
+        raised_bg = _mix_srgb(_token(profile, "primary-text-color"), card_bg, 12)
         card_line = _token(profile, "ha-card-border-color")
         well_bg = _token(profile, "secondary-background-color")
     return {
@@ -1711,6 +2108,7 @@ def _roles(profile: dict, name: str):
         "warn_token": warn_token,
         "bad_token": bad_token,
         "tile_bg": tile_bg,
+        "raised_bg": raised_bg,
         "card_bg": card_bg,
         "card_line": card_line,
         "well_bg": well_bg,
@@ -2057,7 +2455,7 @@ def test_computed_styles_use_real_halcyon_profile_tokens(browser_metrics: dict) 
                 styles["avgLabel"]["color"], roles["ink"], f"{name} average unit label ink"
             )
 
-            # Recent outages: diagnostics panel with recessed terminal and numeric rows.
+            # Recent outages: unified surface panel, history icon and animated disclosure.
             _assert_color(
                 styles["panel"]["backgroundColor"],
                 roles["tile_bg"],
@@ -2071,11 +2469,61 @@ def test_computed_styles_use_real_halcyon_profile_tokens(browser_metrics: dict) 
                 styles["panel"]["boxShadow"], expected_tile_shadow, f"{name} history panel shadow"
             )
             _assert_color(
-                styles["prompt"]["color"], roles["accent_ink"], f"{name} terminal prompt accent"
+                styles["historyToggle"]["backgroundColor"],
+                roles["tile_bg"],
+                f"{name} history toggle surface matches panel",
             )
             check(
-                _first_family(styles["prompt"]["fontFamily"]) == roles["code_font"],
-                f"{name}: terminal prompt code font",
+                abs(_px(styles["historyToggle"]["borderTopLeftRadius"]) - tile_radius) <= 0.15,
+                f"{name}: history toggle top radius",
+            )
+            check(
+                _px(styles["historyToggle"]["borderBottomLeftRadius"]) == 0,
+                f"{name}: expanded history toggle joins body without radius",
+            )
+            check(
+                _px(styles["historyToggle"]["minHeight"]) >= 56,
+                f"{name}: history toggle minimum touch height",
+            )
+            check(styles["historyToggle"]["cursor"] == "pointer", f"{name}: history toggle cursor")
+            check(
+                _px(styles["historyToggle"]["borderTopWidth"]) == 0,
+                f"{name}: history toggle has no border",
+            )
+            for margin_key in ("marginTop", "marginBottom", "marginLeft", "marginRight"):
+                check(
+                    _px(styles["historyHeading"][margin_key]) == 0,
+                    f"{name}: history heading {margin_key} reset",
+                )
+            _assert_color(
+                styles["historyIcon"]["color"], roles["accent_ink"], f"{name} history icon accent"
+            )
+            _assert_color(
+                styles["historyIconSvg"]["color"],
+                roles["accent_ink"],
+                f"{name} history icon svg accent",
+            )
+            check(
+                _px(styles["historyIconSvg"]["width"]) >= 18,
+                f"{name}: history icon size",
+            )
+            _assert_color(styles["historyChevron"]["color"], roles["strong"], f"{name} chevron ink")
+            _assert_color(
+                styles["historyChevron"]["backgroundColor"],
+                roles["raised_bg"],
+                f"{name} chevron surface",
+            )
+            _assert_shadow(
+                styles["historyChevron"]["boxShadow"],
+                _token(profile, "halcyon-well-shadow")
+                or _token(profile, "halcyon-tile-shadow")
+                or "none",
+                f"{name} chevron well shadow",
+            )
+            check(
+                abs(_px(styles["historyChevron"]["width"]) - 28) <= 0.15
+                and abs(_px(styles["historyChevron"]["height"]) - 28) <= 0.15,
+                f"{name}: chevron geometry {styles['historyChevron']['width']}x{styles['historyChevron']['height']}",
             )
             check(
                 _first_family(styles["panelTitle"]["fontFamily"]) == roles["heading_font"],
@@ -2096,7 +2544,9 @@ def test_computed_styles_use_real_halcyon_profile_tokens(browser_metrics: dict) 
                 styles["panelTitle"]["color"], roles["strong"], f"{name} history panel title ink"
             )
             _assert_color(
-                styles["terminal"]["backgroundColor"], roles["well_bg"], f"{name} terminal surface"
+                styles["terminal"]["backgroundColor"],
+                roles["tile_bg"],
+                f"{name} terminal surface matches history panel",
             )
             _assert_color(
                 styles["terminal"]["borderTopColor"],
@@ -2189,6 +2639,194 @@ def test_computed_styles_use_real_halcyon_profile_tokens(browser_metrics: dict) 
             failures.append(f"{name}: {exc}")
 
     assert not failures, "\n".join(failures[:30])
+
+
+def _transform_rotation_degrees(transform: str) -> float:
+    if not transform or transform == "none":
+        return 0.0
+    match = re.fullmatch(r"matrix\(([^)]+)\)", transform.strip())
+    if not match:
+        return 0.0
+    values = [float(part) for part in re.split(r"[,\s]+", match.group(1).strip()) if part]
+    if len(values) < 2:
+        return 0.0
+    return math.degrees(math.atan2(values[1], values[0])) % 360.0
+
+
+def test_history_disclosure_keyboard_click_animation_and_reduced_motion(
+    browser_metrics: dict,
+) -> None:
+    failures = []
+    results = browser_metrics["disclosure"]
+    expected_keys = {
+        f"{profile}:{width}"
+        for profile in ("halcyon-modern-dark", "ha-default-light", "ha-default-dark")
+        for width in WIDTHS
+    }
+    if set(results) != expected_keys:
+        failures.append(
+            f"disclosure interaction matrix incomplete: {sorted(set(results) ^ expected_keys)}"
+        )
+    for key in sorted(expected_keys):
+        result = results.get(key, {})
+        if "error" in result:
+            failures.append(f"{key}: {result['error']}")
+            continue
+        before = result.get("before") or {}
+        after_enter = result.get("afterEnter") or {}
+        after_space = result.get("afterSpace") or {}
+        after_click_collapse = result.get("afterClickCollapse") or {}
+        after_click_expand = result.get("afterClickExpand") or {}
+        label = key
+
+        def check(condition: bool, message: str, label: str = label) -> None:
+            if not condition:
+                failures.append(f"{label}: {message}")
+
+        check(before.get("present") is True, "history disclosure missing")
+        check(
+            before.get("tagName") == "button" and before.get("type") == "button",
+            "header is not a native button",
+        )
+        check(before.get("expanded") == "true", "initial aria-expanded should be true")
+        check(
+            before.get("controls") == "po-history-body" == before.get("bodyId"),
+            "aria-controls/body id mismatch",
+        )
+        check(before.get("bodyRole") == "region", "history body role should be region")
+        check(
+            before.get("bodyLabelledby") == before.get("titleId"),
+            "history body is not labelled by title",
+        )
+        check(before.get("bodyHidden") is False, "initial history body should be visible")
+        check(before.get("iconName") == "mdi:history", f"history icon {before.get('iconName')!r}")
+        check(
+            before.get("chevronName") == "mdi:chevron-down",
+            f"chevron icon {before.get('chevronName')!r}",
+        )
+        check(before.get("promptPresent") is False, "legacy prompt still present")
+        check(before.get("rows", 0) > 0, "history rows missing")
+        check(before.get("toggleFocused") is True, "disclosure could not receive keyboard focus")
+        check(
+            before.get("focusVisible") is True, "focused disclosure does not match :focus-visible"
+        )
+        check(
+            before.get("toggleOutlineStyle") == "solid",
+            f"focus outline style {before.get('toggleOutlineStyle')!r}",
+        )
+        check(
+            before.get("toggleOutlineWidth") == "2px",
+            f"focus outline width {before.get('toggleOutlineWidth')!r}",
+        )
+        check(
+            before.get("toggleOutlineOffset") == "2px",
+            f"focus outline offset {before.get('toggleOutlineOffset')!r}",
+        )
+        check(
+            before.get("toggleOutlineColor") not in ("", "rgba(0, 0, 0, 0)", "transparent"),
+            "focus outline colour missing",
+        )
+        check(
+            before.get("chevronTransitionProperty") == "transform",
+            f"chevron transition property {before.get('chevronTransitionProperty')!r}",
+        )
+        check(
+            before.get("chevronTransitionDuration") not in ("", "0s"),
+            f"chevron transition duration {before.get('chevronTransitionDuration')!r}",
+        )
+        check(
+            abs(_transform_rotation_degrees(before.get("chevronTransform", "")) - 0.0) <= 1.0,
+            f"initial chevron rotation {before.get('chevronTransform')!r}",
+        )
+        check(
+            before.get("panelBackground") == before.get("bodyBackground"),
+            f"history header and body backgrounds differ ({before.get('panelBackground')!r} vs {before.get('bodyBackground')!r})",
+        )
+        check(
+            before.get("toggleBackground") == before.get("panelBackground"),
+            f"history toggle background differs from panel ({before.get('toggleBackground')!r} vs {before.get('panelBackground')!r})",
+        )
+
+        # Enter collapses: arrow points up (180deg), body hidden, rows preserved.
+        check(after_enter.get("expanded") == "false", "Enter did not collapse history")
+        check(after_enter.get("panelExpanded") == "false", "collapsed panel attribute missing")
+        check(
+            after_enter.get("bodyHidden") is True and after_enter.get("bodyDisplay") == "none",
+            "collapsed body still visible",
+        )
+        check(
+            after_enter.get("bodyHeight") == 0,
+            f"collapsed body height {after_enter.get('bodyHeight')}",
+        )
+        check(
+            after_enter.get("rows") == before.get("rows")
+            and after_enter.get("rowIds") == before.get("rowIds"),
+            "collapsed history lost rows/state",
+        )
+        check(
+            after_enter.get("panelHeight", 99999) < before.get("panelHeight", 0),
+            "collapsed panel is not shorter than expanded",
+        )
+        check(
+            abs(_transform_rotation_degrees(after_enter.get("chevronTransform", "")) - 180.0)
+            <= 1.5,
+            f"collapsed chevron rotation {after_enter.get('chevronTransform')!r}",
+        )
+        check(after_enter.get("toggleFocused") is True, "focus lost after Enter collapse")
+
+        # Space expands again with data intact and arrow pointing down.
+        check(after_space.get("expanded") == "true", "Space did not expand history")
+        check(after_space.get("panelExpanded") == "true", "expanded panel attribute missing")
+        check(
+            after_space.get("bodyHidden") is False and after_space.get("bodyDisplay") != "none",
+            "expanded body hidden",
+        )
+        check(after_space.get("bodyHeight", 0) > 0, "expanded body has no height")
+        check(
+            after_space.get("rows") == before.get("rows")
+            and after_space.get("rowIds") == before.get("rowIds"),
+            "expanded history changed rows/state",
+        )
+        check(
+            abs(_transform_rotation_degrees(after_space.get("chevronTransform", "")) - 0.0) <= 1.0,
+            f"re-expanded chevron rotation {after_space.get('chevronTransform')!r}",
+        )
+
+        # Click on the whole header toggles both ways.
+        check(
+            after_click_collapse.get("expanded") == "false"
+            and after_click_collapse.get("bodyHidden") is True,
+            "click did not collapse history",
+        )
+        check(after_click_collapse.get("rows") == before.get("rows"), "click collapse lost rows")
+        check(
+            abs(
+                _transform_rotation_degrees(after_click_collapse.get("chevronTransform", ""))
+                - 180.0
+            )
+            <= 1.5,
+            "click collapse did not rotate chevron up",
+        )
+        check(
+            after_click_expand.get("expanded") == "true"
+            and after_click_expand.get("bodyHidden") is False,
+            "second click did not expand history",
+        )
+        check(after_click_expand.get("rows") == before.get("rows"), "click expand lost rows")
+        check(
+            abs(_transform_rotation_degrees(after_click_expand.get("chevronTransform", "")) - 0.0)
+            <= 1.0,
+            "click expand did not rotate chevron down",
+        )
+
+    reduced = browser_metrics.get("reducedMotionRule", {})
+    if reduced.get("matches") is not False:
+        failures.append(f"normal browser run unexpectedly reports reduced motion: {reduced}")
+    if reduced.get("hasReduceRule") is not True:
+        failures.append(
+            "prefers-reduced-motion: reduce rule disabling chevron transition not found in shadow styles"
+        )
+    assert not failures, "\n".join(failures[:40])
 
 
 def test_active_outage_and_hover_focus_styles_follow_halcyon(browser_metrics: dict) -> None:
@@ -2362,6 +3000,21 @@ def test_active_outage_and_hover_focus_styles_follow_halcyon(browser_metrics: di
     )
     _assert_color(active["bg"], expected_active_hover, "active hover is a theme-derived mix")
     assert active["bg"] != active["before"]
+
+    history_hover = hovers["history"]
+    assert "error" not in history_hover, history_hover
+    assert history_hover["hover"] is True, history_hover
+    _assert_color(
+        history_hover["before"],
+        _token(modern_dark, "halcyon-surface-2"),
+        "history header hover before surface-2",
+    )
+    _assert_color(
+        history_hover["bg"],
+        _token(modern_dark, "halcyon-surface-3"),
+        "history header hover surface-3",
+    )
+    assert history_hover["before"] != history_hover["bg"]
 
     editor = browser_metrics["editor"]
     accent_text = _token(modern_dark, "halcyon-accent-text")

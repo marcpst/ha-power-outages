@@ -354,7 +354,9 @@ async def test_imported_history_survives_reload_and_diagnostics(
     assert diagnostics["runtime"]["loaded"] is True
     assert diagnostics["runtime"]["grid_state"] == "on"
     assert diagnostics["runtime"]["power_source"] == "grid"
-    assert diagnostics["runtime"]["battery_runtime"]["status"] == "not_configured"
+    assert diagnostics["runtime"]["battery_runtime"]["status"] == "disabled"
+    assert diagnostics["runtime"]["battery_runtime"]["mode"] == "disabled"
+    assert diagnostics["runtime"]["battery_runtime"]["enabled"] is False
     assert diagnostics["runtime"]["battery_runtime"]["value"] is None
     assert diagnostics["config"]["grid_entity"] == "binary_sensor.synthetic_grid"
     assert diagnostics["config"]["backup_entity"] == "binary_sensor.synthetic_backup"
