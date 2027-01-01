@@ -43,6 +43,8 @@ for (const marker of [
   'data-icon="${name}"',
   'mdi:history',
   'mdi:chevron-down',
+  'mdi:calendar-clock',
+  'class="po-tile-head po-panel-head po-history-toggle"',
   'po-history-chevron',
   'class="po-event-times"',
   'po-event-duration',
@@ -66,7 +68,19 @@ for (const marker of [
   'class="po-availability-number"',
   'pathLength="100" stroke-dasharray="100" stroke-dashoffset=',
   'transform="rotate(-90 60 60)"',
-  'class="po-history-icon po-icon-well"',
+  '<span class="po-icon-well">${mdiIcon("mdi:history", "po-tile-icon")}</span>',
+  '<span class="po-tile-name" id="po-history-title">',
+  'class="po-stat-times"',
+  'class="po-stat-time po-stat-time--start"',
+  'class="po-stat-time-sep" aria-hidden="true">·</span>',
+  'class="po-badge po-badge--ongoing po-stat-state"',
+  'class="po-stat-average-empty"',
+  'class="po-stat-average-chartwrap" role="img" aria-label="',
+  'class="po-stat-average-latest"',
+  'class="po-stat-average-chart" viewBox="0 0 100 40" preserveAspectRatio="none"',
+  'class="po-stat-average-area"',
+  'class="po-stat-average-line"',
+  'vector-effect="non-scaling-stroke"',
   'class="po-stats"',
   'class="po-clock',
   'po-content po-layout',
@@ -80,7 +94,7 @@ for (const marker of [
 ]) {
   check(source.includes(marker), `card renders ${marker}`);
 }
-for (const retired of ["po-brand", "po-subtitle", "po-status-strip", "po-meter", "source-pill", "grid-availability", "backup-power", "po-terminal-prompt", "&gt;_", "Dostępność sieci", "Zasilanie zapasowe", "Początek", "Koniec", "Szacunek", "Czas zasilania z magazynu", "po-hero", "po-runtime-tag"]) {
+for (const retired of ["po-brand", "po-subtitle", "po-status-strip", "po-meter", "source-pill", "grid-availability", "backup-power", "po-terminal-prompt", "&gt;_", "Dostępność sieci", "Zasilanie zapasowe", "Początek", "Koniec", "Szacunek", "Czas zasilania z magazynu", "po-hero", "po-runtime-tag", "po-history-icon", "po-panel-title", "po-stat-clock", "°C"]) {
   check(!source.includes(retired), `retired card element removed: ${retired}`);
 }
 check(source.includes('power_pill_grid: "Praca z sieci"') && source.includes('power_pill_grid: "Running on grid"'), "grid operation pill strings in both languages");
@@ -179,17 +193,20 @@ check(source.includes("runtime_entity: \"sensor.power_outages_battery_runtime\""
 check(source.includes("formatHms(") && source.includes("clockParts("), "HH:MM:SS clock formatting present");
 check(source.includes('const HISTORY_UI_STORAGE_PREFIX = "power-outages-card.ui.v1.";') && source.includes('historyStateStorageKey(') && source.includes('getBrowserStorage('), "history UI state uses namespaced localStorage with guarded access");
 check(source.includes('normalizeInstanceId(') && source.includes('generateInstanceId(') && source.includes('next.instance_id = resolved.id') && source.includes('exportCardConfig'), "card instance id is generated, normalized and exported");
-check(source.includes('mdi:history') && source.includes('po-history-icon po-icon-well'), "history header uses the shared round icon well");
+check(source.includes('class="po-tile-head po-panel-head po-history-toggle"') && source.includes('<span class="po-icon-well">${mdiIcon("mdi:history", "po-tile-icon")}</span>') && source.includes('<span class="po-tile-name" id="po-history-title">') && !source.includes("po-history-icon") && !source.includes("po-panel-title"), "history header reuses the shared tile-head, icon-well and tile-name construction without a separate variant");
+check(source.includes("const ROLLING_AVERAGE_WINDOW = 5;") && source.includes("const AVERAGE_CHART_MIN_POINTS = 2;") && source.includes("function computeRollingAverageSeries(") && source.includes("function rollingAverageChartGeometry(") && source.includes("stat_average_insufficient:") && source.includes("stat_average_chart_aria:"), "rolling average chart uses a five-event presentation window over completed history with localized insufficient-data and accessible labels");
+check(source.includes("event.status === \"ongoing\" || !event.end") && source.includes("durationSeconds(event.duration_seconds)") && source.includes("a.startMs - b.startMs") && source.includes("Math.max(0, position - size + 1)"), "rolling average excludes ongoing/invalid events, sorts chronologically and slides a bounded window");
+check(source.includes('icon: "mdi:calendar-clock"') && source.includes("stat.endTime") && !source.includes("lastStart + lastSeconds"), "Last tile uses calendar-clock and the stored end timestamp without front-end recomputation");
 check(source.includes('function morphDomNode(') && source.includes('_updateRuntimeTileOnly('), "state updates patch DOM instead of replacing the whole card");
 check(source.includes('_remainingRuntimeSeconds(') && source.includes('_renderClockTick(') && source.includes('setInterval(() => this._onClockTick(), 1000)'), "local runtime clock ticks independently from the API");
 check(source.includes('document.addEventListener("visibilitychange"') && source.includes('document.removeEventListener("visibilitychange"'), "local runtime clock pauses and resumes with page visibility");
 check(!/scrollTo\s*\(|scrollIntoView\s*\(|scrollTop\s*=|scrollLeft\s*=/.test(source), "card does not use scroll hacks");
 check(source.includes('AVAILABILITY_RING_RADII = { today: 22, month: 36, year: 50 }') && source.includes('AVAILABILITY_RING_STROKE_WIDTH = 8') && source.includes('function clampPercent('), "availability maps today/month/year to inner/middle/outer rings with clamped percent");
 check(source.includes('availability_heading: "Dostępność"') && source.includes('availability_heading: "Availability"') && (source.match(/period_outages: "\{period\} \(\{count\}\)"/g) || []).length === 2 && source.includes('<div class="po-tile-head po-availability-head">') && source.includes('<h3 class="po-tile-name" id="po-availability-title">'), "availability header reuses the shared tile-head/tile-name pattern and localized merged period captions");
-check(source.includes('icon: "mdi:history"') && source.includes('icon: "mdi:timer-outline"') && source.includes('icon: "mdi:counter"') && source.includes('const statHead = (stat) => `<span class="po-tile-head"><span class="po-icon-well">${mdiIcon(stat.icon, "po-tile-icon")}</span><span class="po-tile-name">') && !source.includes("po-stat-icon"), "statistics tiles reuse the shared tile-head and icon-well header with three distinct MDI icons");
+check(source.includes('icon: "mdi:calendar-clock"') && source.includes('icon: "mdi:timer-outline"') && source.includes('icon: "mdi:counter"') && source.includes('const statHead = (stat) => `<span class="po-tile-head"><span class="po-icon-well">${mdiIcon(stat.icon, "po-tile-icon")}</span><span class="po-tile-name">') && !source.includes("po-stat-icon"), "statistics tiles reuse the shared tile-head and icon-well header with calendar-clock, timer-outline and counter MDI icons");
 check(source.includes('lastSub = lastSeconds !== null && lastSeconds >= 0 ? formatHms(lastSeconds) : ""') && !source.includes("lastCountLabel"), "last outage caption renders duration without a redundant outage count");
 check(!css.includes('.po-period'), "obsolete per-period availability cells removed from CSS");
-check(!source.includes('po-period') && !css.includes('.po-history-icon '), "obsolete availability cell/history icon selectors removed");
+check(!source.includes('po-period') && !css.includes('.po-history-icon ') && !css.includes('.po-panel-title'), "obsolete availability cell/history header selectors removed");
 check(source.includes("calendarFor(") && source.includes("periodLabel(") && source.includes("Array.isArray(s.months)"), "dynamic month and year period labels");
 
 const expectedDist = source.replace('"__PO_STYLES__"', `\`${css}\``);
@@ -217,10 +234,12 @@ check(/zoom:\s*var\(--halcyon-zoom,\s*1\)/.test(css), "Halcyon zoom token has a 
 check(/@container\s+po-card\b/.test(css) && /@container\s+po-tile\b/.test(css) && /@container\s+po-editor\b/.test(css), "layout responds to local container queries");
 check(/\.po-layout\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/.test(css), "configurable layout pairs the source/outage tiles");
 check(/\.po-availability-body\s*\{[^}]*--po-availability-divider-width:\s*max\(1px,\s*var\(--po-border-width\)\)[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+var\(--po-availability-divider-width\)\s+minmax\(0,\s*1fr\)/.test(css) && /\.po-availability-divider\s*\{[^}]*width:\s*var\(--po-availability-divider-width\)[^}]*background:\s*var\(--po-line-soft\)/.test(css), "availability body uses a 50:50 chart/legend split with a token divider visible even at zero Halcyon line width");
-check(/\.po-tile--source \.po-tile-head,[\s\S]*?\.po-tile--status \.po-tile-head,[\s\S]*?\.po-stat \.po-tile-head,[\s\S]*?\.po-availability-head\s*\{[^}]*gap:\s*calc\(10px \* var\(--halcyon-gap,\s*1\)\)[^}]*align-items:\s*center/.test(css) && /\.po-availability-head\s*\{[^}]*padding:\s*calc\(10px \* var\(--halcyon-pad,\s*1\)\) calc\(12px \* var\(--halcyon-pad,\s*1\)\)/.test(css) && !css.includes(".po-availability-head .po-panel-title"), "availability header uses the shared tile-head typography, 10px gap and 10/12px source-tile padding without overrides");
-check(/\.po-stats\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/.test(css) && /\.po-stat--total\s*\{[^}]*grid-column:\s*1 \/ -1/.test(css) && !css.includes("grid-template-columns: repeat(3, 1fr)"), "statistics uses an explicit two-column grid with Total spanning both columns");
+check(/\.po-layout\s*\{[^}]*gap:\s*var\(--po-gap\)/.test(css) && /\.po-stats\s*\{[^}]*gap:\s*var\(--po-gap\)/.test(css) && !css.includes(".po-stat--total") && !/\.po-card--compact \.po-content\s*\{[^}]*gap/.test(css), "layout and statistics grids share the single --po-gap token; Total never spans both columns");
+check(/\.po-tile--source \.po-tile-head,[\s\S]*?\.po-panel-head\.po-tile-head,[\s\S]*?\.po-stat \.po-tile-head,[\s\S]*?\.po-availability-head\s*\{[^}]*gap:\s*calc\(10px \* var\(--halcyon-gap,\s*1\)\)[^}]*align-items:\s*center/.test(css) && /\.po-availability-head\s*\{[^}]*padding:\s*calc\(10px \* var\(--halcyon-pad,\s*1\)\) calc\(12px \* var\(--halcyon-pad,\s*1\)\)/.test(css) && /\.po-panel-head\s*\{[^}]*display:\s*flex[^}]*padding:\s*calc\(10px \* var\(--halcyon-pad,\s*1\)\) calc\(12px \* var\(--halcyon-pad,\s*1\)\)/.test(css) && !css.includes(".po-panel-title") && !css.includes(".po-history-icon"), "availability and history headers reuse the shared tile-head typography, 10px gap and 10/12px source-tile padding without bespoke variants");
+check(/\.po-stat-average-chartwrap\s*\{[^}]*grid-row:\s*2 \/ -1/.test(css) && /\.po-stat-average-area\s*\{[^}]*fill:\s*color-mix\(in srgb,\s*var\(--po-accent\) 18%,\s*transparent\)/.test(css) && /\.po-stat-average-line\s*\{[^}]*fill:\s*none[^}]*stroke:\s*var\(--po-accent\)[^}]*stroke-width:\s*2[^}]*stroke-linejoin:\s*round[^}]*stroke-linecap:\s*round/.test(css) && /\.po-stat-average-chart\s*\{[^}]*min-height:\s*22px/.test(css), "average tile uses the Halcyon SensorCard chart construction below the shared header");
+check(/\.po-stat-times\s*\{[^}]*color:\s*var\(--po-ink\)/.test(css) && /\.po-stat-time,\s*\n?\.po-stat-time-sep\s*\{[^}]*color:\s*inherit[^}]*font-size:\s*var\(--po-fs-s\)/.test(css) && /\.po-stat-date\s*\{[^}]*font-size:\s*clamp\(var\(--po-fs-l\),\s*9\.5cqw,/.test(css), "Last tile shows a prominent date, smaller equal clocks and a same-colour separator");
 check(/\.po-stat\s*\{[^}]*border-radius:\s*var\(--po-radius-tile\)[^}]*background-color:\s*var\(--po-surface-tile\)[^}]*box-shadow:\s*var\(--po-tile-shadow\)/.test(css) && !css.includes(".po-stat + .po-stat") && !/\.po-stat\s*\{[^}]*background:\s*transparent/.test(css), "each statistics tile paints its own Halcyon surface, radius and shadow without separators");
-check(/\.po-availability\s*\{[^}]*--po-ring-today:\s*var\(--halcyon-chart-orange,\s*var\(--halcyon-orange,\s*var\(--accent-color,\s*var\(--po-tone-battery\)\)\)\)/.test(css) && /\.po-availability\s*\{[^}]*--po-ring-month:\s*var\(--halcyon-chart-green,\s*var\(--halcyon-green,\s*var\(--success-color,\s*var\(--po-tone-ok\)\)\)\)/.test(css) && /\.po-availability\s*\{[^}]*--po-ring-year:\s*var\(--halcyon-chart-blue,\s*var\(--halcyon-blue,\s*var\(--primary-color,\s*var\(--po-tone-grid\)\)\)\)/.test(css), "availability rings follow Halcyon chart/palette/HA/semantic token chains");
+check(/\.po-availability\s*\{[^}]*--po-ring-color:\s*var\(--halcyon-accent,\s*var\(--primary-color,\s*var\(--accent-color,\s*var\(--po-ink\)\)\)\)/.test(css) && !css.includes("--po-ring-today") && !css.includes("--po-ring-month") && !css.includes("--po-ring-year") && /\.po-ring--today,[\s\S]*?\.po-availability-item--today\s*\{[^}]*--po-ring-arc-mix:\s*92%[^}]*--po-ring-track-mix:\s*18%[^}]*--po-ring-glow-mix:\s*28%/.test(css) && /\.po-ring--month,[\s\S]*?\.po-availability-item--month\s*\{[^}]*--po-ring-arc-mix:\s*72%[^}]*--po-ring-track-mix:\s*13%[^}]*--po-ring-glow-mix:\s*22%/.test(css) && /\.po-ring--year,[\s\S]*?\.po-availability-item--year\s*\{[^}]*--po-ring-arc-mix:\s*52%[^}]*--po-ring-track-mix:\s*9%[^}]*--po-ring-glow-mix:\s*16%/.test(css), "all availability rings share the Halcyon accent base and differ only by the inner>middle>outer intensity ladder");
 check(/\.po-tile--active\s*\{[^}]*background-color:\s*var\(--po-on\)[^}]*background-image:\s*var\(--po-active-gradient\)[^}]*box-shadow:\s*var\(--po-active-shadow\)[^}]*color:\s*var\(--po-on-ink\)/.test(css), "Halcyon active role drives highlighted tiles");
 check(/--po-on-ink:\s*var\(--halcyon-on-ink,\s*var\(--halcyon-ink,\s*var\(--text-primary-color,\s*var\(--po-ink\)\)\)\)/.test(css), "active ink falls back from Halcyon to HA text colour");
 check(/--po-live-dot:\s*var\(--halcyon-green,\s*var\(--success-color/.test(css), "green grid pill dot has a theme-aware fallback chain");
@@ -228,7 +247,7 @@ check(/\.po-head\s*\{[^}]*margin:\s*0 0 calc\(clamp\(8px,\s*4\.1cqw,\s*12px\)\s*
 check(/\.po-top-row\s*\{[^}]*margin:\s*0 0 calc\(clamp\(10px,\s*4\.1cqw,\s*16px\)\s*\*\s*var\(--halcyon-gap,\s*1\)\)/.test(css), "header-to-content spacing mirrors the PowerWalker UPS pattern");
 check(/\.po-panel\s*\{[^}]*background:\s*var\(--po-surface-tile\)/.test(css) && /\.po-terminal\s*\{[^}]*background:\s*var\(--po-surface-tile\)/.test(css), "history header and body share one Halcyon surface token");
 check(/\.po-history-toggle:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--po-focus\)/.test(css), "history disclosure header has a visible focus ring");
-check(/\.po-history-toggle\[aria-expanded="false"\]\s*\.po-history-chevron\s*\{[^}]*rotate\(180deg\)/.test(css), "history chevron rotates to point up when collapsed");
+check(/\.po-history-chevron\s*\{[^}]*transform:\s*rotate\(180deg\)/.test(css) && /\.po-history-toggle\[aria-expanded="false"\]\s*\.po-history-chevron\s*\{[^}]*rotate\(0deg\)/.test(css), "history chevron points up when expanded and rotates smoothly down when collapsed");
 check(/\.po-history-chevron\s*\{[^}]*transition:\s*transform var\(--po-motion-duration\)/.test(css) && /prefers-reduced-motion:\s*reduce[\s\S]*?\.po-history-chevron\s*\{[^}]*transition:\s*none !important/.test(css), "history chevron animation respects reduced motion");
 check(/\.po-input:focus-visible|\.po-select:focus-visible|\.po-textarea:focus-visible|\.po-btn:focus-visible|\.po-field--check input/.test(css), "theme-aware keyboard focus styles are defined");
 check(/--po-form-bg:\s*var\(--ha-color-form-background,\s*var\(--halcyon-surface-3,\s*var\(--input-fill-color,\s*var\(--po-surface-tile\)\)\)\)/.test(css), "form background follows Halcyon/HA/fallback token chain");
@@ -248,16 +267,16 @@ check(/\.po-runtime-tile\s*\{[^}]*--po-runtime-divider:\s*var\(--po-line-soft\)/
 check(/\.po-icon-well\s*\{[^}]*width:\s*40px[^}]*height:\s*40px[^}]*border-radius:\s*var\(--po-radius-circle\)[^}]*background:\s*var\(--po-surface-well\)[^}]*color:\s*var\(--po-ink-secondary\)[^}]*box-shadow:\s*var\(--po-well-shadow\)/.test(css), "source/outage icon wells use PowerWalker geometry and Halcyon/HA tokens");
 check(/\.po-availability\s*\{[^}]*background:\s*var\(--po-surface-tile\)/.test(css) && /\.po-stat\s*\{[^}]*background-color:\s*var\(--po-surface-tile\)/.test(css), "availability keeps its shared tile surface while every statistics tile has its own matching Halcyon surface");
 check(!/\.po-stats\s*\{[^}]*background/.test(css), "statistics grid paints no shared background");
-check(/\.po-ring-track\s*\{[^}]*fill:\s*none[^}]*stroke-width:\s*8/.test(css) && /\.po-ring-arc\s*\{[^}]*fill:\s*none[^}]*stroke:\s*color-mix\(in srgb,\s*var\(--po-ring-color\) 82%,\s*transparent\)[^}]*stroke-width:\s*8/.test(css) && /\.po-ring-arc--full\s*\{\s*stroke-linecap:\s*butt/.test(css), "availability rings use independent round tracks/arcs, gently muted default arcs and closed full-ring caps");
+check(/\.po-ring-track\s*\{[^}]*fill:\s*none[^}]*stroke:\s*color-mix\(in srgb,\s*var\(--po-ring-color\) var\(--po-ring-track-mix\),\s*transparent\)[^}]*stroke-width:\s*8/.test(css) && /\.po-ring-arc\s*\{[^}]*fill:\s*none[^}]*stroke:\s*color-mix\(in srgb,\s*var\(--po-ring-color\) var\(--po-ring-arc-mix\),\s*transparent\)[^}]*stroke-width:\s*8[^}]*stroke-linecap:\s*round/.test(css) && /\.po-ring-arc--full\s*\{\s*stroke-linecap:\s*butt/.test(css), "availability rings use one base colour through intensity-mixed tracks/arcs with equal stroke width and closed full-ring caps");
 check(/\.po-availability:has\(\.po-ring--today:hover,[\s\S]*?\.po-availability-item--year:focus-visible\) \.po-ring--year \.po-ring-arc\s*\{[^}]*stroke:\s*var\(--po-ring-color\)/.test(css) && /\.po-availability:has\(\.po-ring--today:hover,[\s\S]*?\.po-availability-item--year:focus-visible\) \.po-availability-item--year \.po-availability-value\s*\{[^}]*color:\s*var\(--po-ring-ink-active\)/.test(css) && /\.po-availability-item:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--po-focus\)/.test(css), "ring/legend hover and keyboard focus highlight the matching period through stable keys");
 check(/\.po-availability-value\s*\{[^}]*font-size:\s*clamp\(var\(--po-fs-l\),\s*2\.8cqw,\s*var\(--po-fs-xl\)\)[^}]*font-variant-numeric:\s*tabular-nums[^}]*white-space:\s*nowrap/.test(css) && /\.po-availability-unit\s*\{[^}]*font-size:\s*var\(--po-fs-s\)/.test(css) && /\.po-availability-caption\s*\{[^}]*color:\s*var\(--po-ink-muted\)[^}]*font-size:\s*var\(--po-fs-m\)/.test(css) && !css.includes(".po-availability-label") && !css.includes(".po-availability-count"), "availability value/unit and one merged muted caption typography hierarchy is defined");
-check(/\.po-availability-body\s*\{[^}]*align-items:\s*center[^}]*padding:\s*var\(--po-panel-pad-block\) var\(--po-panel-pad-inline\)/.test(css) && /\.po-availability-legend\s*\{[^}]*gap:\s*calc\(clamp\(10px,\s*2\.8cqw,\s*16px\) \* var\(--halcyon-gap,\s*1\)\)/.test(css), "availability body uses symmetric Halcyon padding and evenly spaced legend groups");
+check(/\.po-availability-body\s*\{[^}]*align-items:\s*center[^}]*padding:\s*var\(--po-panel-pad-block\) var\(--po-panel-pad-inline\) var\(--po-availability-pad-bottom\)/.test(css) && /\.po-availability\s*\{[^}]*--po-availability-pad-bottom:\s*calc\(var\(--po-panel-pad-block\) \/ 2\)/.test(css) && /\.po-availability-legend\s*\{[^}]*gap:\s*calc\(clamp\(10px,\s*2\.8cqw,\s*16px\) \* var\(--halcyon-gap,\s*1\)\)/.test(css), "availability body optically balances the bottom edge with a Halcyon spacing token and evenly spaced legend groups");
 check(/--po-panel-row-head:\s*40px/.test(css) && /--po-panel-row-reading:\s*calc\(var\(--po-fs-xl\) \* 2\.25\)/.test(css) && /--po-panel-row-caption:\s*calc\(var\(--po-fs-s\) \* 2\.6\)/.test(css), "panel rows share fixed head/reading/caption tracks so values and captions align");
 check(!css.includes(".po-stat + .po-stat") && !/\.po-stat \+ \.po-stat/.test(css), "statistics tiles have no vertical or horizontal separator borders");
 check(/\.po-tile--source \.po-tile-head,[\s\S]*?\.po-stat \.po-tile-head,[\s\S]*?\.po-availability-head\s*\{[^}]*gap:\s*calc\(10px \* var\(--halcyon-gap,\s*1\)\)/.test(css) && !/\.po-stat \.po-tile-head\s*\{[^}]*font-size/.test(css) && /--po-panel-row-head:\s*40px/.test(css), "statistics headers share the source tile 10px gap, typography and 40px icon-well track with no font shrink");
 check(/\.po-stat-unit\s*\{[^}]*font-size:\s*var\(--po-fs-m\)/.test(css), "smaller unit typography present in statistics");
 check(/@media\s*\(prefers-reduced-motion:\s*no-preference\)[\s\S]*?\.po-ring-arc\s*\{[^}]*transition:\s*stroke-dashoffset/.test(css) && /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.po-ring-arc\s*\{[^}]*transition:\s*none !important/.test(css), "ring animation respects reduced motion");
-check(/@media\s*\(prefers-contrast:\s*more\)[\s\S]*?\.po-ring-arc\s*\{[^}]*stroke:\s*var\(--po-ring-color\)/.test(css) && /forced-colors:\s*active[\s\S]*?\.po-availability-divider\s*\{[^}]*background:\s*CanvasText !important/.test(css), "availability rings/labels support high contrast and forced colors");
+check(/@media\s*\(prefers-contrast:\s*more\)[\s\S]*?\.po-ring--today,[\s\S]*?\.po-availability-item--today\s*\{[^}]*--po-ring-arc-mix:\s*100%/.test(css) && /forced-colors:\s*active[\s\S]*?\.po-availability-divider\s*\{[^}]*background:\s*CanvasText !important/.test(css) && /forced-colors:\s*active[\s\S]*?\.po-stat-average-line\s*\{[^}]*stroke:\s*Highlight !important/.test(css), "availability rings/labels and average chart support high contrast and forced colors");
 check(/\.po-layout-editor-row\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto\s+72px/.test(css), "visibility/order editor uses one simple row per element");
 check(!css.includes(".po-runtime-profile") && !css.includes(".po-runtime-advanced"), "obsolete profile/advanced editor CSS removed");
 check(/\.po-tile:not\(\.po-tile--active\):hover|\.po-availability:hover|\.po-stat:hover|--po-surface-raised/.test(css) && !/\.po-stats:hover/.test(css), "theme-aware hover styles apply to each independent statistics tile");
@@ -293,11 +312,22 @@ const readmePl = read("README.pl.md");
 const changelog = read("CHANGELOG.md");
 const credits = read("CREDITS.md");
 const halcyonRepo = "https://github.com/M1ck0/halcyon";
-const mainShot = "docs/images/power-outages-3.1.4-halcyon-dark.png";
-const fallbackShot = "docs/images/power-outages-3.1.4-ha-default-dark.png";
+const mainShot = "docs/images/power-outages-3.1.5-desktop.png";
+const fallbackShot = "docs/images/power-outages-3.1.5-ha-default-dark.png";
 const screenshotFiles = [
   mainShot,
   fallbackShot,
+  "docs/images/power-outages-3.1.5-history-header.png",
+  "docs/images/power-outages-3.1.5-history-collapsed.png",
+  "docs/images/power-outages-3.1.5-history-expanded.png",
+  "docs/images/power-outages-3.1.5-availability.png",
+  "docs/images/power-outages-3.1.5-availability-rings.png",
+  "docs/images/power-outages-3.1.5-last.png",
+  "docs/images/power-outages-3.1.5-average-chart.png",
+  "docs/images/power-outages-3.1.5-total.png",
+  "docs/images/power-outages-3.1.5-mobile.png",
+  "docs/images/power-outages-3.1.4-halcyon-dark.png",
+  "docs/images/power-outages-3.1.4-ha-default-dark.png",
   "docs/images/power-outages-3.1.4-halcyon-light.png",
   "docs/images/power-outages-3.1.4-ha-default-light.png",
   "docs/images/power-outages-3.1.4-availability.png",

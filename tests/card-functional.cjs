@@ -349,13 +349,30 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
   equal(model.stats[0].time, "13:00:05", "last outage time on second line");
   equal(model.stats[0].sub, "00:00:15", "last outage caption shows duration only");
   ok(!model.stats[0].sub.includes("awaria"), "last outage caption omits outage count");
-  equal(model.stats[0].icon, "mdi:history", "last statistics icon");
+  equal(model.stats[0].startTime, "13:00:05", "last outage start time on the times line");
+  equal(model.stats[0].endTime, "13:00:20", "last outage end time comes from the actual event end");
+  equal(model.stats[0].separator, "·", "last outage start/end use the middle-dot separator");
+  equal(model.stats[0].ongoing, false, "finished last outage is not marked active");
+  equal(model.stats[0].state, "ok", "last outage state");
+  equal(model.stats[0].icon, "mdi:calendar-clock", "last statistics calendar-clock icon");
   equal(model.stats[1].icon, "mdi:timer-outline", "average statistics icon");
   equal(model.stats[2].icon, "mdi:counter", "total statistics icon");
   equal(model.stats[0].empty, false, "last outage present");
-  equal(model.stats[1].parts.map((part) => `${part.digits}${part.label}`), ["00h", "11min", "18s"], "average clock parts");
-  equal(model.stats[1].text, "00:11:18", "average HH:MM:SS");
-  equal(model.stats[1].sub, "", "average keeps an empty caption when available");
+  equal(model.stats[1].parts.map((part) => `${part.digits}${part.label}`), ["00h", "11min", "18s"], "integration average clock parts stay available in the model");
+  equal(model.stats[1].text, "00:11:18", "integration average HH:MM:SS is not replaced by the presentation chart");
+  equal(model.stats[1].averageSeconds, 678, "integration average value unchanged");
+  equal(model.stats[1].sub, "", "average keeps an empty caption when the chart is ready");
+  equal(model.stats[1].empty, false, "average chart available");
+  equal(model.stats[1].chart.window, 5, "rolling average window is five completed outages");
+  equal(model.stats[1].chart.values, [120, 360, 245], "rolling averages use chronological completed events");
+  equal(model.stats[1].chart.points.map((point) => point.sampleCount), [1, 2, 3], "rolling window uses available events when fewer than five exist");
+  equal(model.stats[1].chart.count, 3, "three completed events feed the chart");
+  equal(model.stats[1].chart.sampleCount, 3, "latest rolling average sample size");
+  equal(model.stats[1].chart.latestSeconds, 245, "latest rolling average seconds");
+  equal(model.stats[1].chart.latestText, "00:04:05", "latest rolling average formatted as HH:MM:SS");
+  equal(model.stats[1].chart.path, "M0.00 33.00 L50.00 3.00 L100.00 17.38", "chart path follows the Halcyon SensorCard geometry");
+  equal(model.stats[1].chart.area, "M0.00 33.00 L50.00 3.00 L100.00 17.38 L100 40 L0 40 Z", "chart closes the Halcyon area path to the bottom edge");
+  ok(model.stats[1].chart.ariaLabel.includes("00:04:05") && !model.stats[1].chart.ariaLabel.includes("°C"), "average chart accessible label is formatted as time");
   equal(model.stats[2].count, { number: "6", unit: "awarii" }, "total count with Polish plural form");
   equal(model.stats[2].totalText, "01:07:52", "total time HH:MM:SS kept in the model");
   equal(model.stats[2].sub, "(01:07:52)", "total compact caption is parenthesised HH:MM:SS");
@@ -414,7 +431,10 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
   ok(html.includes('aria-expanded="true"') && html.includes('aria-controls="po-history-body"'), "history starts expanded with ARIA state");
   ok(html.includes('<div class="po-panel" data-expanded="true">'), "history panel starts expanded");
   ok(html.includes('id="po-history-body" role="region" aria-labelledby="po-history-title">'), "history body is labelled by its title");
-  ok(html.includes('<h3 class="po-panel-heading"><button type="button" class="po-panel-head po-history-toggle"'), "entire history header is a native button");
+  ok(html.includes('<h3 class="po-panel-heading"><button type="button" class="po-tile-head po-panel-head po-history-toggle"'), "entire history header is a native button using the shared tile-head class");
+  ok(html.includes('<span class="po-icon-well"><svg class="po-tile-icon" data-icon="mdi:history"'), "history icon uses the shared round icon well without a history-only class");
+  ok(html.includes('<span class="po-tile-name" id="po-history-title">Ostatnie awarie</span>'), "history title reuses the shared tile-name typography");
+  ok(!html.includes("po-panel-title") && !html.includes("po-history-icon"), "history header has no separate title or icon variant");
   ok(html.includes("Ostatnie awarie"), "history title rendered");
   equal(count(html, 'class="po-event-key">Start<'), 2, "Start labels per event");
   equal(count(html, 'class="po-event-key">Stop<'), 2, "Stop labels per event");
@@ -448,17 +468,24 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
   const statArticles = html.match(/<article class="po-stat po-stat--[^"]+"[\s\S]*?<\/article>/g) || [];
   equal(statArticles.length, 3, "three independent statistics articles rendered");
   ok(statArticles.every((article) => /class="po-tile-head"><span class="po-icon-well"><svg class="po-tile-icon" data-icon="[^"]+"/.test(article)), "each statistics header reuses the shared tile-head and round icon well without a statistics variant");
-  equal(statArticles.map((article) => (article.match(/class="po-icon-well"><svg[^>]*data-icon="([^"]+)"/) || [])[1]), ["mdi:history", "mdi:timer-outline", "mdi:counter"], "statistics tiles use three distinct semantic MDI icons in shared headers");
+  equal(statArticles.map((article) => (article.match(/class="po-icon-well"><svg[^>]*data-icon="([^"]+)"/) || [])[1]), ["mdi:calendar-clock", "mdi:timer-outline", "mdi:counter"], "statistics tiles use three distinct semantic MDI icons in shared headers");
   ok(!html.includes("po-stat-icon"), "statistics headers have no separate icon-well variant");
   ok(!html.includes("Ostatnia awaria") && !html.includes("Średni czas awarii") && !html.includes("Łącznie awarii"), "old statistics labels removed");
   ok(!html.includes("Na podstawie 5 zakończonych awarii"), "finished outage basis text removed");
   ok(!html.includes("Łączny czas"), "total time label removed");
-  ok(html.includes('<span class="po-stat-date">30.12.2026</span><span class="po-stat-time">13:00:05</span>'), "last outage date and time rendered on separate lines");
+  ok(html.includes('<span class="po-stat-date">30.12.2026</span><span class="po-stat-times"><span class="po-stat-time po-stat-time--start">13:00:05</span><span class="po-stat-time-sep" aria-hidden="true">·</span><span class="po-stat-time po-stat-time--end">13:00:20</span></span>'), "last outage renders date with start and actual end time separated by a middle dot");
   ok(html.includes('<span class="po-stat-number">6</span><span class="po-stat-unit">awarii</span>'), "total count reads 6 awarii");
   ok(html.includes('<span class="po-stat-total-time">(01:07:52)</span>'), "total time rendered as compact parenthesised caption");
   const lastArticle = (html.match(/<article class="po-stat po-stat--last"[\s\S]*?<\/article>/) || [""])[0];
   ok(lastArticle.includes('<span class="po-stat-sub">00:00:15</span>'), "last outage shows only its duration caption");
   ok(!lastArticle.includes("1 awaria"), "last outage section no longer renders the redundant count text");
+  const averageArticle = (html.match(/<article class="po-stat po-stat--average"[\s\S]*?<\/article>/) || [""])[0];
+  ok(averageArticle.includes('data-state="ok" data-points="3" data-window="5" data-sample-count="3" data-latest="00:04:05"'), "average chart exposes its completed event count, window and latest rolling value");
+  ok(averageArticle.includes('class="po-stat-average-chartwrap" role="img" aria-label="Średnia krocząca czasu trwania awarii (3 zakończonych awarii). Ostatnia średnia: 00:04:05."'), "average chart has a time-only accessible label");
+  ok(averageArticle.includes('<svg class="po-stat-average-chart" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true" focusable="false">'), "average chart uses the Halcyon SensorCard 100×40 viewBox");
+  ok(averageArticle.includes('<path class="po-stat-average-area" d="M0.00 33.00 L50.00 3.00 L100.00 17.38 L100 40 L0 40 Z"/>') && averageArticle.includes('<path class="po-stat-average-line" d="M0.00 33.00 L50.00 3.00 L100.00 17.38" vector-effect="non-scaling-stroke"/>'), "average chart draws the rolling average line and faint area with non-scaling stroke");
+  ok(averageArticle.includes("00:04:05") && !averageArticle.includes("°C") && !averageArticle.includes("po-stat-clock"), "average tile replaces the dominant clock with the time chart without temperature units");
+  ok(!html.includes("po-stat--total\" data-stat=\"total\" style"), "total tile is not stretched inline");
   ok(!html.includes("Awarie:") && !html.includes("godz.") && !html.includes("sek."), "verbose availability captions removed");
   ok(!html.includes('<h3 class="po-section-title"'), "obsolete standalone section headings remain removed");
   ok(html.includes('aria-label="Statystyki awarii"') && html.includes('aria-labelledby="po-availability-title"'), "panels expose accessible names, with the availability header as its label");
@@ -519,6 +546,16 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
   equal(pl.vm.runtime.text, "03:23:00", "runtime from existing sensor");
   equal(pl.vm.runtime.source, "runtime_entity", "runtime source reported");
   equal(pl.vm.stats[0].sub, "00:02:05", "last outage ongoing caption shows duration only");
+  equal(pl.vm.stats[0].ongoing, true, "ongoing last outage marked active");
+  equal(pl.vm.stats[0].state, "ongoing", "ongoing last outage state");
+  equal(pl.vm.stats[0].startTime, "10:22:55", "ongoing last outage start time");
+  equal(pl.vm.stats[0].endTime, "", "ongoing outage never invents an end time");
+  equal(pl.vm.stats[1].chart.count, 3, "ongoing outage is excluded from the rolling average chart");
+  equal(pl.vm.stats[1].chart.values, [120, 360, 245], "rolling average uses only completed events during an active outage");
+  ok(pl.html.includes('class="po-stat po-stat--last" data-stat="last" data-state="ongoing" data-active="true"'), "ongoing last outage rendered as active state");
+  const activeLastArticle = (pl.html.match(/<article class="po-stat po-stat--last"[\s\S]*?<\/article>/) || [""])[0];
+  ok(activeLastArticle.includes('<span class="po-stat-times"><span class="po-stat-time po-stat-time--start">10:22:55</span><span class="po-stat-time-sep" aria-hidden="true">·</span><span class="po-badge po-badge--ongoing po-stat-state"><span class="po-badge-dot" aria-hidden="true"></span>Trwa</span></span>'), "active Last tile shows start time and explicit ongoing state instead of a fake end time");
+  ok(!activeLastArticle.includes("po-stat-time--end"), "active Last tile renders no end-time slot");
   equal(pl.vm.stats[2].count, { number: "7", unit: "awarii" }, "total plural form during outage");
   equal(pl.vm.stats[2].sub, "(01:09:57)", "active outage total caption in HH:MM:SS");
   equal(pl.vm.availability.periods[0].tone, "warn", "uptime below 99% uses warning tone");
@@ -600,6 +637,9 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
   equal(model.stats[1].empty, true, "no invented average");
   equal(model.stats[1].text, "—", "average shows a dash");
   equal(model.stats[1].sub, "Brak danych", "unavailable average does not claim no finished outages");
+  equal(model.stats[1].chart.sufficient, false, "unavailable history yields no rolling chart");
+  equal(model.stats[1].chart.values, [], "unavailable history invents no chart points");
+  equal(model.stats[1].chart.path, "", "unavailable history draws no chart line");
   equal(model.stats[2].empty, true, "no invented total");
   equal(model.stats[2].count.number, "—", "total count shows a dash");
   equal(model.stats[2].totalText, "—", "total time shows a dash");
@@ -649,7 +689,11 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
   equal(model.stats[0].sub, "0 awarii", "empty archive last caption uses compact zero format");
   equal(model.stats[1].empty, true, "no average when nothing closed");
   equal(model.stats[1].text, "—", "average shows a dash");
-  equal(model.stats[1].sub, "0 awarii", "average zero-outage caption uses compact zero format");
+  equal(model.stats[1].sub, "Za mało zakończonych awarii, aby pokazać trend", "empty archive explains that chart data is insufficient");
+  equal(model.stats[1].chart.sufficient, false, "empty archive has no average chart");
+  equal(model.stats[1].chart.values, [], "empty archive invents no average points");
+  equal(model.stats[1].chart.path, "", "empty archive draws no average line");
+  ok(html.includes('<div class="po-stat-average-empty"><span class="po-stat-empty">—</span><span class="po-stat-sub">Za mało zakończonych awarii, aby pokazać trend</span></div>') && !html.includes("po-stat-average-chart"), "empty average uses the existing dash state with an insufficient-data message and no chart line");
   equal(model.stats[2].count, { number: "0", unit: "awarii" }, "zero total with plural form");
   equal(model.stats[2].totalText, "00:00:00", "zero total data remains in the model");
   equal(model.stats[2].sub, "", "zero total caption hides the duration");
@@ -839,15 +883,19 @@ ok(/\.po-layout\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\
 ok(!css.includes(".po-hero") && !css.includes(".po-runtime-tag"), "legacy fixed hero wrapper and estimate tag styles removed");
 ok(/\.po-availability-body\s*\{[^}]*--po-availability-divider-width:\s*max\(1px,\s*var\(--po-border-width\)\)[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+var\(--po-availability-divider-width\)\s+minmax\(0,\s*1fr\)/.test(css) && /\.po-availability-divider\s*\{[^}]*width:\s*var\(--po-availability-divider-width\)[^}]*background:\s*var\(--po-line-soft\)/.test(css), "availability body splits chart and legend 50:50 with a subtle always-visible vertical divider token");
 ok(/\.po-tile--source \.po-tile-head,[\s\S]*?\.po-tile--status \.po-tile-head,[\s\S]*?\.po-stat \.po-tile-head,[\s\S]*?\.po-availability-head\s*\{[^}]*gap:\s*calc\(10px \* var\(--halcyon-gap,\s*1\)\)[^}]*align-items:\s*center/.test(css) && /\.po-availability-head\s*\{[^}]*padding:\s*calc\(10px \* var\(--halcyon-pad,\s*1\)\) calc\(12px \* var\(--halcyon-pad,\s*1\)\)/.test(css) && !css.includes(".po-availability-head .po-panel-title"), "availability header reuses the shared tile-head/icon-well typography, gap and source-tile padding with no bespoke title override");
-ok(/\.po-stats\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/.test(css) && /\.po-stat--total\s*\{[^}]*grid-column:\s*1 \/ -1/.test(css) && !/\.po-stats\s*\{[^}]*repeat\(3/.test(css) && !css.includes("grid-template-columns: repeat(3, 1fr)"), "statistics uses an explicit two-column grid with the total tile spanning both columns");
+ok(/\.po-stats\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/.test(css) && /\.po-stats\s*\{[^}]*gap:\s*var\(--po-gap\)/.test(css) && !css.includes(".po-stat--total") && !/\.po-stats\s*\{[^}]*repeat\(3/.test(css) && !css.includes("grid-template-columns: repeat(3, 1fr)"), "statistics uses an explicit two-column grid with three equal tiles and no full-width total span");
+ok(/\.po-layout\s*\{[^}]*gap:\s*var\(--po-gap\)/.test(css) && !/\.po-layout\s*\{[^}]*(?:column-gap|row-gap)/.test(css) && !/\.po-stats\s*\{[^}]*(?:column-gap|row-gap)/.test(css) && !/\.po-card--compact \.po-content\s*\{[^}]*gap/.test(css) && !css.includes("--po-tile-gap"), "all main tiles and the statistics grid share the single --po-gap layout token without extra per-section gaps");
+ok(/\.po-stat-average-chartwrap\s*\{[^}]*grid-row:\s*2 \/ -1/.test(css) && /\.po-stat-average-area\s*\{[^}]*fill:\s*color-mix\(in srgb,\s*var\(--po-accent\) 18%,\s*transparent\)/.test(css) && /\.po-stat-average-line\s*\{[^}]*fill:\s*none[^}]*stroke:\s*var\(--po-accent\)[^}]*stroke-width:\s*2[^}]*stroke-linejoin:\s*round[^}]*stroke-linecap:\s*round/.test(css) && /\.po-stat-average-chart\s*\{[^}]*min-height:\s*22px/.test(css), "average chart reuses the Halcyon SensorCard geometry, 18% accent area and 2px rounded accent line below the shared header");
+ok(/\.po-stat-time,\s*\n?\.po-stat-time-sep\s*\{[^}]*color:\s*inherit[^}]*font-family:\s*var\(--po-font-number-role\)[^}]*font-size:\s*var\(--po-fs-s\)/.test(css) && /\.po-stat-times\s*\{[^}]*color:\s*var\(--po-ink\)/.test(css) && /\.po-stat-date\s*\{[^}]*font-size:\s*clamp\(var\(--po-fs-l\),\s*9\.5cqw,/.test(css), "last tile keeps a prominent date, smaller equal start/end times and an inherited-colour separator");
+ok(/forced-colors:\s*active[\s\S]*?\.po-stat-average-line\s*\{[^}]*stroke:\s*Highlight !important/.test(css) && /forced-colors:\s*active[\s\S]*?\.po-stat-average-area\s*\{[^}]*fill:\s*CanvasText !important/.test(css), "average chart respects forced-colors system colours");
 ok(/\.po-stat\s*\{[^}]*border-radius:\s*var\(--po-radius-tile\)[^}]*background-color:\s*var\(--po-surface-tile\)[^}]*box-shadow:\s*var\(--po-tile-shadow\)/.test(css) && !css.includes(".po-stat + .po-stat") && !/\.po-stat--total\s*\{[^}]*border/.test(css), "each statistics tile owns its surface, radius and shadow without shared separators");
-ok(/\.po-ring-track\s*\{[^}]*fill:\s*none[^}]*stroke:\s*color-mix\([^}]*14%[^}]*\)[^}]*stroke-width:\s*8/.test(css) && /\.po-ring-arc\s*\{[^}]*fill:\s*none[^}]*stroke:\s*color-mix\(in srgb,\s*var\(--po-ring-color\) 82%,\s*transparent\)[^}]*stroke-width:\s*8[^}]*stroke-linecap:\s*round/.test(css), "concentric rings use token colours, equal stroke width, rounded caps and a gently muted default arc");
+ok(/\.po-ring-track\s*\{[^}]*fill:\s*none[^}]*stroke:\s*color-mix\(in srgb,\s*var\(--po-ring-color\) var\(--po-ring-track-mix\),\s*transparent\)[^}]*stroke-width:\s*8/.test(css) && /\.po-ring-arc\s*\{[^}]*fill:\s*none[^}]*stroke:\s*color-mix\(in srgb,\s*var\(--po-ring-color\) var\(--po-ring-arc-mix\),\s*transparent\)[^}]*stroke-width:\s*8[^}]*stroke-linecap:\s*round/.test(css), "concentric rings share one base colour through intensity mixes with equal stroke width and rounded caps");
 ok(/\.po-ring-arc--full\s*\{[^}]*stroke-linecap:\s*butt/.test(css), "full 100% ring closes cleanly without round-cap overlap");
-ok(/\.po-ring--today,[\s\S]*?\.po-availability-item--today\s*\{[^}]*--po-ring-color:\s*var\(--po-ring-today\)/.test(css) && /\.po-ring--month,[\s\S]*?\.po-availability-item--month\s*\{[^}]*--po-ring-color:\s*var\(--po-ring-month\)/.test(css) && /\.po-ring--year,[\s\S]*?\.po-availability-item--year\s*\{[^}]*--po-ring-color:\s*var\(--po-ring-year\)/.test(css), "each ring and its legend row share its own period colour token");
-ok(/--po-ring-today:\s*var\(--halcyon-chart-orange,\s*var\(--halcyon-orange,\s*var\(--accent-color,\s*var\(--po-tone-battery\)\)\)\)/.test(css) && /--po-ring-month:\s*var\(--halcyon-chart-green,\s*var\(--halcyon-green,\s*var\(--success-color,\s*var\(--po-tone-ok\)\)\)\)/.test(css) && /--po-ring-year:\s*var\(--halcyon-chart-blue,\s*var\(--halcyon-blue,\s*var\(--primary-color,\s*var\(--po-tone-grid\)\)\)\)/.test(css), "ring colours follow Halcyon chart/semantic, Home Assistant and local token priority");
+ok(/\.po-ring--today,[\s\S]*?\.po-availability-item--today\s*\{[^}]*--po-ring-arc-mix:\s*92%[^}]*--po-ring-track-mix:\s*18%[^}]*--po-ring-glow-mix:\s*28%/.test(css) && /\.po-ring--month,[\s\S]*?\.po-availability-item--month\s*\{[^}]*--po-ring-arc-mix:\s*72%[^}]*--po-ring-track-mix:\s*13%[^}]*--po-ring-glow-mix:\s*22%/.test(css) && /\.po-ring--year,[\s\S]*?\.po-availability-item--year\s*\{[^}]*--po-ring-arc-mix:\s*52%[^}]*--po-ring-track-mix:\s*9%[^}]*--po-ring-glow-mix:\s*16%/.test(css), "ring intensity decreases from inner today through middle month to outer year");
+ok(/\.po-availability\s*\{[^}]*--po-ring-color:\s*var\(--halcyon-accent,\s*var\(--primary-color,\s*var\(--accent-color,\s*var\(--po-ink\)\)\)\)/.test(css) && !css.includes("--po-ring-today") && !css.includes("--po-ring-month") && !css.includes("--po-ring-year") && !css.includes("--halcyon-chart-orange") && !css.includes("--halcyon-chart-green") && !css.includes("--halcyon-chart-blue"), "all rings derive from the single Halcyon accent with HA/local fallback instead of independent period colours");
 ok(/\.po-availability-value\s*\{[^}]*font-size:\s*clamp\(var\(--po-fs-l\),\s*2\.8cqw,\s*var\(--po-fs-xl\)\)[^}]*font-variant-numeric:\s*tabular-nums/.test(css) && /\.po-availability-caption\s*\{[^}]*color:\s*var\(--po-ink-muted\)[^}]*font-size:\s*var\(--po-fs-m\)/.test(css) && !css.includes(".po-availability-label") && !css.includes(".po-availability-count"), "availability values keep tabular numerals with one merged muted period/count caption");
 ok(/\.po-availability:has\(\.po-ring--today:hover,[\s\S]*?\.po-availability-item--year:focus-visible\) \.po-ring--year \.po-ring-arc\s*\{[^}]*stroke:\s*var\(--po-ring-color\)/.test(css) && /\.po-availability:has\(\.po-ring--today:hover,[\s\S]*?\.po-availability-item--year:focus-visible\) \.po-availability-item--year \.po-availability-value\s*\{[^}]*color:\s*var\(--po-ring-ink-active\)/.test(css), "ring and legend rows highlight bidirectionally through stable period keys and CSS :has");
-ok(/\.po-availability-item:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--po-focus\)/.test(css) && /prefers-reduced-motion:\s*reduce[\s\S]*?\.po-availability-caption\s*\{[^}]*transition:\s*none !important/.test(css) && /forced-colors:\s*active[\s\S]*?\.po-availability-divider\s*\{[^}]*background:\s*CanvasText !important/.test(css) && /prefers-contrast:\s*more[\s\S]*?\.po-ring-arc\s*\{[^}]*stroke:\s*var\(--po-ring-color\)/.test(css), "availability hover/focus respects focus-visible, reduced motion, high contrast and forced colors");
+ok(/\.po-availability-item:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--po-focus\)/.test(css) && /prefers-reduced-motion:\s*reduce[\s\S]*?\.po-availability-caption\s*\{[^}]*transition:\s*none !important/.test(css) && /forced-colors:\s*active[\s\S]*?\.po-availability-divider\s*\{[^}]*background:\s*CanvasText !important/.test(css) && /prefers-contrast:\s*more[\s\S]*?\.po-ring--today,[\s\S]*?\.po-availability-item--today\s*\{[^}]*--po-ring-arc-mix:\s*100%/.test(css), "availability hover/focus respects focus-visible, reduced motion, high contrast intensity ladder and forced colors");
 ok(/@container po-card \(max-width: 390px\)[\s\S]*?\.po-availability,\s*\.po-stats\s*\{[^}]*--po-panel-pad-inline:\s*calc\(8px/.test(css) && !/\.po-stat-clock\s*\{[^}]*--po-clock-size/.test(css.match(/@container po-card \(max-width: 390px\)[\s\S]*?\n\}/)?.[0] || ""), "availability and statistics share responsive 8px inline padding without shrinking fonts to force two columns");
 ok(/\.po-runtime-tile\s*\{[^}]*min-height:\s*96px/.test(css), "runtime tile keeps the PowerWalker-like proportions");
 ok(/\.po-tile--source,\s*\.po-tile--status\s*\{[^}]*gap:\s*calc\(8px \* var\(--halcyon-gap,\s*1\)\)[^}]*min-height:\s*84px[^}]*padding:\s*calc\(10px \* var\(--halcyon-pad,\s*1\)\) calc\(12px \* var\(--halcyon-pad,\s*1\)\)/.test(css), "source/status tiles use the PowerWalker metric-tile gap, min-height and padding");
@@ -1095,7 +1143,8 @@ ok(!/^\s*(?:import|export)\s/m.test(source) && !/\brequire\s*\(/.test(source), "
   ok(/background:\s*var\(--po-surface-tile\)/.test(panelBlock) && /background:\s*var\(--po-surface-tile\)/.test(terminalBlock), "history header and body share the same Halcyon surface token");
   ok(!/background:\s*var\(--po-surface-well\)/.test(terminalBlock), "history body no longer uses a different well background");
   ok(/\.po-history-toggle:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--po-focus\)/.test(css), "history header has a visible theme-aware focus ring");
-  ok(/\.po-history-toggle\[aria-expanded="false"\]\s*\.po-history-chevron\s*\{\s*transform:\s*rotate\(180deg\)/.test(css), "chevron rotates to point up when collapsed");
+  ok(/\.po-panel-head\s*\{[^}]*padding:\s*calc\(10px \* var\(--halcyon-pad,\s*1\)\) calc\(12px \* var\(--halcyon-pad,\s*1\)\)/.test(css) && /\.po-panel-head\.po-tile-head,[\s\S]*?gap:\s*calc\(10px \* var\(--halcyon-gap,\s*1\)\)/.test(css) && /\.po-panel-head \.po-tile-name\s*\{\s*flex:\s*1 1 auto;\s*\}/.test(css) && !css.includes(".po-panel-title") && !css.includes(".po-history-icon"), "history header uses the shared tile-head, icon-well, tile-name and source-tile padding without a separate header variant");
+  ok(/\.po-history-chevron\s*\{[^}]*transform:\s*rotate\(180deg\)/.test(css) && /\.po-history-toggle\[aria-expanded="false"\]\s*\.po-history-chevron\s*\{\s*transform:\s*rotate\(0deg\)/.test(css), "expanded chevron points up and collapsed chevron points down");
   ok(/@media \(prefers-reduced-motion: no-preference\)[\s\S]*?\.po-history-chevron\s*\{[^}]*transition:\s*transform var\(--po-motion-duration\) var\(--po-motion-ease\)/.test(css), "chevron rotates with tokenised transition only when motion is allowed");
   ok(/@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.po-history-chevron\s*\{[^}]*transition:\s*none !important/.test(css), "reduced motion disables chevron animation");
   ok(!/\.po-terminal-prompt\s*\{/.test(css), "obsolete terminal prompt styles removed");
@@ -1174,7 +1223,8 @@ ok(!/^\s*(?:import|export)\s/m.test(source) && !/\brequire\s*\(/.test(source), "
   ok(healthy.html.includes('<header class="po-head"><h2 class="po-title">Awarie zasilania</h2></header>'), "header stays left aligned with editable title");
   ok(healthy.html.includes('data-role="grid-pill" data-tone="ok"') && healthy.html.includes('class="po-pill-dot"'), "grid pill and dot preserved");
   ok(count(healthy.html, 'po-icon-well') === 7, "source, outage, history, availability and three statistics icons share circular icon wells");
-  ok(healthy.html.includes('<span class="po-history-icon po-icon-well"><svg class="po-tile-icon" data-icon="mdi:history"'), "history icon uses the same icon-well construction as source/outage tiles");
+  ok(healthy.html.includes('<span class="po-icon-well"><svg class="po-tile-icon" data-icon="mdi:history"'), "history icon uses the same icon-well construction as source/outage tiles");
+  ok(healthy.html.includes('<button type="button" class="po-tile-head po-panel-head po-history-toggle"') && healthy.html.includes('<span class="po-tile-name" id="po-history-title">Ostatnie awarie</span>'), "history header reuses the shared tile-head/tile-name construction");
   ok(!healthy.html.includes("Zasilanie z sieci energetycznej") && !healthy.html.includes("Brak aktywnego zdarzenia awarii"), "source and outage helper descriptions removed");
   ok(!healthy.html.includes("po-tile-sub"), "no helper sub-lines rendered inside source/outage tiles");
   const sourceTile = healthy.html.match(/<article[^>]*data-role="power-source"[\s\S]*?<\/article>/)[0];
@@ -1224,7 +1274,7 @@ ok(!/^\s*(?:import|export)\s/m.test(source) && !/\brequire\s*\(/.test(source), "
   ok(!/background|box-shadow|border-radius/.test(statsGridCss) && !css.includes(".po-stat + .po-stat"), "statistics grid paints no shared background and tiles have no separators");
   ok(/--po-panel-pad-block:\s*calc\(10px \* var\(--halcyon-pad,\s*1\)\)/.test(availabilityCss) && /--po-panel-pad-inline:\s*calc\(12px \* var\(--halcyon-pad,\s*1\)\)/.test(availabilityCss), "shared panel padding tokens use the PowerWalker 10px/12px geometry");
   ok(/\.po-stat\s*\{[^}]*padding:\s*var\(--po-panel-pad-block\) var\(--po-panel-pad-inline\)/.test(css), "statistics tiles use shared padding variables");
-  ok(/\.po-availability-body\s*\{[^}]*align-items:\s*center[^}]*padding:\s*var\(--po-panel-pad-block\) var\(--po-panel-pad-inline\)/.test(css), "availability body uses symmetric Halcyon block padding so values stay clear of the header/body boundary");
+  ok(/\.po-availability-body\s*\{[^}]*align-items:\s*center[^}]*padding:\s*var\(--po-panel-pad-block\) var\(--po-panel-pad-inline\) var\(--po-availability-pad-bottom\)/.test(css) && /\.po-availability\s*\{[^}]*--po-availability-pad-bottom:\s*calc\(var\(--po-panel-pad-block\) \/ 2\)/.test(css), "availability body optically balances its bottom padding via an existing Halcyon spacing token without child offsets");
   ok(/gap:\s*calc\(clamp\(10px,\s*2\.8cqw,\s*16px\) \* var\(--halcyon-gap,\s*1\)\)/.test(availabilityLegendCss), "availability legend groups use an even Halcyon gap token");
   ok(/--po-panel-row-head:\s*40px/.test(availabilityCss) && /--po-panel-row-reading:\s*calc\(var\(--po-fs-xl\) \* 2\.25\)/.test(availabilityCss) && /--po-panel-row-caption:\s*calc\(var\(--po-fs-s\) \* 2\.6\)/.test(availabilityCss) && /\.po-stat\s*\{[^}]*grid-template-rows:\s*var\(--po-panel-row-head\)\s+minmax\(var\(--po-panel-row-reading\),\s*1fr\)\s+var\(--po-panel-row-caption\)/.test(css), "statistics rows reserve a 40px icon-header track and shared reading/caption tracks");
   ok(/font-family:\s*var\(--po-label-font\)/.test(availabilityUnitCss) && /font-size:\s*var\(--po-fs-s\)/.test(availabilityUnitCss) && /color:\s*var\(--po-ink-muted\)/.test(availabilityUnitCss), "percent sign uses smaller muted Halcyon unit typography");
@@ -1506,6 +1556,92 @@ ok(!/^\s*(?:import|export)\s/m.test(source) && !/\brequire\s*\(/.test(source), "
   }), {});
   ok(unavailable.html.includes('class="po-ring po-ring--today" data-period="today" data-state="unavailable"><circle class="po-ring-track" cx="60" cy="60" r="22"/></g>'), "unavailable period renders only its inner empty track");
   ok(unavailable.html.includes('<span class="po-availability-number">—</span></span><span class="po-availability-caption">Dzisiaj (1 awaria)</span>'), "unavailable period text remains an em dash with its merged period-and-count caption");
+}
+
+// ---------------------------------------------------------------------------
+// 3.1.5: rolling average chart, Last end time and shared tile contracts
+// ---------------------------------------------------------------------------
+{
+  ok(I.MDI_ICONS["mdi:calendar-clock"] && I.mdiIcon("mdi:calendar-clock", "po-tile-icon").includes('data-icon="mdi:calendar-clock"'), "calendar-clock MDI icon is bundled");
+  const evt = (id, start, end, duration, extra = {}) => Object.assign({ id, start, end, duration_seconds: duration, status: end ? "finished" : "ongoing" }, extra);
+  equal(I.ROLLING_AVERAGE_WINDOW, 5, "rolling window constant is five");
+  equal(I.AVERAGE_CHART_MIN_POINTS, 2, "a line needs at least two completed points");
+  equal(I.computeRollingAverageSeries(null), [], "rolling series tolerates non-array input");
+  equal(I.computeRollingAverageSeries([evt("a", "2026-01-01T10:00:00Z", "2026-01-01T10:01:00Z", 60)]).map((p) => p.averageSeconds), [60], "a single completed outage yields one point, insufficient for a chart");
+  const dirty = [
+    evt("active", "2026-01-08T10:00:00Z", null, 900, { status: "ongoing" }),
+    evt("ended-flag", "2026-01-07T10:00:00Z", "2026-01-07T10:05:00Z", 300, { status: "ongoing" }),
+    evt("no-end", "2026-01-06T10:00:00Z", "", 120),
+    evt("bad-start", "not-a-date", "2026-01-05T10:05:00Z", 120),
+    evt("bad-end", "2026-01-04T10:00:00Z", "nope", 120),
+    evt("missing-duration", "2026-01-03T10:00:00Z", "2026-01-03T10:05:00Z", null),
+    evt("negative", "2026-01-02T10:00:00Z", "2026-01-02T10:05:00Z", -5),
+    evt("good", "2026-01-01T10:00:00Z", "2026-01-01T10:01:00Z", 60),
+  ];
+  const clean = I.computeRollingAverageSeries(dirty);
+  equal(clean.map((p) => [p.eventId, p.averageSeconds, p.sampleCount]), [["good", 60, 1]], "rolling series excludes ongoing events, missing/invalid timestamps and invalid durations");
+  const seven = [10, 20, 30, 40, 50, 60, 70].map((duration, index) => evt(
+    `evt-${index}`,
+    `2026-02-${String(index + 1).padStart(2, "0")}T10:00:00Z`,
+    `2026-02-${String(index + 1).padStart(2, "0")}T10:${String(Math.floor(duration / 60)).padStart(2, "0")}:${String(duration % 60).padStart(2, "0")}Z`,
+    duration,
+  ));
+  const chronological = I.computeRollingAverageSeries(seven);
+  const newestFirst = I.computeRollingAverageSeries([...seven].reverse());
+  equal(chronological.map((p) => p.averageSeconds), [10, 15, 20, 25, 30, 40, 50], "rolling average uses at most the last five completed outages");
+  equal(chronological.map((p) => p.sampleCount), [1, 2, 3, 4, 5, 5, 5], "rolling window grows to five and then slides");
+  equal(newestFirst.map((p) => p.averageSeconds), chronological.map((p) => p.averageSeconds), "newest-first backend history is ordered chronologically before averaging");
+  equal(I.computeRollingAverageSeries([
+    evt("later", "2026-03-02T10:00:00Z", "2026-03-02T10:00:10Z", 10),
+    evt("earlier", "2026-03-01T10:00:00Z", "2026-03-01T10:00:30Z", 30),
+  ]).map((p) => p.averageSeconds), [30, 20], "out-of-order history is sorted by start timestamp before rolling");
+  equal(I.rollingAverageChartGeometry([42, 42]), { path: "M0.00 20.00 L100.00 20.00", area: "M0.00 20.00 L100.00 20.00 L100 40 L0 40 Z" }, "equal rolling averages draw the calm Halcyon midline instead of dropping to the bottom");
+  equal(I.rollingAverageChartGeometry([0, 100]), { path: "M0.00 33.00 L100.00 3.00", area: "M0.00 33.00 L100.00 3.00 L100 40 L0 40 Z" }, "chart scale maps the range inside the Halcyon 3..36 band");
+  equal(I.rollingAverageChartGeometry([42]), { path: "", area: "" }, "one point never draws a fabricated line");
+  equal(I.rollingAverageChartGeometry([]), { path: "", area: "" }, "no points draw no line");
+
+  // Integration average stays untouched; chart is a separate presentation calculation.
+  const customHass = makeHass({
+    "sensor.power_outages_average_duration": state("999", { sample_size: 9 }),
+    "sensor.power_outages_history": state("6", Object.assign({}, makeHass().states["sensor.power_outages_history"].attributes, { avg_seconds: 999, finished_count: 9 })),
+  });
+  const custom = viewFor(customHass, {}).vm;
+  equal(custom.stats[1].averageSeconds, 999, "chart does not replace the integration average");
+  equal(custom.stats[1].averageText, "00:16:39", "integration average formatting remains available");
+  equal(custom.stats[1].chart.latestSeconds, 245, "chart derives only from completed history events");
+
+  // Only one completed event: insufficient data state, no line, localized message, no °C.
+  const oneFinished = [EVENTS[0]];
+  const oneHass = makeHass({
+    "sensor.power_outages_history": state("1", Object.assign({}, makeHass().states["sensor.power_outages_history"].attributes, { events: oneFinished, last_events: oneFinished })),
+  });
+  const one = viewFor(oneHass, {}).vm;
+  equal([one.stats[1].chart.count, one.stats[1].chart.sufficient, one.stats[1].chart.path], [1, false, ""], "a single completed outage is insufficient for a trend line");
+  const oneHtml = I.renderMarkup(one, I.normalizeConfig({}));
+  ok(oneHtml.includes('data-stat="average" data-state="empty" data-points="1" data-window="5"') && oneHtml.includes("Za mało zakończonych awarii, aby pokazać trend") && !oneHtml.includes("po-stat-average-chart") && !oneHtml.includes("°C"), "insufficient average data renders the empty state and localized message without a line or temperature units");
+  const oneEn = viewFor(oneHass, { language: "en" }).vm;
+  equal(oneEn.stats[1].chart.message, "Not enough completed outages to show a trend", "insufficient average message is localized in English");
+  equal(oneEn.stats[1].text, "00:11:18", "English model keeps the integration average while chart data is insufficient");
+
+  // Actual backend end time is shown verbatim; never recomputed from start+duration.
+  const endHass = makeHass({
+    "sensor.power_outages_last_start": state("2026-12-30T13:00:05+01:00"),
+    "sensor.power_outages_last_end": state("2026-12-30T13:07:59+01:00"),
+    "sensor.power_outages_last_duration": state("15", { status: "finished" }),
+  });
+  const endVm = viewFor(endHass, {}).vm;
+  equal([endVm.stats[0].startTime, endVm.stats[0].endTime], ["13:00:05", "13:07:59"], "end time comes from the real last_end value even when duration differs");
+  const endHtml = I.renderMarkup(endVm, I.normalizeConfig({}));
+  ok(endHtml.includes('<span class="po-stat-time po-stat-time--end">13:07:59</span>'), "actual backend end clock rendered");
+  const missingEndHass = makeHass({
+    "sensor.power_outages_last_end": state("unknown"),
+    "sensor.power_outages_history": state("6", Object.assign({}, makeHass().states["sensor.power_outages_history"].attributes, { last_end: null, last_status_code: "finished" })),
+  });
+  const missingEnd = viewFor(missingEndHass, {}).vm;
+  equal(missingEnd.stats[0].endTime, "", "finished state without a stored end time invents no end clock");
+  ok(!I.renderMarkup(missingEnd, I.normalizeConfig({})).includes("po-stat-time--end"), "no end slot is rendered without a stored end time");
+  const active = viewFor(makeHass({}), {}).vm;
+  ok(active.stats[0].endTime === "13:00:20" && active.stats[0].endTime !== active.stats[0].sub, "end time and duration remain distinct values");
 }
 
 console.log(`OK Power Outages Card ${I.VERSION}: ${assertions} functional assertions passed`);

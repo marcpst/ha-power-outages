@@ -54,6 +54,19 @@ REQUIRED_FILES = (
     "docs/release-notes/3.1.3.pl.md",
     "docs/release-notes/3.1.4.en.md",
     "docs/release-notes/3.1.4.pl.md",
+    "docs/release-notes/3.1.5.en.md",
+    "docs/release-notes/3.1.5.pl.md",
+    "docs/images/power-outages-3.1.5-history-header.png",
+    "docs/images/power-outages-3.1.5-history-collapsed.png",
+    "docs/images/power-outages-3.1.5-history-expanded.png",
+    "docs/images/power-outages-3.1.5-availability.png",
+    "docs/images/power-outages-3.1.5-availability-rings.png",
+    "docs/images/power-outages-3.1.5-last.png",
+    "docs/images/power-outages-3.1.5-average-chart.png",
+    "docs/images/power-outages-3.1.5-total.png",
+    "docs/images/power-outages-3.1.5-mobile.png",
+    "docs/images/power-outages-3.1.5-desktop.png",
+    "docs/images/power-outages-3.1.5-ha-default-dark.png",
     "docs/images/power-outages-3.1-halcyon-dark-normal.png",
     "docs/images/power-outages-3.1-halcyon-dark-outage.png",
     "docs/images/power-outages-3.1-halcyon-light.png",
@@ -173,8 +186,8 @@ FORBIDDEN_PATHS = (
 )
 
 HALCYON_REPO = "https://github.com/M1ck0/halcyon"
-MAIN_SCREENSHOT = "docs/images/power-outages-3.1.4-halcyon-dark.png"
-FALLBACK_SCREENSHOT = "docs/images/power-outages-3.1.4-ha-default-dark.png"
+MAIN_SCREENSHOT = "docs/images/power-outages-3.1.5-desktop.png"
+FALLBACK_SCREENSHOT = "docs/images/power-outages-3.1.5-ha-default-dark.png"
 README_EN_SECTIONS = (
     "# Power Outages",
     "## What you get",
@@ -498,7 +511,7 @@ def validate_docs(version: str) -> None:
     assert "Brand icon" in credits and "docs/branding/power-outages-icon.svg" in credits
     tech = (ROOT / "docs" / "TECHNICAL.md").read_text(encoding="utf-8")
     for needle in (
-        "Power Outages **3.1.4**",
+        "Power Outages **3.1.5**",
         "runtime_api.py",
         "runtime_sources.py",
         "notification_settings.py",
@@ -526,13 +539,16 @@ def validate_docs(version: str) -> None:
         "1,740 card renders",
         "24 editor layouts",
         "16 card renders",
-        "894 assertions",
+        "961 assertions",
         "303 assertions",
         "po-availability-head",
         "po-availability-divider",
         "po-availability-caption",
+        "po-ring-color",
         "po-ring-ink-active",
-        "po-stat--total",
+        "po-stat-average-chart",
+        "mdi:calendar-clock",
+        "po-tile-head",
         "Visibility and order configuration",
         "localStorage",
         "morphDomNode",
@@ -579,9 +595,11 @@ def validate_docs(version: str) -> None:
         "## Changes in 3.1.2",
         "## Changes in 3.1.3",
         "## Changes in 3.1.4",
+        "## Changes in 3.1.5",
     ):
         assert section in migration, f"migration guide section: {section}"
-    assert "**3.1.4**" in migration
+    assert "**3.1.5**" in migration
+    assert "**3.1.4**" not in migration
     assert "**3.1.3**" not in migration, "migration guide does not describe 3.1.3 as current"
     assert "**3.1.2**" not in migration, "migration guide does not describe 3.1.2 as current"
     assert "**3.1.1**" not in migration, "migration guide does not describe 3.1.1 as current"
@@ -619,16 +637,18 @@ def validate_docs(version: str) -> None:
             "layout:",
             "power_outages/runtime_calculate",
             "SOC",
-            "894",
+            "961",
             "303",
             "16",
-            "10",
+            "11",
             "23",
             "1,740",
             "localStorage",
             "po-icon-well",
             "po-availability-caption",
-            "po-stat--total",
+            "po-ring-color",
+            "po-stat-average-chart",
+            "mdi:calendar-clock",
         ):
             assert needle in notes, f"{language} release notes mention {needle}"
         for removed in ("deye_se_f16_c_lv", "SE-F16-C LV", "battery_profiles.py"):
@@ -672,7 +692,7 @@ def main() -> None:
     assert manifest["issue_tracker"] == "https://github.com/marcpst/ha-power-outages/issues"
     assert manifest["integration_type"] == "hub" and manifest["iot_class"] == "local_push"
     version = manifest["version"]
-    assert version == "3.1.4", "manifest version is 3.1.4"
+    assert version == "3.1.5", "manifest version is 3.1.5"
     assert package["version"] == version, "package.json version matches manifest"
     assert hacs.get("name") == "Power Outages" and hacs.get("render_readme") is True
     assert hacs.get("homeassistant") == "2026.10.0", "minimum HA supports local brand assets"
@@ -756,6 +776,8 @@ def main() -> None:
         "docs/release-notes/3.1.3.pl.md",
         "docs/release-notes/3.1.4.en.md",
         "docs/release-notes/3.1.4.pl.md",
+        "docs/release-notes/3.1.5.en.md",
+        "docs/release-notes/3.1.5.pl.md",
     ):
         check_local_markdown_links(markdown)
     for screenshot in (
@@ -808,11 +830,22 @@ def main() -> None:
         "docs/images/power-outages-3.1.4-availability-captions.png",
         "docs/images/power-outages-3.1.4-statistics-2plus1.png",
         "docs/images/power-outages-3.1.4-statistics-2plus1-light.png",
+        "docs/images/power-outages-3.1.5-history-header.png",
+        "docs/images/power-outages-3.1.5-history-expanded.png",
+        "docs/images/power-outages-3.1.5-availability.png",
+        "docs/images/power-outages-3.1.5-availability-rings.png",
     ):
         validate_screenshot(screenshot, min_width=500, min_height=180, min_bytes=10_000)
     for screenshot in (
+        "docs/images/power-outages-3.1.5-last.png",
+        "docs/images/power-outages-3.1.5-average-chart.png",
+        "docs/images/power-outages-3.1.5-total.png",
+    ):
+        validate_screenshot(screenshot, min_width=500, min_height=180, min_bytes=5_000)
+    for screenshot in (
         "docs/images/power-outages-3.1.2-history-icon.png",
         "docs/images/power-outages-3.1.2-history-collapsed.png",
+        "docs/images/power-outages-3.1.5-history-collapsed.png",
     ):
         validate_screenshot(screenshot, min_width=500, min_height=100, min_bytes=4_000)
     mobile_png = (ROOT / "docs" / "images" / "power-outages-editor-mobile.png").read_bytes()

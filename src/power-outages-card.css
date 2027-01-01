@@ -215,11 +215,11 @@ ha-card.po-card {
 .po-pill--battery .po-pill-dot { background: var(--po-tone-battery); }
 .po-pill--neutral .po-pill-dot { background: var(--po-ink-muted); }
 
-/* Configurable card layout: source/outage tiles pair in the first row, all other sections span the card. */
+/* Configurable card layout: source/outage tiles pair in the first row, all other sections span the card.
+ * Every main tile gap (and the statistics grid below) uses the single --po-gap Halcyon layout token. */
 .po-layout {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: calc(clamp(8px, 2.2cqw, 12px) * var(--halcyon-gap, 1));
-  row-gap: calc(clamp(10px, 4.1cqw, 16px) * var(--halcyon-gap, 1));
+  gap: var(--po-gap);
 }
 .po-element { min-width: 0; }
 .po-element--half { grid-column: span 1; }
@@ -292,6 +292,7 @@ ha-card.po-card {
 }
 .po-tile--source .po-tile-head,
 .po-tile--status .po-tile-head,
+.po-panel-head.po-tile-head,
 .po-stat .po-tile-head,
 .po-availability-head {
   gap: calc(10px * var(--halcyon-gap, 1));
@@ -581,21 +582,19 @@ ha-card.po-card {
   min-width: 0;
   font: inherit;
 }
+/* History uses the shared .po-tile-head / .po-icon-well / .po-tile-name construction;
+ * this rule only supplies the native-button reset, tile padding and disclosure layout. */
 .po-panel-head {
   display: flex;
-  align-items: center;
-  gap: calc(10px * var(--halcyon-gap, 1));
   width: 100%;
-  min-height: 56px;
-  padding: calc(10px * var(--halcyon-pad, 1)) calc(14px * var(--halcyon-pad, 1));
+  padding: calc(10px * var(--halcyon-pad, 1)) calc(12px * var(--halcyon-pad, 1));
   border: 0;
   border-radius: var(--po-radius-tile);
   background: var(--po-surface-tile);
-  color: var(--po-ink-strong);
-  font: inherit;
   text-align: left;
   cursor: pointer;
 }
+.po-panel-head .po-tile-name { flex: 1 1 auto; }
 .po-history-toggle[aria-expanded="true"] { border-radius: var(--po-radius-tile) var(--po-radius-tile) 0 0; }
 .po-history-toggle:focus-visible {
   outline: 2px solid var(--po-focus);
@@ -606,8 +605,6 @@ ha-card.po-card {
   align-items: center;
   justify-content: center;
   flex: none;
-}
-.po-history-chevron {
   width: 28px;
   height: 28px;
   margin-left: auto;
@@ -615,22 +612,10 @@ ha-card.po-card {
   background: var(--po-surface-raised);
   color: var(--po-ink-strong);
   box-shadow: var(--po-well-shadow);
-  transform: rotate(0deg);
+  transform: rotate(180deg);
 }
 .po-history-chevron svg { width: 18px; height: 18px; display: block; }
-.po-history-toggle[aria-expanded="false"] .po-history-chevron { transform: rotate(180deg); }
-.po-panel-title {
-  margin: 0;
-  flex: 1 1 auto;
-  min-width: 0;
-  color: var(--po-ink-strong);
-  font-family: var(--po-font-heading-role);
-  font-size: var(--po-fs-m);
-  font-weight: var(--po-fw-title);
-  line-height: var(--po-lh-condensed);
-  letter-spacing: var(--po-letter-title);
-  overflow-wrap: anywhere;
-}
+.po-history-toggle[aria-expanded="false"] .po-history-chevron { transform: rotate(0deg); }
 .po-terminal {
   min-width: 0;
   padding: calc(13px * var(--halcyon-pad, 1)) calc(10px * var(--halcyon-pad, 1)) calc(11px * var(--halcyon-pad, 1));
@@ -754,9 +739,9 @@ ha-card.po-card {
   min-width: 0;
 }
 .po-availability {
-  --po-ring-today: var(--halcyon-chart-orange, var(--halcyon-orange, var(--accent-color, var(--po-tone-battery))));
-  --po-ring-month: var(--halcyon-chart-green, var(--halcyon-green, var(--success-color, var(--po-tone-ok))));
-  --po-ring-year: var(--halcyon-chart-blue, var(--halcyon-blue, var(--primary-color, var(--po-tone-grid))));
+  /* One Halcyon accent base for all three rings; period rules only change intensity. */
+  --po-ring-color: var(--halcyon-accent, var(--primary-color, var(--accent-color, var(--po-ink))));
+  --po-availability-pad-bottom: calc(var(--po-panel-pad-block) / 2);
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -780,7 +765,9 @@ ha-card.po-card {
   align-items: center;
   column-gap: calc(clamp(8px, 2.4cqw, 16px) * var(--halcyon-gap, 1));
   min-width: 0;
-  padding: var(--po-panel-pad-block) var(--po-panel-pad-inline);
+  /* Optical symmetry: the ring SVG already carries a ~5% inset, so the body uses a lighter
+   * bottom padding token while the header keeps the same outer padding as every tile. */
+  padding: var(--po-panel-pad-block) var(--po-panel-pad-inline) var(--po-availability-pad-bottom);
 }
 .po-availability-chart {
   display: flex;
@@ -811,36 +798,44 @@ ha-card.po-card {
   cursor: default;
   pointer-events: visiblePainted;
 }
+/* Intensity ladder: inner today (strongest) > middle month > outer year (most muted).
+ * Every value is a percentage mix of the shared --po-ring-color accent, never a new hue. */
 .po-ring--today,
 .po-availability-item--today {
-  --po-ring-color: var(--po-ring-today);
-  --po-ring-ink: color-mix(in srgb, var(--po-ring-today) 55%, var(--po-ink-strong));
-  --po-ring-ink-active: color-mix(in srgb, var(--po-ring-today) 65%, var(--po-ink-strong));
+  --po-ring-arc-mix: 92%;
+  --po-ring-track-mix: 18%;
+  --po-ring-glow-mix: 28%;
+  --po-ring-ink: color-mix(in srgb, var(--po-ring-color) 68%, var(--po-ink-strong));
+  --po-ring-ink-active: color-mix(in srgb, var(--po-ring-color) 84%, var(--po-ink-strong));
 }
 .po-ring--month,
 .po-availability-item--month {
-  --po-ring-color: var(--po-ring-month);
-  --po-ring-ink: color-mix(in srgb, var(--po-ring-month) 55%, var(--po-ink-strong));
-  --po-ring-ink-active: color-mix(in srgb, var(--po-ring-month) 65%, var(--po-ink-strong));
+  --po-ring-arc-mix: 72%;
+  --po-ring-track-mix: 13%;
+  --po-ring-glow-mix: 22%;
+  --po-ring-ink: color-mix(in srgb, var(--po-ring-color) 60%, var(--po-ink-strong));
+  --po-ring-ink-active: color-mix(in srgb, var(--po-ring-color) 78%, var(--po-ink-strong));
 }
 .po-ring--year,
 .po-availability-item--year {
-  --po-ring-color: var(--po-ring-year);
-  --po-ring-ink: color-mix(in srgb, var(--po-ring-year) 55%, var(--po-ink-strong));
-  --po-ring-ink-active: color-mix(in srgb, var(--po-ring-year) 65%, var(--po-ink-strong));
+  --po-ring-arc-mix: 52%;
+  --po-ring-track-mix: 9%;
+  --po-ring-glow-mix: 16%;
+  --po-ring-ink: color-mix(in srgb, var(--po-ring-color) 52%, var(--po-ink-strong));
+  --po-ring-ink-active: color-mix(in srgb, var(--po-ring-color) 72%, var(--po-ink-strong));
 }
 .po-ring-track {
   fill: none;
-  stroke: color-mix(in srgb, var(--po-ring-color) 14%, transparent);
+  stroke: color-mix(in srgb, var(--po-ring-color) var(--po-ring-track-mix), transparent);
   stroke-width: 8;
   transition: stroke 160ms ease;
 }
 .po-ring-arc {
   fill: none;
-  stroke: color-mix(in srgb, var(--po-ring-color) 82%, transparent);
+  stroke: color-mix(in srgb, var(--po-ring-color) var(--po-ring-arc-mix), transparent);
   stroke-width: 8;
   stroke-linecap: round;
-  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--po-ring-color) 24%, transparent));
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--po-ring-color) var(--po-ring-glow-mix), transparent));
   transition: stroke 160ms ease, filter 160ms ease;
 }
 .po-ring-arc--full { stroke-linecap: butt; }
@@ -934,13 +929,13 @@ ha-card.po-card {
 }
 
 /* Outage statistics: three independent tiles sharing one .po-stat base component.
- * Explicit two-column grid: Last/Average share row one, Total spans both columns. */
+ * Explicit two-column grid: Last/Average share row one, Total sits in the first cell
+ * of row two with an empty second cell. It never spans both columns. */
 .po-stats {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: stretch;
-  column-gap: calc(clamp(8px, 2.2cqw, 12px) * var(--halcyon-gap, 1));
-  row-gap: calc(clamp(10px, 4.1cqw, 16px) * var(--halcyon-gap, 1));
+  gap: var(--po-gap);
 }
 .po-stat {
   position: relative;
@@ -963,7 +958,6 @@ ha-card.po-card {
   container-name: po-tile;
   overflow: hidden;
 }
-.po-stat--total { grid-column: 1 / -1; }
 .po-notes {
   display: flex;
   flex-direction: column;
@@ -996,7 +990,17 @@ ha-card.po-card {
   flex-direction: column;
   align-items: flex-start;
   flex-wrap: nowrap;
-  gap: 3px;
+  gap: calc(3px * var(--halcyon-gap, 1));
+}
+.po-stat-times {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: calc(3px * var(--halcyon-gap, 1));
+  min-width: 0;
+  max-width: 100%;
+  color: var(--po-ink);
+  font-variant-numeric: tabular-nums;
 }
 .po-stat-date {
   color: inherit;
@@ -1008,18 +1012,78 @@ ha-card.po-card {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.po-stat-time {
+.po-stat-time,
+.po-stat-time-sep {
   color: inherit;
   font-family: var(--po-font-number-role);
-  font-size: var(--po-fs-l);
+  font-size: var(--po-fs-s);
   font-weight: var(--po-fw-number);
   line-height: 1.05;
   letter-spacing: var(--po-letter-number);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.po-stat-clock {
-  --po-clock-size: clamp(calc(var(--po-fs-xl) * 1), 12cqw, calc(var(--po-fs-xl) * 1.5));
+.po-stat-time-sep { flex: none; }
+.po-stat-state {
+  flex: none;
+  align-self: center;
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+/* Average tile: Halcyon temperature SensorCard construction — compact current value over a
+ * thin accent line with an 18% area fill on the shared 100×40 viewBox, no axes or fake grid. */
+.po-stat-average-chartwrap {
+  grid-row: 2 / -1;
+  align-self: stretch;
+  justify-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: calc(4px * var(--halcyon-gap, 1));
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+.po-stat-average-latest {
+  flex: none;
+  color: var(--po-ink);
+  font-family: var(--po-font-number-role);
+  font-size: var(--po-fs-l);
+  font-weight: var(--po-fw-number);
+  line-height: 1.1;
+  letter-spacing: var(--po-letter-number);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.po-stat-average-chart {
+  display: block;
+  flex: 1 1 0;
+  width: 100%;
+  min-width: 0;
+  min-height: 22px;
+  overflow: visible;
+}
+.po-stat-average-area {
+  fill: color-mix(in srgb, var(--po-accent) 18%, transparent);
+}
+.po-stat-average-line {
+  fill: none;
+  stroke: var(--po-accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.po-stat-average-empty {
+  grid-row: 2 / -1;
+  align-self: center;
+  justify-self: stretch;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: calc(3px * var(--halcyon-gap, 1));
+  min-width: 0;
+  max-width: 100%;
 }
 .po-stat-number {
   min-width: 0;
@@ -1102,7 +1166,8 @@ ha-card.po-card {
 .po-card--compact .po-tile { min-height: 100px; padding: calc(clamp(6px, 6cqw, 9px) * var(--halcyon-pad, 1)) calc(clamp(6px, 7cqw, 10px) * var(--halcyon-pad, 1)); }
 .po-card--compact .po-tile--source,
 .po-card--compact .po-tile--status { min-height: 84px; }
-.po-card--compact .po-availability-head {
+.po-card--compact .po-availability-head,
+.po-card--compact .po-panel-head {
   padding: calc(clamp(6px, 6cqw, 9px) * var(--halcyon-pad, 1)) calc(clamp(6px, 7cqw, 10px) * var(--halcyon-pad, 1));
 }
 .po-card--compact .po-availability,
@@ -1112,7 +1177,6 @@ ha-card.po-card {
 }
 .po-card--compact .po-stat { min-height: 108px; }
 .po-card--compact .po-runtime-tile { min-height: 84px; }
-.po-card--compact .po-content { gap: calc(12px * var(--halcyon-gap, 1)); }
 .po-card--compact .po-section { gap: calc(8px * var(--halcyon-gap, 1)); }
 .po-card--compact .po-event { padding: calc(6px * var(--halcyon-pad, 1)) calc(4px * var(--halcyon-pad, 1)); }
 
@@ -1151,7 +1215,6 @@ ha-card.po-card {
   .po-element--half { grid-column: 1 / -1; }
   .po-stats { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-auto-rows: auto; }
   .po-stat { grid-template-rows: var(--po-panel-row-head) minmax(var(--po-panel-row-reading), 1fr) var(--po-panel-row-caption); min-height: 88px; }
-  .po-stat--total { grid-column: auto; }
   .po-runtime-details { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-auto-rows: auto; }
   .po-runtime-detail { grid-column: 1 !important; grid-row: auto !important; }
 }
@@ -1169,8 +1232,28 @@ ha-card.po-card {
   .po-tile--active { background-image: none !important; }
 }
 @media (prefers-contrast: more) {
-  .po-ring-arc { stroke: var(--po-ring-color); filter: none; }
-  .po-ring-track { stroke: color-mix(in srgb, var(--po-ring-color) 32%, transparent); }
+  .po-ring-arc { filter: none; }
+  .po-ring--today,
+  .po-availability-item--today {
+    --po-ring-arc-mix: 100%;
+    --po-ring-track-mix: 30%;
+    --po-ring-ink: var(--po-ink-strong);
+    --po-ring-ink-active: var(--po-ink-strong);
+  }
+  .po-ring--month,
+  .po-availability-item--month {
+    --po-ring-arc-mix: 86%;
+    --po-ring-track-mix: 24%;
+    --po-ring-ink: var(--po-ink-strong);
+    --po-ring-ink-active: var(--po-ink-strong);
+  }
+  .po-ring--year,
+  .po-availability-item--year {
+    --po-ring-arc-mix: 72%;
+    --po-ring-track-mix: 18%;
+    --po-ring-ink: var(--po-ink-strong);
+    --po-ring-ink-active: var(--po-ink-strong);
+  }
   .po-availability-caption,
   .po-availability-unit { color: var(--po-ink); }
 }
@@ -1203,6 +1286,11 @@ ha-card.po-card {
   .po-availability-unit,
   .po-availability-caption { color: CanvasText !important; }
   .po-availability-item:focus-visible { outline-color: Highlight !important; }
+  .po-stat-average-line { stroke: Highlight !important; fill: none !important; }
+  .po-stat-average-area { fill: CanvasText !important; opacity: 0.18; }
+  .po-stat-average-latest,
+  .po-stat-time,
+  .po-stat-time-sep { color: CanvasText !important; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .po-tile,

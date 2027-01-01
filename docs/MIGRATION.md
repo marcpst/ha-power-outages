@@ -1,7 +1,7 @@
 # Migrating from the legacy outage archive
 
 This short guide is for installations that used the earlier YAML/script outage solution. It
-maps that solution to the `power_outages` integration (current version **3.1.4**) and shows how
+maps that solution to the `power_outages` integration (current version **3.1.5**) and shows how
 to migrate without losing history or sending duplicate notifications. Examples use synthetic
 entity names; use your own entities in Home Assistant.
 
@@ -467,3 +467,51 @@ Home Assistant Companion `mobile_app_*` services; all other messages remain non-
   16 card renders, a real pointer/keyboard availability interaction probe, overflow/contrast checks
   and ten new synthetic screenshots. The preserved full browser matrix (1,740 card renders,
   24 editor layouts) and backend pytest suite run in CI; no backend file changed.
+
+## Changes in 3.1.5
+
+- **Frontend-only visual refinement.** No Python backend module, entity, service, event, archive
+  format, outage detection/return handling, `OutageManager`, uptime/downtime definition, statistics
+  calculation, runtime/SOC formula, notification mechanism, migration, config entry version or
+  stored user data changed; all 23 entities, `entity_id`/`unique_id` values, units, services,
+  events and configuration compatibility are untouched. Nothing is deployed to production Home
+  Assistant and the existing archive/history data and uptime/downtime definitions are preserved.
+- **Recent outages header and chevron.** The disclosure header now reuses the shared `.po-tile-head`
+  + 40 px `.po-icon-well` + 18 px `mdi:history` + `.po-tile-name` construction with the same muted
+  ink, typography, 10 px scaled gap and 10/12 px scaled padding as the other tiles; the history-only
+  `.po-panel-title`/`.po-history-icon` styles were removed. Expanded points up (`rotate(180deg)`),
+  collapsed points down (`rotate(0deg)`), with the existing transform transition, reduced-motion
+  handling, native-button keyboard access, focus-visible outline, `aria-expanded` and `localStorage`
+  persistence. Collapsing keeps the loaded rows in the DOM; re-expanding never refetches history.
+- **One global tile spacing token.** `.po-layout` and `.po-stats` both use `gap: var(--po-gap)`;
+  separate clamped row/column gaps and the compact content-gap override were removed so adjacent
+  source/status, runtime, history, availability and statistics tiles share one rhythm.
+- **Availability padding and ring intensity.** The body uses `--po-panel-pad-block`,
+  `--po-panel-pad-inline` and an optically lighter
+  `--po-availability-pad-bottom: calc(var(--po-panel-pad-block) / 2)` without child offsets. All
+  rings derive from one `--po-ring-color` Halcyon accent base and differ only in intensity: inner
+  today 92% arc / 18% track / 28% glow, middle month 72% / 13% / 22%, outer year 52% / 9% / 16%.
+  Ring order, radii, stroke width, legend captions (`.po-availability-caption`), period values and
+  hover/focus highlights are unchanged; high contrast keeps a stronger intensity ladder.
+- **Last tile.** Uses `mdi:calendar-clock`; finished outages show the prominent date, one line
+  `HH:MM:SS · HH:MM:SS` start/end with a same-colour middle dot, and the duration below. End time is
+  read from the stored event (`last_end`), never recomputed on the frontend. Active outages show
+  `start · Trwa/Ongoing` without a faked end time; empty archives keep their placeholder.
+- **Average rolling-average chart.** The dominant single value is replaced by a Halcyon
+  temperature-sensor-style chart (`po-stat-average-chart`) built on `viewBox="0 0 100 40"` with an
+  18% accent area and a 2 px rounded non-scaling line. Each point is a completed outage; its value
+  is the arithmetic mean of the last at most five completed outages in chronological order. The
+  active outage and missing/invalid timestamps or durations are excluded; fewer than two valid
+  points show the existing dash empty state with a localized insufficient-data message and no line.
+  The integration average in the model and `sensor.power_outages_average_duration` is not replaced,
+  and the chart is not recomputed on the runtime clock tick.
+- **Total equal to the other statistics tiles.** `.po-stat--total { grid-column: 1 / -1; }` was
+  removed; Total is one base-size tile left-aligned in row two with an empty second cell, with
+  unchanged count and total duration. Last/Average/Total keep the existing `.po-stat` base,
+  surfaces, padding and shared headers; at ≤340 px they stack in one column.
+- **Tests and screenshots.** Node tests cover 961 functional + 303 runtime assertions; the targeted
+  Firefox 3.1.5 matrix covers four themes × widths 390/1440 px × normal/outage = 16 card renders,
+  real pointer/keyboard availability probes, shared header/spacing/Last/Average/Total checks,
+  overflow/contrast and eleven new synthetic screenshots. The preserved full browser matrix
+  (1,740 card renders, 24 editor layouts) and backend pytest suite run in CI; no backend file
+  changed.

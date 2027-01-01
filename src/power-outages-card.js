@@ -3,7 +3,7 @@
  * Home Assistant / local fallbacks. Battery runtime is configured per card and
  * calculated by the integration through the dedicated power_outages/runtime_calculate
  * WebSocket operation; this file never implements the runtime formula. */
-const CARD_VERSION = "3.1.4";
+const CARD_VERSION = "3.1.5";
 const CARD_TYPE = "power-outages-card";
 const EDITOR_TYPE = "power-outages-card-editor";
 const STYLE = "__PO_STYLES__";
@@ -130,6 +130,8 @@ const STRINGS = {
     stat_last: "Last",
     stat_average: "Average",
     stat_total: "Total",
+    stat_average_insufficient: "Not enough completed outages to show a trend",
+    stat_average_chart_aria: "Rolling average outage duration ({count} completed outages). Latest average: {latest}.",
     outage_forms: [
       "outage",
       "outages"
@@ -315,6 +317,8 @@ const STRINGS = {
     stat_last: "Ostatnio",
     stat_average: "Średnio",
     stat_total: "Łącznie",
+    stat_average_insufficient: "Za mało zakończonych awarii, aby pokazać trend",
+    stat_average_chart_aria: "Średnia krocząca czasu trwania awarii ({count} zakończonych awarii). Ostatnia średnia: {latest}.",
     outage_forms: [
       "awaria",
       "awarie",
@@ -485,6 +489,7 @@ const ICONS = {
 // Material Design Icons from the standard Home Assistant MDI set.
 const MDI_ICONS = {
   "mdi:history": "M13.5,8H12V13L16.28,15.54L17,14.33L13.5,12.25V8M13,3A9,9 0 0,0 4,12H1L4.96,16.03L9,12H6A7,7 0 0,1 13,5A7,7 0 0,1 20,12A7,7 0 0,1 13,19C11.07,19 9.32,18.21 8.06,16.94L6.64,18.36C8.27,20 10.5,21 13,21A9,9 0 0,0 22,12A9,9 0 0,0 13,3",
+  "mdi:calendar-clock": "M15,13H16.5V15.82L18.94,17.23L18.19,18.53L15,16.69V13M19,8H5V19H9.67C9.24,18.09 9,17.07 9,16A7,7 0 0,1 16,9C17.07,9 18.09,9.24 19,9.67V8M5,21C3.89,21 3,20.1 3,19V5C3,3.89 3.89,3 5,3H6V1H8V3H16V1H18V3H19A2,2 0 0,1 21,5V11.1C22.24,12.36 23,14.09 23,16A7,7 0 0,1 16,23C14.09,23 12.36,22.24 11.1,21H5M16,11.15A4.85,4.85 0 0,0 11.15,16C11.15,18.68 13.32,20.85 16,20.85A4.85,4.85 0 0,0 20.85,16C20.85,13.32 18.68,11.15 16,11.15Z",
   "mdi:chevron-down": "M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z",
   "mdi:chart-donut": "M13,2.05V5.08C16.39,5.57 19,8.47 19,12C19,12.9 18.82,13.75 18.5,14.54L21.12,16.07C21.68,14.83 22,13.45 22,12C22,6.82 18.05,2.55 13,2.05M12,19A7,7 0 0,1 5,12C5,8.47 7.61,5.57 11,5.08V2.05C5.94,2.55 2,6.81 2,12A10,10 0 0,0 12,22C15.3,22 18.23,20.39 20.05,17.91L17.45,16.38C16.17,18 14.21,19 12,19Z",
   "mdi:timer-outline": "M12,20A7,7 0 0,1 5,13A7,7 0 0,1 12,6A7,7 0 0,1 19,13A7,7 0 0,1 12,20M19.03,7.39L20.45,5.97C20,5.46 19.55,5 19.04,4.56L17.62,6C16.07,4.74 14.12,4 12,4A9,9 0 0,0 3,13A9,9 0 0,0 12,22C17,22 21,17.97 21,13C21,10.88 20.26,8.93 19.03,7.39M11,14H13V8H11M15,1H9V3H15V1Z",
@@ -1467,6 +1472,60 @@ function formatDateTime(value, lang, timeZone) {
   return date || clock || "";
 }
 
+const ROLLING_AVERAGE_WINDOW = 5;
+const AVERAGE_CHART_MIN_POINTS = 2;
+
+/* Presentation-only rolling average over completed archive events (newest-first from backend).
+ * Values are deliberately independent from the integration's lifetime average sensor. */
+function computeRollingAverageSeries(events, windowSize = ROLLING_AVERAGE_WINDOW) {
+  const size = clampInt(windowSize, 1, 100, ROLLING_AVERAGE_WINDOW);
+  if (!Array.isArray(events)) return [];
+  const completed = [];
+  events.forEach((event, index) => {
+    if (!event || typeof event !== "object") return;
+    if (event.status === "ongoing" || !event.end) return;
+    const startDate = toDate(event.start);
+    const endDate = toDate(event.end);
+    if (!startDate || !endDate) return;
+    const duration = durationSeconds(event.duration_seconds);
+    if (duration === null) return;
+    completed.push({
+      index,
+      eventId: event.id ? String(event.id) : "",
+      startMs: startDate.getTime(),
+      endMs: endDate.getTime(),
+      duration,
+    });
+  });
+  completed.sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs || a.index - b.index);
+  return completed.map((event, position) => {
+    const sample = completed.slice(Math.max(0, position - size + 1), position + 1);
+    return {
+      index: position,
+      eventId: event.eventId,
+      averageSeconds: Math.round(sample.reduce((sum, entry) => sum + entry.duration, 0) / sample.length),
+      sampleCount: sample.length,
+    };
+  });
+}
+
+/* Same geometry as the Halcyon temperature SensorCard chart:
+ * x spans 0..100, y spans 3..36 inside viewBox 0 0 100 40 with a calm midline for equal values. */
+function rollingAverageChartGeometry(values) {
+  if (!Array.isArray(values) || values.length < AVERAGE_CHART_MIN_POINTS) return { path: "", area: "" };
+  const nums = values.map((value) => Number(value));
+  if (!nums.every((value) => Number.isFinite(value))) return { path: "", area: "" };
+  const lo = Math.min(...nums);
+  const hi = Math.max(...nums);
+  const span = hi - lo;
+  const points = nums.map((value, index) => [
+    (index / (nums.length - 1)) * 100,
+    span ? 36 - ((value - lo) / span) * 30 - 3 : 20,
+  ]);
+  const path = points.map(([x, y], index) => `${index ? "L" : "M"}${x.toFixed(2)} ${y.toFixed(2)}`).join(" ");
+  return { path, area: `${path} L100 40 L0 40 Z` };
+}
+
 function readTimeZone(hass) {
   if (hass && hass.config && typeof hass.config.time_zone === "string") return hass.config.time_zone;
   return undefined;
@@ -1761,6 +1820,8 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
 
   const lastDate = model.lastStart ? formatDate(model.lastStart, lang, timeZone) : "";
   const lastTime = model.lastStart ? formatClock(model.lastStart, lang, timeZone) : "";
+  const lastOngoing = Boolean(lastDate) && model.lastStatus === "ongoing";
+  const lastEndTime = !lastOngoing && model.lastEnd ? formatClock(model.lastEnd, lang, timeZone) : "";
   let lastSub = s.data_unavailable;
   if (model.lastStart) {
     const lastSeconds = model.lastSeconds !== null
@@ -1780,13 +1841,43 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
   } else if (model.totalSeconds !== null) {
     totalSub = `(${formatHms(model.totalSeconds)})`;
   }
+  const averageSeries = computeRollingAverageSeries(model.events, ROLLING_AVERAGE_WINDOW);
+  const averageValues = averageSeries.map((point) => point.averageSeconds);
+  const averageLatest = averageSeries.length ? averageSeries[averageSeries.length - 1] : null;
+  const averageGeometry = rollingAverageChartGeometry(averageValues);
+  const averageReady = averageSeries.length >= AVERAGE_CHART_MIN_POINTS && Boolean(averageGeometry.path);
+  const averageLatestSeconds = averageReady && averageLatest ? averageLatest.averageSeconds : null;
+  const averageLatestText = averageLatestSeconds !== null ? formatHms(averageLatestSeconds) : "—";
+  const averageMessage = model.historyAvailable ? s.stat_average_insufficient : s.data_unavailable;
+  const averageChart = {
+    window: ROLLING_AVERAGE_WINDOW,
+    minPoints: AVERAGE_CHART_MIN_POINTS,
+    values: averageValues,
+    points: averageSeries,
+    count: averageValues.length,
+    sampleCount: averageLatest ? averageLatest.sampleCount : 0,
+    latestSeconds: averageLatestSeconds,
+    latestText: averageLatestText,
+    sufficient: averageReady,
+    message: averageReady ? "" : averageMessage,
+    ariaLabel: averageReady
+      ? t(lang, "stat_average_chart_aria", { count: averageValues.length, latest: averageLatestText })
+      : "",
+    path: averageReady ? averageGeometry.path : "",
+    area: averageReady ? averageGeometry.area : "",
+  };
   const stats = [
     {
       key: "last",
-      icon: "mdi:history",
+      icon: "mdi:calendar-clock",
       label: s.stat_last,
       date: lastDate,
       time: lastTime,
+      startTime: lastTime,
+      endTime: lastEndTime,
+      separator: "·",
+      ongoing: lastOngoing,
+      state: !lastDate ? "empty" : (lastOngoing ? "ongoing" : "ok"),
       empty: !lastDate,
       sub: lastSub,
     },
@@ -1794,12 +1885,14 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
       key: "average",
       icon: "mdi:timer-outline",
       label: s.stat_average,
+      averageSeconds: model.avgSeconds,
+      averageText: model.avgSeconds !== null ? formatHms(model.avgSeconds) : "—",
       parts: model.avgSeconds !== null ? clockParts(model.avgSeconds, lang) : null,
       text: model.avgSeconds !== null ? formatHms(model.avgSeconds) : "—",
-      empty: model.avgSeconds === null,
-      sub: model.avgSeconds === null
-        ? (model.totalCount === 0 ? zeroCountLabel : s.data_unavailable)
-        : "",
+      empty: !averageReady,
+      state: averageReady ? "ok" : "empty",
+      sub: averageReady ? "" : averageMessage,
+      chart: averageChart,
     },
     {
       key: "total",
@@ -2032,10 +2125,10 @@ function renderMarkup(vm, config, historyExpanded = true, runtimeDetailsExpanded
     const more = vm.history.moreText ? `<p class="po-more">${escapeHtml(vm.history.moreText)}</p>` : "";
     history = `<section class="po-section po-history ${elementClass("history")}" data-role="history" aria-labelledby="po-history-title">`
       + `<div class="po-panel" data-expanded="${expanded ? "true" : "false"}">`
-      + '<h3 class="po-panel-heading"><button type="button" class="po-panel-head po-history-toggle" data-action="toggle-history" aria-expanded="'
+      + '<h3 class="po-panel-heading"><button type="button" class="po-tile-head po-panel-head po-history-toggle" data-action="toggle-history" aria-expanded="'
       + (expanded ? "true" : "false") + '" aria-controls="po-history-body">'
-      + `<span class="po-history-icon po-icon-well">${mdiIcon("mdi:history", "po-tile-icon")}</span>`
-      + `<span class="po-panel-title" id="po-history-title">${escapeHtml(s.history_title)}</span>`
+      + `<span class="po-icon-well">${mdiIcon("mdi:history", "po-tile-icon")}</span>`
+      + `<span class="po-tile-name" id="po-history-title">${escapeHtml(s.history_title)}</span>`
       + `<span class="po-history-chevron">${mdiIcon("mdi:chevron-down", "po-history-chevron-svg")}</span>`
       + "</button></h3>"
       + `<div class="po-terminal" id="po-history-body" role="region" aria-labelledby="po-history-title"${expanded ? "" : " hidden"}>${body}${more}</div>`
@@ -2048,23 +2141,40 @@ function renderMarkup(vm, config, historyExpanded = true, runtimeDetailsExpanded
   const statHead = (stat) => `<span class="po-tile-head"><span class="po-icon-well">${mdiIcon(stat.icon, "po-tile-icon")}</span><span class="po-tile-name">${escapeHtml(stat.label)}</span></span>`;
   const statTiles = vm.stats.map((stat) => {
     if (stat.key === "last") {
-      const value = stat.empty
-        ? `<span class="po-stat-empty">—</span>`
-        : `<span class="po-stat-date">${escapeHtml(stat.date)}</span><span class="po-stat-time">${escapeHtml(stat.time)}</span>`;
-      return `<article class="po-stat po-stat--last" data-stat="last" data-state="${stat.empty ? "empty" : "ok"}">`
+      let value = `<span class="po-stat-empty">—</span>`;
+      if (!stat.empty) {
+        let times = `<span class="po-stat-time po-stat-time--start">${escapeHtml(stat.startTime)}</span>`;
+        if (stat.ongoing) {
+          times += '<span class="po-stat-time-sep" aria-hidden="true">·</span>'
+            + `<span class="po-badge po-badge--ongoing po-stat-state"><span class="po-badge-dot" aria-hidden="true"></span>${escapeHtml(s.status_ongoing_badge)}</span>`;
+        } else if (stat.endTime) {
+          times += '<span class="po-stat-time-sep" aria-hidden="true">·</span>'
+            + `<span class="po-stat-time po-stat-time--end">${escapeHtml(stat.endTime)}</span>`;
+        }
+        value = `<span class="po-stat-date">${escapeHtml(stat.date)}</span><span class="po-stat-times">${times}</span>`;
+      }
+      return `<article class="po-stat po-stat--last" data-stat="last" data-state="${stat.state}"${stat.ongoing ? ' data-active="true"' : ""}>`
         + statHead(stat)
         + `<span class="po-stat-reading po-stat-reading--last">${value}</span>`
         + (stat.sub ? `<span class="po-stat-sub">${escapeHtml(stat.sub)}</span>` : "")
         + "</article>";
     }
     if (stat.key === "average") {
-      const value = stat.parts
-        ? renderClock(stat.parts, "po-stat-clock", stat.text)
-        : `<span class="po-stat-empty">—</span><span class="po-stat-sub">${escapeHtml(stat.sub)}</span>`;
-      return `<article class="po-stat po-stat--average" data-stat="average" data-state="${stat.empty ? "empty" : "ok"}">`
+      const chart = stat.chart;
+      if (!chart.sufficient) {
+        return `<article class="po-stat po-stat--average" data-stat="average" data-state="empty" data-points="${chart.count}" data-window="${chart.window}">`
+          + statHead(stat)
+          + `<div class="po-stat-average-empty"><span class="po-stat-empty">—</span><span class="po-stat-sub">${escapeHtml(chart.message)}</span></div>`
+          + "</article>";
+      }
+      return `<article class="po-stat po-stat--average" data-stat="average" data-state="ok" data-points="${chart.count}" data-window="${chart.window}" data-sample-count="${chart.sampleCount}" data-latest="${escapeHtml(chart.latestText)}">`
         + statHead(stat)
-        + `<span class="po-stat-reading">${value}</span>`
-        + "</article>";
+        + `<div class="po-stat-average-chartwrap" role="img" aria-label="${escapeHtml(chart.ariaLabel)}">`
+        + `<span class="po-stat-average-latest" aria-hidden="true">${escapeHtml(chart.latestText)}</span>`
+        + '<svg class="po-stat-average-chart" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true" focusable="false">'
+        + `<path class="po-stat-average-area" d="${chart.area}"/>`
+        + `<path class="po-stat-average-line" d="${chart.path}" vector-effect="non-scaling-stroke"/>`
+        + "</svg></div></article>";
     }
     const reading = stat.count.number !== "—"
       ? `<span class="po-stat-number">${escapeHtml(stat.count.number)}</span><span class="po-stat-unit">${escapeHtml(stat.count.unit)}</span>`
@@ -4184,6 +4294,10 @@ const INTERNALS = {
   clampPercent,
   AVAILABILITY_RING_RADII,
   AVAILABILITY_RING_STROKE_WIDTH,
+  ROLLING_AVERAGE_WINDOW,
+  AVERAGE_CHART_MIN_POINTS,
+  computeRollingAverageSeries,
+  rollingAverageChartGeometry,
   renderAvailabilityMarkup,
   renderRuntimeTileMarkup,
   defaultRuntimeConfig,

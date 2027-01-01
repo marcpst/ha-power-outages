@@ -1160,12 +1160,13 @@ METRICS_JS = r"""
     const body = root.querySelector("#po-history-body");
     const chevron = root.querySelector(".po-history-chevron");
     const chevronSvg = chevron ? chevron.querySelector("svg") : null;
-    const iconWell = root.querySelector(".po-history-icon");
+    const iconWell = toggle ? toggle.querySelector(".po-icon-well") : null;
     const iconSvg = iconWell ? iconWell.querySelector("svg") : null;
     const iconWellStyle = iconWell ? getComputedStyle(iconWell) : null;
     const iconSvgStyle = iconSvg ? getComputedStyle(iconSvg) : null;
-    const title = root.querySelector(".po-history .po-panel-title");
+    const title = root.querySelector(".po-history .po-tile-name");
     const toggleStyle = toggle ? getComputedStyle(toggle) : null;
+    const titleStyle = title ? getComputedStyle(title) : null;
     const chevronStyle = chevron ? getComputedStyle(chevron) : null;
     const bodyStyle = body ? getComputedStyle(body) : null;
     return {
@@ -1210,6 +1211,14 @@ METRICS_JS = r"""
       toggleBackground: toggleStyle ? toggleStyle.backgroundColor : "",
       toggleColor: toggleStyle ? toggleStyle.color : "",
       toggleHeight: toggle ? toggle.getBoundingClientRect().height : null,
+      toggleClasses: toggle ? toggle.className : "",
+      toggleStyle: toggleStyle ? styleOf(toggle, ["display", "alignItems", "gap", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "color", "fontFamily", "fontSize", "fontWeight", "lineHeight", "letterSpacing", "textTransform", "borderRadius"]) : {},
+      titleStyle: titleStyle ? styleOf(title, ["fontFamily", "fontSize", "fontWeight", "lineHeight", "letterSpacing", "color", "textTransform"]) : {},
+      titleClasses: title ? title.className : "",
+      iconWellClasses: iconWell ? iconWell.className : "",
+      chevronPresent: Boolean(chevron),
+      chevronRect: chevron ? boxOf(chevron) : null,
+      chevronSvgRect: chevronSvg ? boxOf(chevronSvg) : null,
       toggleOutlineStyle: toggleStyle ? toggleStyle.outlineStyle : "",
       toggleOutlineWidth: toggleStyle ? toggleStyle.outlineWidth : "",
       toggleOutlineColor: toggleStyle ? toggleStyle.outlineColor : "",
@@ -1222,10 +1231,10 @@ METRICS_JS = r"""
   function contrastAudit(root) {
     const selectors = [
       ".po-title", ".po-pill-text", ".po-tile-name", ".po-tile-value", ".po-runtime-message",
-      ".po-runtime-detail dt", ".po-runtime-detail dd", ".po-clock-digits", ".po-clock-label", ".po-panel-title", ".po-event-key",
+      ".po-runtime-detail dt", ".po-runtime-detail dd", ".po-clock-digits", ".po-clock-label", ".po-history-toggle .po-tile-name", ".po-event-key",
       ".po-event-value", ".po-badge", ".po-event-duration .po-clock-digits", ".po-event-duration .po-clock-label",
-      ".po-empty", ".po-more", ".po-availability-value", ".po-availability-number", ".po-availability-unit", ".po-availability-caption", ".po-stat-date", ".po-stat-time", ".po-stat-total-time",
-      ".po-stat-number", ".po-stat-unit", ".po-stat-sub", ".po-stat-empty", ".po-notes li", ".po-empty-title", ".po-empty-hint",
+      ".po-empty", ".po-more", ".po-availability-value", ".po-availability-number", ".po-availability-unit", ".po-availability-caption", ".po-stat-date", ".po-stat-time", ".po-stat-time-sep", ".po-stat-total-time",
+      ".po-stat-average-latest", ".po-stat-number", ".po-stat-unit", ".po-stat-sub", ".po-stat-empty", ".po-notes li", ".po-empty-title", ".po-empty-hint",
     ].join(",");
     const nodes = new Set([...root.querySelectorAll(selectors)]);
     const low = [];
@@ -1319,6 +1328,9 @@ METRICS_JS = r"""
         cursor: ringStyle.cursor,
         ringColorVar: ringStyle.getPropertyValue("--po-ring-color").trim(),
         ringInkVar: ringStyle.getPropertyValue("--po-ring-ink").trim(),
+        arcMixVar: ringStyle.getPropertyValue("--po-ring-arc-mix").trim(),
+        trackMixVar: ringStyle.getPropertyValue("--po-ring-track-mix").trim(),
+        glowMixVar: ringStyle.getPropertyValue("--po-ring-glow-mix").trim(),
         hasArc: Boolean(arc),
       };
     });
@@ -1373,6 +1385,8 @@ METRICS_JS = r"""
         ringColorVar: itemCs.getPropertyValue("--po-ring-color").trim(),
         ringInkVar: itemCs.getPropertyValue("--po-ring-ink").trim(),
         ringInkActiveVar: itemCs.getPropertyValue("--po-ring-ink-active").trim(),
+        arcMixVar: itemCs.getPropertyValue("--po-ring-arc-mix").trim(),
+        trackMixVar: itemCs.getPropertyValue("--po-ring-track-mix").trim(),
         focused: root.activeElement === el,
         focusVisible: el.matches(":focus-visible"),
       };
@@ -1551,7 +1565,35 @@ METRICS_JS = r"""
     const panelLayout = {
       availabilityPanel: boxOf(availabilityEl),
       statsPanel: boxOf(statsEl),
-      statsCells: statEls.map((el) => panelCellSnapshot(el, ".po-stat-sub, .po-stat-total-time", ".po-stat-reading, .po-stat-empty")),
+      statsCells: statEls.map((el) => panelCellSnapshot(el, ".po-stat-sub, .po-stat-total-time", ".po-stat-reading, .po-stat-average-chartwrap, .po-stat-average-empty, .po-stat-empty")),
+    };
+    const lastEl = root.querySelector(".po-stat--last");
+    const lastDateEl = lastEl ? lastEl.querySelector(".po-stat-date") : null;
+    const lastTimesEl = lastEl ? lastEl.querySelector(".po-stat-times") : null;
+    const lastStartEl = lastEl ? lastEl.querySelector(".po-stat-time--start") : null;
+    const lastEndEl = lastEl ? lastEl.querySelector(".po-stat-time--end") : null;
+    const lastSepEl = lastEl ? lastEl.querySelector(".po-stat-time-sep") : null;
+    const lastStateEl = lastEl ? lastEl.querySelector(".po-stat-state") : null;
+    const lastSubEl = lastEl ? lastEl.querySelector(".po-stat-sub") : null;
+    const styleProp = (el, prop) => (el ? getComputedStyle(el)[prop] : "");
+    const averageEl = root.querySelector(".po-stat--average");
+    const averageWrapEl = averageEl ? averageEl.querySelector(".po-stat-average-chartwrap") : null;
+    const averageChartEl = averageEl ? averageEl.querySelector(".po-stat-average-chart") : null;
+    const averageLineEl = averageEl ? averageEl.querySelector(".po-stat-average-line") : null;
+    const averageAreaEl = averageEl ? averageEl.querySelector(".po-stat-average-area") : null;
+    const averageLatestEl = averageEl ? averageEl.querySelector(".po-stat-average-latest") : null;
+    const spacingGrid = (el) => {
+      if (!el) return null;
+      const cs = getComputedStyle(el);
+      return { rowGap: parseFloat(cs.rowGap), columnGap: parseFloat(cs.columnGap), gap: cs.gap };
+    };
+    const layoutEl = root.querySelector(".po-layout");
+    const statsGridEl = root.querySelector(".po-stats");
+    const spacing = {
+      layout: spacingGrid(layoutEl),
+      stats: spacingGrid(statsGridEl),
+      mainRects: [...root.querySelectorAll(".po-layout > .po-element")].map((el) => ({ role: el.getAttribute("data-role") || "", rect: boxOf(el) })),
+      statRects: statEls.map((el) => boxOf(el)),
     };
     const styleRecord = {
       card: header.cardStyle,
@@ -1627,9 +1669,55 @@ METRICS_JS = r"""
         totalTime: textOf(root.querySelector('.po-stat--total .po-stat-total-time')),
         lastDate: textOf(root.querySelector('.po-stat--last .po-stat-date')),
         lastTime: textOf(root.querySelector('.po-stat--last .po-stat-time')),
-        lastSub: textOf(root.querySelector('.po-stat--last .po-stat-sub')),
+        lastStartTime: textOf(lastStartEl),
+        lastEndTime: textOf(lastEndEl),
+        lastSeparator: textOf(lastSepEl),
+        lastState: lastEl ? lastEl.getAttribute("data-state") : null,
+        lastActive: lastEl ? lastEl.getAttribute("data-active") : null,
+        lastStateText: textOf(lastStateEl),
+        lastSub: textOf(lastSubEl),
+        lastTimesText: textOf(lastTimesEl),
+        lastTimesStyle: styleOf(lastTimesEl, ["display", "flexWrap", "whiteSpace", "color"]),
+        lastDateRect: boxOf(lastDateEl),
+        lastTimesRect: boxOf(lastTimesEl),
+        lastStartRect: boxOf(lastStartEl),
+        lastEndRect: boxOf(lastEndEl),
+        lastSepRect: boxOf(lastSepEl),
+        lastSubRect: boxOf(lastSubEl),
+        lastDateFontSize: parseFloat(styleProp(lastDateEl, "fontSize")) || null,
+        lastStartFontSize: parseFloat(styleProp(lastStartEl, "fontSize")) || null,
+        lastEndFontSize: parseFloat(styleProp(lastEndEl, "fontSize")) || null,
+        lastDateColor: styleProp(lastDateEl, "color"),
+        lastStartColor: styleProp(lastStartEl, "color"),
+        lastEndColor: styleProp(lastEndEl, "color"),
+        lastSeparatorColor: styleProp(lastSepEl, "color"),
+        averageState: averageEl ? averageEl.getAttribute("data-state") : null,
+        averagePoints: averageEl ? averageEl.getAttribute("data-points") : null,
+        averageWindow: averageEl ? averageEl.getAttribute("data-window") : null,
+        averageSampleCount: averageEl ? averageEl.getAttribute("data-sample-count") : null,
+        averageLatestAttr: averageEl ? averageEl.getAttribute("data-latest") : null,
+        averageLatest: textOf(averageLatestEl),
+        averageLatestFontSize: parseFloat(styleProp(averageLatestEl, "fontSize")) || null,
+        averageChart: {
+          present: Boolean(averageChartEl),
+          wrapRole: averageWrapEl ? averageWrapEl.getAttribute("role") : null,
+          ariaLabel: averageWrapEl ? averageWrapEl.getAttribute("aria-label") : null,
+          viewBox: averageChartEl ? averageChartEl.getAttribute("viewBox") : null,
+          preserveAspectRatio: averageChartEl ? averageChartEl.getAttribute("preserveAspectRatio") : null,
+          linePath: averageLineEl ? averageLineEl.getAttribute("d") || "" : "",
+          areaPath: averageAreaEl ? averageAreaEl.getAttribute("d") || "" : "",
+          lineStroke: averageLineEl ? getComputedStyle(averageLineEl).stroke : "",
+          lineWidth: averageLineEl ? getComputedStyle(averageLineEl).strokeWidth : "",
+          lineCap: averageLineEl ? getComputedStyle(averageLineEl).strokeLinecap : "",
+          lineJoin: averageLineEl ? getComputedStyle(averageLineEl).strokeLinejoin : "",
+          vectorEffect: averageLineEl ? averageLineEl.getAttribute("vector-effect") : null,
+          areaFill: averageAreaEl ? getComputedStyle(averageAreaEl).fill : "",
+          rect: boxOf(averageChartEl),
+          latestRect: boxOf(averageLatestEl),
+        },
         averageSub: textOf(root.querySelector('.po-stat--average .po-stat-sub')),
-        averageClock: root.querySelector('.po-stat--average .po-stat-clock') ? root.querySelector('.po-stat--average .po-stat-clock').getAttribute('aria-label') : null,
+        averageClock: null,
+        spacing,
       },
       contrast: contrastAudit(root),
       styles: styleRecord,
@@ -2141,7 +2229,7 @@ METRICS_JS = r"""
     const toggle = root.querySelector(".po-history-toggle");
     toggle.focus();
     await frames();
-    return Object.assign(disclosureSnapshot(root), { iconColor: root.querySelector(".po-history-icon svg") ? getComputedStyle(root.querySelector(".po-history-icon svg")).color : "" });
+    return Object.assign(disclosureSnapshot(root), { iconColor: root.querySelector(".po-history-toggle .po-icon-well svg") ? getComputedStyle(root.querySelector(".po-history-toggle .po-icon-well svg")).color : "" });
   }
   function readDisclosure() { return disclosureSnapshot(card.shadowRoot); }
   function clickDisclosure() { const t = card.shadowRoot.querySelector(".po-history-toggle"); if (t) t.click(); }
@@ -2185,7 +2273,8 @@ METRICS_JS = r"""
       if (spec.onlyStat) {
         const only = document.createElement("style");
         only.setAttribute("data-po-test-isolate", "");
-        only.textContent = `.po-stats > .po-stat:not(.po-stat--${spec.onlyStat}){display:none !important}.po-stats{grid-template-columns:minmax(0,1fr) !important}.po-stat--${spec.onlyStat}{grid-column:auto !important}`;
+        only.textContent = `.po-stats > .po-stat:not(.po-stat--${spec.onlyStat}){display:none !important}`
+          + (spec.keepStatGrid ? "" : `.po-stats{grid-template-columns:minmax(0,1fr) !important}.po-stat--${spec.onlyStat}{grid-column:auto !important}`);
         card.shadowRoot.appendChild(only);
         await frames();
       }
@@ -3602,6 +3691,93 @@ def _screenshot_specs_314() -> dict[str, dict]:
     }
 
 
+def _screenshot_specs_315() -> dict[str, dict]:
+    full_desktop = {
+        "kind": "card",
+        "profile": "halcyon-modern-dark",
+        "scenario": "runtime_ok",
+        "width": 760,
+        "viewport": (860, 1500),
+        "full": True,
+    }
+    full_mobile = {
+        "kind": "card",
+        "profile": "halcyon-modern-dark",
+        "scenario": "runtime_ok",
+        "width": 390,
+        "viewport": (430, 1900),
+        "full": True,
+    }
+
+    def stat_spec(stat: str, profile: str = "halcyon-modern-dark") -> dict:
+        return {
+            "kind": "card",
+            "profile": profile,
+            "scenario": "runtime_ok",
+            "width": 640,
+            "isolateSelector": ".po-stats-section",
+            "onlyStat": stat,
+            "keepStatGrid": True,
+            "viewport": (780, 240),
+            "full": True,
+        }
+
+    return {
+        "power-outages-3.1.5-history-header.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 640,
+            "isolateSelector": ".po-history",
+            "viewport": (780, 420),
+            "full": True,
+        },
+        "power-outages-3.1.5-history-collapsed.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 640,
+            "isolateSelector": ".po-history",
+            "historyCollapsed": True,
+            "viewport": (780, 180),
+            "full": True,
+        },
+        "power-outages-3.1.5-history-expanded.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-light",
+            "scenario": "runtime_ok",
+            "width": 640,
+            "isolateSelector": ".po-history",
+            "viewport": (780, 420),
+            "full": True,
+        },
+        "power-outages-3.1.5-availability.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 640,
+            "isolateSelector": ".po-availability-section",
+            "viewport": (780, 280),
+            "full": True,
+        },
+        "power-outages-3.1.5-availability-rings.png": {
+            "kind": "card",
+            "profile": "ha-default-light",
+            "scenario": "runtime_ok",
+            "width": 640,
+            "isolateSelector": ".po-availability-section",
+            "viewport": (780, 280),
+            "full": True,
+        },
+        "power-outages-3.1.5-last.png": stat_spec("last"),
+        "power-outages-3.1.5-average-chart.png": stat_spec("average"),
+        "power-outages-3.1.5-total.png": stat_spec("total", "ha-default-dark"),
+        "power-outages-3.1.5-mobile.png": full_mobile,
+        "power-outages-3.1.5-desktop.png": full_desktop,
+        "power-outages-3.1.5-ha-default-dark.png": {**full_desktop, "profile": "ha-default-dark"},
+    }
+
+
 def _pointer_move(client, x: float, y: float) -> None:
     client.call(
         "WebDriver:PerformActions",
@@ -4454,14 +4630,12 @@ def test_all_profiles_widths_and_states_render_without_overflow_or_clipping(
                     and first_gap > 0.5
                     and row_gap > 0.5
                     and abs(total_cell["rect"]["left"] - last_cell["rect"]["left"]) <= 1.0
-                    and abs(total_cell["rect"]["right"] - avg_cell["rect"]["right"]) <= 1.5
-                    and abs(
-                        total_cell["rect"]["width"]
-                        - (last_cell["rect"]["width"] + avg_cell["rect"]["width"] + first_gap)
-                    )
-                    <= 1.5
+                    and abs(total_cell["rect"]["width"] - last_cell["rect"]["width"]) <= 1.0
+                    and abs(total_cell["rect"]["height"] - last_cell["rect"]["height"]) <= 1.5
+                    and abs((avg_cell["rect"]["left"] - total_cell["rect"]["right"]) - first_gap)
+                    <= 1.0
                     and total_cell["rect"]["top"] >= last_cell["rect"]["bottom"] + 0.5,
-                    f"statistics 2+1 geometry wrong: last={last_cell['rect']} avg={avg_cell['rect']} total={total_cell['rect']}",
+                    f"statistics 2+1 geometry wrong (Total must be one equal tile with empty second cell): last={last_cell['rect']} avg={avg_cell['rect']} total={total_cell['rect']}",
                 )
             else:
                 check(
@@ -4551,7 +4725,7 @@ def test_all_profiles_widths_and_states_render_without_overflow_or_clipping(
             f"stat labels {layout['statLabels']}",
         )
         check(
-            layout["statIcons"] == ["mdi:history", "mdi:timer-outline", "mdi:counter"],
+            layout["statIcons"] == ["mdi:calendar-clock", "mdi:timer-outline", "mdi:counter"],
             f"statistics header icons {layout['statIcons']}",
         )
         check(
@@ -4615,13 +4789,38 @@ def test_all_profiles_widths_and_states_render_without_overflow_or_clipping(
         hist_style = hist_icon.get("style") or {}
         hist_rect = hist_icon.get("rect")
         hist_svg_rect = hist_icon.get("svgRect")
-        source_well_style = layout["sourceLayout"].get("iconWellStyle") or {}
+        source_layout = layout["sourceLayout"]
+        source_well_style = source_layout.get("iconWellStyle") or {}
         check(
             hist_icon.get("present")
             and hist_icon.get("isIconWell") is True
-            and "po-history-icon" in hist_icon.get("classes", "")
-            and "po-icon-well" in hist_icon.get("classes", ""),
-            f"history icon is not using the shared round icon well: {hist_icon.get('classes')}",
+            and hist_icon.get("classes", "") == "po-icon-well"
+            and disclosure.get("iconWellClasses") == "po-icon-well"
+            and disclosure.get("titleClasses") == "po-tile-name"
+            and set(disclosure.get("toggleClasses", "").split())
+            == {"po-tile-head", "po-panel-head", "po-history-toggle"}
+            and (disclosure.get("titleStyle") or {}).get("fontSize")
+            == source_layout["headNameStyle"]["fontSize"]
+            and (disclosure.get("titleStyle") or {}).get("fontWeight")
+            == source_layout["headNameStyle"]["fontWeight"]
+            and (disclosure.get("titleStyle") or {}).get("fontFamily")
+            == source_layout["headNameStyle"]["fontFamily"]
+            and (disclosure.get("toggleStyle") or {}).get("gap")
+            == source_layout["headStyle"]["gap"]
+            and (disclosure.get("toggleStyle") or {}).get("paddingLeft")
+            == source_layout["tileStyle"]["paddingLeft"]
+            and (disclosure.get("toggleStyle") or {}).get("paddingTop")
+            == source_layout["tileStyle"]["paddingTop"],
+            f"history header does not reuse the shared tile-head/icon-well/tile-name pattern: {disclosure.get('toggleClasses')}/{disclosure.get('iconWellClasses')}/{disclosure.get('titleClasses')} {disclosure.get('titleStyle')} vs {source_layout.get('headNameStyle')}",
+        )
+        check(
+            disclosure.get("chevronPresent") is True
+            and disclosure.get("chevronRect") is not None
+            and abs(disclosure["chevronRect"]["width"] - 28) <= 0.6
+            and abs(disclosure["chevronRect"]["height"] - 28) <= 0.6
+            and abs(_transform_rotation_degrees(disclosure.get("chevronTransform", "")) - 180.0)
+            <= 1.5,
+            f"expanded history chevron must point up: {disclosure.get('chevronTransform')} {disclosure.get('chevronRect')}",
         )
         check(
             hist_rect is not None
@@ -4674,6 +4873,15 @@ def test_all_profiles_widths_and_states_render_without_overflow_or_clipping(
             check(
                 runtime["state"] == "unavailable" and runtime["active"] == "false",
                 f"unavailable runtime state {runtime['state']}",
+            )
+            check(
+                layout["lastState"] == "empty"
+                and layout["averageState"] == "empty"
+                and layout["averagePoints"] == "0"
+                and layout["averageChart"]["present"] is False
+                and layout["averageChart"]["linePath"] == ""
+                and layout["averageSub"] == "Brak danych",
+                f"unavailable archive must keep empty Last/Average states without chart lines: {layout['lastState']}/{layout['averageState']}/{layout['averageSub']}/{layout['averageChart']}",
             )
             continue
         if scenario == "runtime_disabled":
@@ -4741,6 +4949,27 @@ def test_all_profiles_widths_and_states_render_without_overflow_or_clipping(
                 and layout["totalTime"] == "(02:41:59)",
                 f"active total stats {layout['totalNumber']}/{layout['totalUnit']}/{layout['totalTime']}",
             )
+            check(
+                layout["lastDate"] == "31.12.2026"
+                and layout["lastStartTime"] == "09:42:00"
+                and layout["lastEndTime"] == ""
+                and layout["lastState"] == "ongoing"
+                and layout["lastActive"] == "true"
+                and layout["lastStateText"] == "Trwa"
+                and layout["lastSub"] == "01:00:00"
+                and "po-stat-time--end" not in layout["lastTimesText"],
+                f"active Last tile must show date, start, ongoing state and duration without fake end: {layout['lastDate']} {layout['lastStartTime']} {layout['lastEndTime']} {layout['lastState']}/{layout['lastStateText']} {layout['lastSub']}",
+            )
+            check(
+                layout["averageState"] == "ok"
+                and layout["averagePoints"] == "6"
+                and layout["averageWindow"] == "5"
+                and layout["averageLatestAttr"] == "00:19:53"
+                and layout["averageChart"]["present"] is True
+                and layout["averageChart"]["linePath"]
+                and "°C" not in (layout["averageChart"]["ariaLabel"] or ""),
+                f"active outage average chart must exclude ongoing event and render six completed points: state={layout['averageState']} points={layout['averagePoints']} latest={layout['averageLatestAttr']} chart={layout['averageChart']}",
+            )
             continue
 
         # Healthy/grid scenarios including all runtime states.
@@ -4793,19 +5022,65 @@ def test_all_profiles_widths_and_states_render_without_overflow_or_clipping(
             )
         if scenario in ("healthy", "restored", "long_history"):
             check(
-                layout["lastDate"] == "30.06.2026" and layout["lastTime"] == "21:00:00",
-                "last outage date/time changed",
+                layout["lastDate"] == "30.06.2026"
+                and layout["lastStartTime"] == "21:00:00"
+                and layout["lastEndTime"] == "21:03:30"
+                and layout["lastTime"] == "21:00:00"
+                and layout["lastState"] == "ok"
+                and layout["lastActive"] is None
+                and layout["lastSeparator"] == "·"
+                and layout["lastStartColor"]
+                == layout["lastSeparatorColor"]
+                == layout["lastEndColor"]
+                and layout["lastStartFontSize"] < layout["lastDateFontSize"]
+                and abs(layout["lastStartFontSize"] - layout["lastEndFontSize"]) <= 0.1,
+                f"last outage date/start/end presentation changed: {layout['lastDate']} {layout['lastStartTime']} {layout['lastEndTime']} {layout['lastState']}",
             )
             check(
                 layout["lastSub"] == "00:03:30" and "awaria" not in layout["lastSub"],
                 f"last outage caption should show only duration: {layout['lastSub']!r}",
             )
-            check(layout["averageClock"] == "00:17:00", f"average clock {layout['averageClock']}")
+            check(
+                layout["averageState"] == "ok"
+                and layout["averageSub"] == ""
+                and layout["averageWindow"] == "5"
+                and layout["averageChart"]["present"] is True
+                and layout["averageChart"]["viewBox"] == "0 0 100 40"
+                and "°C" not in (layout["averageChart"]["ariaLabel"] or "")
+                and (
+                    (
+                        scenario in ("healthy", "restored")
+                        and layout["averagePoints"] == "6"
+                        and layout["averageLatestAttr"] == "00:19:53"
+                        and layout["averageSampleCount"] == "5"
+                    )
+                    or (
+                        scenario == "long_history"
+                        and layout["averagePoints"] == "24"
+                        and layout["averageLatestAttr"] == "02:33:27"
+                        and layout["averageSampleCount"] == "5"
+                    )
+                ),
+                f"rolling average chart changed: scenario={scenario} state={layout['averageState']} points={layout['averagePoints']} latest={layout['averageLatestAttr']} chart={layout['averageChart']}",
+            )
             check(
                 layout["totalNumber"] == "6"
                 and layout["totalUnit"] == "awarii"
                 and layout["totalTime"] == "(01:41:59)",
                 "total stats changed",
+            )
+        if scenario == "empty_history":
+            check(
+                layout["lastDate"] == ""
+                and layout["lastState"] == "empty"
+                and layout["averageState"] == "empty"
+                and layout["averagePoints"] == "0"
+                and layout["averageLatestAttr"] is None
+                and layout["averageLatest"] == ""
+                and layout["averageChart"]["present"] is False
+                and layout["averageChart"]["linePath"] == ""
+                and "Za mało zakończonych awarii" in layout["averageSub"],
+                f"empty history must keep empty Last state and show insufficient average data without a line: last={layout['lastDate']}/{layout['lastState']} avg={layout['averageState']}/{layout['averageSub']}/{layout['averageChart']}",
             )
         if scenario == "degraded":
             check(
@@ -5495,8 +5770,16 @@ def test_history_disclosure_keyboard_click_animation_and_reduced_motion(
             "chevron transition duration missing",
         )
         check(
-            abs(_transform_rotation_degrees(before.get("chevronTransform", ""))) <= 1.0,
-            f"initial chevron rotation {before.get('chevronTransform')!r}",
+            abs(_transform_rotation_degrees(before.get("chevronTransform", "")) - 180.0) <= 1.5,
+            f"expanded chevron must point up, initial rotation {before.get('chevronTransform')!r}",
+        )
+        check(
+            set(before.get("toggleClasses", "").split())
+            == {"po-tile-head", "po-panel-head", "po-history-toggle"}
+            and before.get("titleClasses") == "po-tile-name"
+            and before.get("iconWellClasses") == "po-icon-well"
+            and before.get("chevronPresent") is True,
+            f"history header shared tile classes wrong: {before.get('toggleClasses')}/{before.get('titleClasses')}/{before.get('iconWellClasses')}",
         )
         check(
             before.get("panelBackground")
@@ -5505,9 +5788,8 @@ def test_history_disclosure_keyboard_click_animation_and_reduced_motion(
             "history backgrounds not unified",
         )
         check(
-            abs(_transform_rotation_degrees(after_enter.get("chevronTransform", "")) - 180.0)
-            <= 1.5,
-            "collapsed chevron does not point up",
+            abs(_transform_rotation_degrees(after_enter.get("chevronTransform", ""))) <= 1.5,
+            "collapsed chevron does not point down",
         )
         check(
             after_enter.get("expanded") == "false" and after_enter.get("panelExpanded") == "false",
@@ -5543,8 +5825,9 @@ def test_history_disclosure_keyboard_click_animation_and_reduced_motion(
             "re-expand lost rows/state",
         )
         check(
-            abs(_transform_rotation_degrees(after_space.get("chevronTransform", ""))) <= 1.0,
-            "expanded chevron does not point down",
+            abs(_transform_rotation_degrees(after_space.get("chevronTransform", "")) - 180.0)
+            <= 1.5,
+            "expanded chevron does not point up",
         )
         check(
             after_click_collapse.get("expanded") == "false"
@@ -5553,12 +5836,9 @@ def test_history_disclosure_keyboard_click_animation_and_reduced_motion(
         )
         check(after_click_collapse.get("rows") == before.get("rows"), "click collapse lost rows")
         check(
-            abs(
-                _transform_rotation_degrees(after_click_collapse.get("chevronTransform", ""))
-                - 180.0
-            )
+            abs(_transform_rotation_degrees(after_click_collapse.get("chevronTransform", "")))
             <= 1.5,
-            "click collapse chevron not up",
+            "click collapse chevron not down",
         )
         check(
             after_click_expand.get("expanded") == "true"
@@ -5567,8 +5847,9 @@ def test_history_disclosure_keyboard_click_animation_and_reduced_motion(
         )
         check(after_click_expand.get("rows") == before.get("rows"), "click expand lost rows")
         check(
-            abs(_transform_rotation_degrees(after_click_expand.get("chevronTransform", ""))) <= 1.0,
-            "click expand chevron not down",
+            abs(_transform_rotation_degrees(after_click_expand.get("chevronTransform", "")) - 180.0)
+            <= 1.5,
+            "click expand chevron not up",
         )
 
     reduced = browser_metrics.get("reducedMotionRule", {})
@@ -5606,6 +5887,7 @@ def test_required_documentation_screenshots_exist_and_are_real_png(browser_metri
         **_screenshot_specs_312(),
         **_screenshot_specs_313(),
         **_screenshot_specs_314(),
+        **_screenshot_specs_315(),
         "power-outages-3.1.2-history-after-refresh.png": {},
     }:
         path = images / filename
@@ -5649,10 +5931,19 @@ def test_required_documentation_screenshots_exist_and_are_real_png(browser_metri
             "power-outages-3.1.4-availability-captions.png",
             "power-outages-3.1.4-statistics-2plus1.png",
             "power-outages-3.1.4-statistics-2plus1-light.png",
+            "power-outages-3.1.5-history-header.png",
+            "power-outages-3.1.5-history-collapsed.png",
+            "power-outages-3.1.5-history-expanded.png",
+            "power-outages-3.1.5-availability.png",
+            "power-outages-3.1.5-availability-rings.png",
+            "power-outages-3.1.5-last.png",
+            "power-outages-3.1.5-average-chart.png",
+            "power-outages-3.1.5-total.png",
         }
         if filename in {
             "power-outages-3.1.2-history-icon.png",
             "power-outages-3.1.2-history-collapsed.png",
+            "power-outages-3.1.5-history-collapsed.png",
         }:
             min_width, min_height = 500, 100
         else:
@@ -5684,7 +5975,7 @@ def targeted_browser_metrics() -> dict:
                 "scenarios": ["runtime_ok", "active_outage"],
                 "widths": [390, 1440],
             },
-            screenshot_specs=_screenshot_specs_314(),
+            screenshot_specs=_screenshot_specs_315(),
         )
     finally:
         pytest_socket.disable_socket(allow_unix_socket=True)
@@ -5696,7 +5987,7 @@ def targeted_browser_metrics() -> dict:
     return metrics
 
 
-def test_314_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: dict) -> None:
+def test_315_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: dict) -> None:
     metrics = targeted_browser_metrics
     assert "fatal" not in metrics, metrics.get("fatal")
     assert metrics.get("errors") == [], metrics.get("errors")
@@ -5755,6 +6046,51 @@ def test_314_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
             layout["visibleRoles"] == expected_roles,
             f"default layout order {layout['visibleRoles']}",
         )
+        spacing = layout["spacing"]
+        layout_gap = spacing["layout"]
+        stats_gap = spacing["stats"]
+        check(
+            layout_gap is not None
+            and stats_gap is not None
+            and layout_gap["rowGap"] > 0.5
+            and abs(layout_gap["rowGap"] - layout_gap["columnGap"]) <= 0.05
+            and abs(stats_gap["rowGap"] - layout_gap["rowGap"]) <= 0.05
+            and abs(stats_gap["columnGap"] - layout_gap["columnGap"]) <= 0.05,
+            f"layout and statistics gaps must share one Halcyon token: layout={layout_gap} stats={stats_gap}",
+        )
+        main_rects = {item["role"]: item["rect"] for item in spacing["mainRects"]}
+        if all(role in main_rects and main_rects[role] is not None for role in expected_roles):
+            src_r = main_rects["power-source"]
+            status_r = main_rects["outage-status"]
+            runtime_r = main_rects["battery-runtime"]
+            history_r = main_rects["history"]
+            availability_r = main_rects["availability"]
+            statistics_r = main_rects["statistics"]
+            col_gap = layout_gap["columnGap"]
+            row_gap = layout_gap["rowGap"]
+            check(
+                abs((status_r["left"] - src_r["right"]) - col_gap) <= 1.0
+                and abs((runtime_r["top"] - max(src_r["bottom"], status_r["bottom"])) - row_gap)
+                <= 1.0
+                and abs((history_r["top"] - runtime_r["bottom"]) - row_gap) <= 1.0
+                and abs((availability_r["top"] - history_r["bottom"]) - row_gap) <= 1.0
+                and abs((statistics_r["top"] - availability_r["bottom"]) - row_gap) <= 1.0,
+                f"main tile gaps differ from --po-gap={row_gap}/{col_gap}: source/status={src_r}/{status_r} runtime={runtime_r} history={history_r} availability={availability_r} statistics={statistics_r}",
+            )
+        stat_rects = spacing["statRects"]
+        if len(stat_rects) == 3 and all(rect is not None for rect in stat_rects):
+            check(
+                abs((stat_rects[1]["left"] - stat_rects[0]["right"]) - layout_gap["columnGap"])
+                <= 1.0
+                and abs((stat_rects[2]["top"] - stat_rects[0]["bottom"]) - layout_gap["rowGap"])
+                <= 1.0
+                and abs((stat_rects[1]["left"] - stat_rects[2]["right"]) - layout_gap["columnGap"])
+                <= 1.0
+                and abs(stat_rects[2]["left"] - stat_rects[0]["left"]) <= 1.0
+                and abs(stat_rects[2]["width"] - stat_rects[0]["width"]) <= 1.0
+                and abs(stat_rects[2]["height"] - stat_rects[0]["height"]) <= 1.5,
+                f"statistics tiles must be three equal independent tiles with the shared gap: {stat_rects} gap={layout_gap}",
+            )
 
         # Header geometry: title left, pill left beneath it, green dot and spacing.
         check(
@@ -5875,8 +6211,75 @@ def test_314_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
         check(
             hist_icon["present"]
             and hist_icon["isIconWell"] is True
-            and hist_icon["classes"] == "po-history-icon po-icon-well",
+            and hist_icon["classes"] == "po-icon-well",
             f"history icon well classes {hist_icon['classes']}",
+        )
+        hist_disclosure = layout["disclosure"]
+        hist_toggle_style = hist_disclosure.get("toggleStyle") or {}
+        hist_title_style = hist_disclosure.get("titleStyle") or {}
+        source_head_meta = source_layout.get("headStyle") or {}
+        source_tile_meta = source_layout.get("tileStyle") or {}
+        check(
+            set(hist_disclosure.get("toggleClasses", "").split())
+            == {"po-tile-head", "po-panel-head", "po-history-toggle"}
+            and hist_disclosure.get("titleClasses") == "po-tile-name"
+            and hist_disclosure.get("iconWellClasses") == "po-icon-well",
+            f"history header does not reuse shared tile classes: {hist_disclosure.get('toggleClasses')}/{hist_disclosure.get('titleClasses')}/{hist_disclosure.get('iconWellClasses')}",
+        )
+        check(
+            all(
+                hist_toggle_style.get(key) == source_head_meta.get(key)
+                for key in (
+                    "alignItems",
+                    "gap",
+                    "fontFamily",
+                    "fontSize",
+                    "fontWeight",
+                    "lineHeight",
+                    "letterSpacing",
+                    "textTransform",
+                )
+            )
+            and hist_toggle_style.get("paddingTop") == source_tile_meta.get("paddingTop")
+            and hist_toggle_style.get("paddingBottom") == source_tile_meta.get("paddingBottom")
+            and hist_toggle_style.get("paddingLeft") == source_tile_meta.get("paddingLeft")
+            and hist_toggle_style.get("paddingRight") == source_tile_meta.get("paddingRight")
+            and (
+                rec["scenario"] == "active_outage"
+                or hist_toggle_style.get("color") == source_head_meta.get("color")
+            ),
+            f"history header geometry/typography differs from source tile: {hist_toggle_style} vs {source_head_meta}/{source_tile_meta}",
+        )
+        check(
+            all(
+                hist_title_style.get(key) == source_layout["headNameStyle"].get(key)
+                for key in (
+                    "fontFamily",
+                    "fontSize",
+                    "fontWeight",
+                    "lineHeight",
+                    "letterSpacing",
+                    "textTransform",
+                )
+            )
+            and (
+                rec["scenario"] == "active_outage"
+                or hist_title_style.get("color") == source_layout["headNameStyle"].get("color")
+            ),
+            f"history title typography differs from shared tile name: {hist_title_style} vs {source_layout['headNameStyle']}",
+        )
+        check(
+            hist_disclosure.get("chevronPresent") is True
+            and hist_disclosure.get("chevronRect") is not None
+            and abs(hist_disclosure["chevronRect"]["width"] - 28) <= 0.6
+            and abs(hist_disclosure["chevronRect"]["height"] - 28) <= 0.6
+            and hist_disclosure.get("chevronSvgRect") is not None
+            and abs(hist_disclosure["chevronSvgRect"]["width"] - 18) <= 0.6
+            and abs(
+                _transform_rotation_degrees(hist_disclosure.get("chevronTransform", "")) - 180.0
+            )
+            <= 1.5,
+            f"history chevron size/direction wrong for expanded default: {hist_disclosure}",
         )
         check(
             hist_rect is not None
@@ -6342,10 +6745,10 @@ def test_314_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
         check(
             len(body_pad) == 4
             and abs(body_pad[0] - 10) <= 0.15
-            and abs(body_pad[2] - 10) <= 0.15
+            and abs(body_pad[2] - 5) <= 0.15
             and abs(body_pad[1] - expected_pad_inline) <= 0.15
             and abs(body_pad[3] - expected_pad_inline) <= 0.15,
-            f"availability body padding {body_pad} expected 10/{expected_pad_inline}/10/{expected_pad_inline}",
+            f"availability body padding {body_pad} expected 10/{expected_pad_inline}/5/{expected_pad_inline} (optically balanced bottom token)",
         )
         check(
             availability["bodyStyle"].get("display") == "grid"
@@ -6557,13 +6960,32 @@ def test_314_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
         ring_colors = [ring["arcStroke"] for ring in rings]
         track_colors = [ring["trackStroke"] for ring in rings]
         value_colors = [item["valueColor"] for item in items]
+        parsed_arcs = [_parse_color(color) for color in ring_colors]
+        parsed_tracks = [_parse_color(color) for color in track_colors]
         check(
-            len(set(ring_colors)) == 3 and all(_parse_color(color) for color in ring_colors),
-            f"ring colours are not distinct: {ring_colors}",
+            all(color is not None for color in parsed_arcs)
+            and max(color[0] for color in parsed_arcs) - min(color[0] for color in parsed_arcs)
+            <= 1.5
+            and max(color[1] for color in parsed_arcs) - min(color[1] for color in parsed_arcs)
+            <= 1.5
+            and max(color[2] for color in parsed_arcs) - min(color[2] for color in parsed_arcs)
+            <= 1.5
+            and parsed_arcs[0][3] > parsed_arcs[1][3] > parsed_arcs[2][3]
+            and parsed_arcs[0][3] <= 0.93
+            and parsed_arcs[2][3] >= 0.5,
+            f"ring arcs must share one base hue with inner>middle>outer intensity: {ring_colors}",
         )
         check(
-            len(set(track_colors)) == 3 and all(_parse_color(color) for color in track_colors),
-            f"ring track colours are not distinct: {track_colors}",
+            all(color is not None for color in parsed_tracks)
+            and max(color[0] for color in parsed_tracks) - min(color[0] for color in parsed_tracks)
+            <= 1.5
+            and max(color[1] for color in parsed_tracks) - min(color[1] for color in parsed_tracks)
+            <= 1.5
+            and max(color[2] for color in parsed_tracks) - min(color[2] for color in parsed_tracks)
+            <= 1.5
+            and parsed_tracks[0][3] > parsed_tracks[1][3] > parsed_tracks[2][3]
+            and all(color[3] < 0.35 for color in parsed_tracks),
+            f"ring tracks must share one base hue with inner>middle>outer intensity: {track_colors}",
         )
         check(
             len(set(value_colors)) == 3
@@ -6579,16 +7001,9 @@ def test_314_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
                 f"period colour token not shared by ring and legend {item['period']}: {item['ringColorVar']!r}/{ring['ringColorVar']!r}",
             )
         check(
-            all(
-                (
-                    _parse_color(ring["arcStroke"])[3] > 0.7
-                    and _parse_color(ring["arcStroke"])[3] < 0.92
-                    and _parse_color(ring["trackStroke"])[3] > 0.08
-                    and _parse_color(ring["trackStroke"])[3] < 0.35
-                )
-                for ring in rings
-            ),
-            "default rings must be gently muted with readable arcs and subtle tracks",
+            [ring["arcMixVar"] for ring in rings] == ["92%", "72%", "52%"]
+            and [ring["trackMixVar"] for ring in rings] == ["18%", "13%", "9%"],
+            f"ring intensity tokens do not follow the inner>middle>outer ladder: {[ring['arcMixVar'] for ring in rings]}/{[ring['trackMixVar'] for ring in rings]}",
         )
         value_sizes = [item["valueFontSize"] for item in items]
         value_weights = [item["valueFontWeight"] for item in items]
@@ -6647,18 +7062,22 @@ def test_314_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
             check(
                 top_gap >= body_pad[0] - 0.5
                 and bottom_gap >= body_pad[2] - 0.5
-                and abs(top_gap - bottom_gap) <= 1.0
-                and abs(
+                and bottom_gap <= top_gap + 0.5
+                and abs(body_pad[0] - body_pad[2] * 2) <= 0.15,
+                f"availability legend must stay clear of the bottom edge with the optically reduced Halcyon bottom token: top_gap={top_gap} bottom_gap={bottom_gap} body_pad={body_pad} legend={legend_rect} body={body_rect}",
+            )
+            check(
+                first_item_rect["top"] - body_rect["top"] >= body_pad[0] - 0.5
+                and body_rect["bottom"] - third_item_rect["bottom"] >= body_pad[2] - 0.5,
+                f"availability values touch the header/bottom boundary: first={first_item_rect} last={third_item_rect} body={body_rect}",
+            )
+            check(
+                abs(
                     (legend_rect["top"] + legend_rect["bottom"]) / 2
                     - (body_rect["top"] + body_rect["bottom"]) / 2
                 )
-                <= 1.0,
-                f"availability legend not optically centred in right column: top_gap={top_gap} bottom_gap={bottom_gap} legend={legend_rect} body={body_rect}",
-            )
-            check(
-                first_item_rect["top"] - body_rect["top"] >= 9.5
-                and body_rect["bottom"] - third_item_rect["bottom"] >= 9.5,
-                f"availability values touch the header/bottom boundary: first={first_item_rect} last={third_item_rect} body={body_rect}",
+                <= 3.0,
+                f"availability legend shifted too far from right column centre: legend={legend_rect} body={body_rect}",
             )
         for index, item in enumerate(items):
             item_rect = item["rect"]
@@ -6779,13 +7198,20 @@ def test_314_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
                     )
                     caption = cell["captionRect"]
                     if caption is not None:
+                        caption_nested = (
+                            cell["readingRect"]["top"] <= caption["top"] + 1.0
+                            and caption["bottom"] <= cell["readingRect"]["bottom"] + 1.0
+                        )
                         check(
-                            cell["readingRect"]["bottom"] <= caption["top"] + 1.0
+                            (
+                                cell["readingRect"]["bottom"] <= caption["top"] + 1.0
+                                or caption_nested
+                            )
                             and caption["bottom"]
                             <= cell["rect"]["bottom"] - cell["paddingBottom"] + 1.2,
                             "statistics value overlaps/escapes caption",
                         )
-            # Explicit 2 + 1 geometry: Last and Average share row one, Total spans both columns in row two.
+            # Explicit 2 + 1 geometry: Last and Average share row one; Total sits left in row two.
             rects = [cell["rect"] for cell in stat_cells]
             check(all(rect is not None for rect in rects), f"statistics rects missing: {rects}")
             if all(rect is not None for rect in rects):
@@ -6800,11 +7226,11 @@ def test_314_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
                 )
                 check(
                     abs(rects[2]["left"] - rects[0]["left"]) <= 1.0
-                    and abs(rects[2]["right"] - rects[1]["right"]) <= 1.5
-                    and abs(rects[2]["width"] - (rects[0]["width"] + rects[1]["width"] + first_gap))
-                    <= 1.5
+                    and abs(rects[2]["width"] - rects[0]["width"]) <= 1.0
+                    and abs(rects[2]["height"] - rects[0]["height"]) <= 1.5
+                    and abs((rects[1]["left"] - rects[2]["right"]) - first_gap) <= 1.0
                     and row_gap > 0.5,
-                    f"Total must span both first-row columns on row two: {rects} gap={first_gap}/{row_gap}",
+                    f"Total must be an equal base tile left-aligned on row two with an empty second cell: {rects} gap={first_gap}/{row_gap}",
                 )
                 check(
                     rects[2]["height"] >= 131.0,
@@ -6822,7 +7248,7 @@ def test_314_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
             )
             check(
                 [cell["headIcon"].get("iconName") for cell in stat_cells]
-                == ["mdi:history", "mdi:timer-outline", "mdi:counter"]
+                == ["mdi:calendar-clock", "mdi:timer-outline", "mdi:counter"]
                 and len({cell["headIcon"].get("iconName") for cell in stat_cells}) == 3,
                 f"statistics header MDI icons wrong: {[cell['headIcon'].get('iconName') for cell in stat_cells]}",
             )
@@ -6945,16 +7371,20 @@ def test_314_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
                 ),
                 "statistics tiles do not share unified padding",
             )
-            # Last and Average readings align inside the first row; Total centers in its own full-width tile.
-            first_row_reading_ys = [
-                cell["readingRect"]["centerY"]
-                for cell in (last_cell, average_cell)
-                if cell["readingRect"]
-            ]
+            # Average chart occupies the area below the shared header; Last keeps its reading and caption.
             check(
-                len(first_row_reading_ys) == 2
-                and max(first_row_reading_ys) - min(first_row_reading_ys) <= 1.0,
-                f"Last/Average readings not aligned {first_row_reading_ys}",
+                average_cell["headRect"] is not None
+                and average_cell["readingRect"] is not None
+                and average_cell["readingRect"]["top"] >= average_cell["headRect"]["bottom"] + 1.0
+                and average_cell["readingRect"]["bottom"]
+                <= average_cell["rect"]["bottom"] - average_cell["paddingBottom"] + 1.0,
+                f"Average chart area must sit below the header inside tile padding: head={average_cell['headRect']} chart={average_cell['readingRect']} cell={average_cell['rect']}",
+            )
+            check(
+                last_cell["readingRect"] is not None
+                and last_cell["readingRect"]["bottom"]
+                <= last_cell["rect"]["bottom"] - last_cell["paddingBottom"] + 1.0,
+                f"Last reading escapes tile padding: {last_cell['readingRect']} / {last_cell['rect']}",
             )
         captioned = [
             cell for cell in stat_cells if cell["captionRect"] is not None and cell["captionText"]
@@ -6985,15 +7415,122 @@ def test_314_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
             f"statistics last caption must show only duration: last={layout['lastSub']!r} avg={layout['averageSub']!r}",
         )
         expected_last = (
-            ("31.12.2026", "09:42:00")
+            ("31.12.2026", "09:42:00", "", "ongoing", "Trwa")
             if rec["scenario"] == "active_outage"
-            else ("30.06.2026", "21:00:00")
+            else ("30.06.2026", "21:00:00", "21:03:30", "ok", "")
         )
         check(
-            layout["lastDate"] == expected_last[0] and layout["lastTime"] == expected_last[1],
-            f"last outage date/time {layout['lastDate']} {layout['lastTime']}",
+            layout["lastDate"] == expected_last[0]
+            and layout["lastTime"] == expected_last[1]
+            and layout["lastStartTime"] == expected_last[1]
+            and layout["lastEndTime"] == expected_last[2]
+            and layout["lastState"] == expected_last[3]
+            and layout["lastStateText"] == expected_last[4],
+            f"last outage date/start/end/state {layout['lastDate']} {layout['lastStartTime']} {layout['lastEndTime']} {layout['lastState']}/{layout['lastStateText']}",
         )
-        check(layout["averageClock"] == "00:17:00", f"average clock {layout['averageClock']}")
+        check(
+            layout["lastDateFontSize"] is not None
+            and layout["lastStartFontSize"] is not None
+            and layout["lastStartFontSize"] < layout["lastDateFontSize"]
+            and abs(layout["lastStartFontSize"] - 12) <= 0.1,
+            f"last date/time font hierarchy wrong {layout['lastDateFontSize']}/{layout['lastStartFontSize']}",
+        )
+        check(
+            layout["lastStartColor"] == layout["lastSeparatorColor"]
+            and (not layout["lastEndColor"] or layout["lastEndColor"] == layout["lastStartColor"]),
+            f"separator and start/end clocks must share one colour: {layout['lastStartColor']} / {layout['lastEndColor']} / {layout['lastSeparatorColor']}",
+        )
+        if rec["scenario"] == "active_outage":
+            check(
+                layout["lastSeparator"] == "·"
+                and layout["lastEndTime"] == ""
+                and layout["lastActive"] == "true"
+                and "09:42:00" in layout["lastTimesText"]
+                and "Trwa" in layout["lastTimesText"]
+                and "po-stat-time--end" not in layout["lastTimesText"],
+                f"active Last tile must show start time and ongoing state, no fake end: {layout['lastTimesText']!r}",
+            )
+        else:
+            check(
+                layout["lastSeparator"] == "·"
+                and layout["lastActive"] is None
+                and layout["lastStartRect"] is not None
+                and layout["lastEndRect"] is not None
+                and layout["lastSepRect"] is not None
+                and layout["lastStartRect"]["right"] <= layout["lastSepRect"]["left"] + 1.0
+                and layout["lastSepRect"]["right"] <= layout["lastEndRect"]["left"] + 1.0
+                and abs(layout["lastStartRect"]["centerY"] - layout["lastEndRect"]["centerY"])
+                <= 1.2
+                and abs(layout["lastStartFontSize"] - layout["lastEndFontSize"]) <= 0.1
+                and layout["lastEndColor"] == layout["lastStartColor"]
+                and layout["lastDateRect"] is not None
+                and layout["lastTimesRect"] is not None
+                and layout["lastDateRect"]["bottom"] <= layout["lastTimesRect"]["top"] + 1.0
+                and layout["lastSubRect"] is not None
+                and layout["lastTimesRect"]["bottom"] <= layout["lastSubRect"]["top"] + 1.0,
+                f"finished Last tile must render date, one-line start · end and duration below: {layout['lastStartRect']}/{layout['lastSepRect']}/{layout['lastEndRect']}/{layout['lastDateRect']}/{layout['lastTimesRect']}/{layout['lastSubRect']}",
+            )
+        # Average chart: Halcyon SensorCard construction with time-only values derived from six completed events.
+        average_chart = layout["averageChart"]
+        check(
+            layout["averageState"] == "ok"
+            and layout["averagePoints"] == "6"
+            and layout["averageWindow"] == "5"
+            and layout["averageSampleCount"] == "5"
+            and layout["averageLatestAttr"] == "00:19:53"
+            and layout["averageLatest"] == "00:19:53"
+            and layout["averageSub"] == "",
+            f"rolling average presentation for six events wrong: state={layout['averageState']} points={layout['averagePoints']} window={layout['averageWindow']} sample={layout['averageSampleCount']} latest={layout['averageLatestAttr']}/{layout['averageLatest']}",
+        )
+        check(
+            average_chart["present"] is True
+            and average_chart["wrapRole"] == "img"
+            and average_chart["ariaLabel"] is not None
+            and "00:19:53" in average_chart["ariaLabel"]
+            and "6 zakończonych awarii" in average_chart["ariaLabel"]
+            and "°C" not in average_chart["ariaLabel"],
+            f"average chart accessible summary wrong: {average_chart}",
+        )
+        check(
+            average_chart["viewBox"] == "0 0 100 40"
+            and average_chart["preserveAspectRatio"] == "none"
+            and average_chart["vectorEffect"] == "non-scaling-stroke",
+            f"average chart must reuse the Halcyon 100×40 viewBox and non-scaling stroke: {average_chart}",
+        )
+        check(
+            average_chart["linePath"].startswith("M0.00 ")
+            and average_chart["linePath"].count(" L") == 5
+            and average_chart["areaPath"] == average_chart["linePath"] + " L100 40 L0 40 Z"
+            and "NaN" not in average_chart["linePath"]
+            and "undefined" not in average_chart["linePath"],
+            f"average chart line/area geometry wrong: {average_chart['linePath']} / {average_chart['areaPath']}",
+        )
+        line_color = _parse_color(average_chart["lineStroke"])
+        area_color = _parse_color(average_chart["areaFill"])
+        check(
+            line_color is not None
+            and average_chart["lineWidth"] == "2px"
+            and average_chart["lineCap"] == "round"
+            and average_chart["lineJoin"] == "round"
+            and area_color is not None
+            and 0.12 <= area_color[3] <= 0.24
+            and max(abs(line_color[i] - area_color[i]) for i in range(3)) <= 1.5,
+            f"average chart line/area must use the Halcyon accent with a 2px rounded line and faint 18% area: line={average_chart['lineStroke']}/{average_chart['lineWidth']}/{average_chart['lineCap']}/{average_chart['lineJoin']} area={average_chart['areaFill']}",
+        )
+        check(
+            average_chart["rect"] is not None
+            and average_chart["latestRect"] is not None
+            and average_chart["rect"]["top"] >= average_cell["headRect"]["bottom"] + 1.0
+            and average_chart["latestRect"]["bottom"] <= average_chart["rect"]["top"] + 1.5
+            and average_chart["rect"]["height"] >= 21.0
+            and average_chart["rect"]["bottom"]
+            <= average_cell["rect"]["bottom"] - average_cell["paddingBottom"] + 1.5
+            and average_chart["rect"]["left"]
+            >= average_cell["rect"]["left"] + average_cell["paddingLeft"] - 1.0
+            and average_chart["rect"]["right"]
+            <= average_cell["rect"]["right"] - average_cell["paddingRight"] + 1.0,
+            f"average chart/latest value overlaps header or escapes padding: latest={average_chart['latestRect']} chart={average_chart['rect']} head={average_cell['headRect']} cell={average_cell['rect']}",
+        )
         expected_total = (
             ("7", "(02:41:59)") if rec["scenario"] == "active_outage" else ("6", "(01:41:59)")
         )
@@ -7287,11 +7824,13 @@ def test_314_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
         initial_rings = {ring["period"]: ring for ring in combo["initial"]["rings"]}
         initial_items = {item["period"]: item for item in combo["initial"]["items"]}
         assert set(initial_rings) == set(initial_items) == {"today", "month", "year"}
+        initial_arc_colors = {}
+        initial_track_colors = {}
         for period in ("today", "month", "year"):
             assert initial_rings[period]["ringColorVar"] == initial_items[period]["ringColorVar"]
             initial_arc = _parse_color(initial_rings[period]["arcStroke"])
             initial_track = _parse_color(initial_rings[period]["trackStroke"])
-            assert initial_arc is not None and 0.7 < initial_arc[3] < 0.92, (
+            assert initial_arc is not None and 0.45 <= initial_arc[3] <= 0.95, (
                 label,
                 period,
                 initial_arc,
@@ -7301,6 +7840,20 @@ def test_314_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
                 period,
                 initial_track,
             )
+            initial_arc_colors[period] = initial_arc
+            initial_track_colors[period] = initial_track
+        arc_ladder = [initial_arc_colors[period][3] for period in ("today", "month", "year")]
+        track_ladder = [initial_track_colors[period][3] for period in ("today", "month", "year")]
+        assert arc_ladder[0] > arc_ladder[1] > arc_ladder[2], (label, "arc intensity", arc_ladder)
+        assert track_ladder[0] > track_ladder[1] > track_ladder[2], (
+            label,
+            "track intensity",
+            track_ladder,
+        )
+        for colors in (initial_arc_colors, initial_track_colors):
+            for channel in range(3):
+                values = [colors[period][channel] for period in ("today", "month", "year")]
+                assert max(values) - min(values) <= 1.5, (label, "shared base hue", colors)
         assert len(combo["hovers"]) == 6
         assert len(combo["focus"]) == 3
         for hover in combo["hovers"]:
@@ -7314,7 +7867,7 @@ def test_314_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
             assert active_arc is not None and active_arc[3] > 0.95, (
                 f"{label} {period} via {target}: ring not highlighted {rings[period]['arcStroke']}"
             )
-            assert active_track is not None and active_track[3] > initial_track[3], (
+            assert active_track is not None and active_track[3] > initial_track_colors[period][3], (
                 f"{label} {period} via {target}: ring track not highlighted"
             )
             assert items[period]["valueColor"] != initial_items[period]["valueColor"], (
@@ -7328,7 +7881,7 @@ def test_314_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
                 if other == period:
                     continue
                 other_arc = _parse_color(rings[other]["arcStroke"])
-                assert other_arc is not None and other_arc[3] < 0.92, (
+                assert other_arc is not None and other_arc[3] < 0.95, (
                     f"{label} {period}: non-active ring {other} not muted"
                 )
                 assert rings[other]["arcStroke"] == initial_rings[other]["arcStroke"], (
@@ -7509,7 +8062,7 @@ def test_314_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
 
     screenshots = metrics.get("screenshots") or {}
     if screenshots:
-        assert set(screenshots) == set(_screenshot_specs_314())
+        assert set(screenshots) == set(_screenshot_specs_315())
         for filename, meta in screenshots.items():
             assert meta["bytes"] > 5000, f"screenshot too small {filename}"
     assert not failures, "\n".join(failures[:60])

@@ -4,6 +4,74 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## 3.1.5 — 2027-01-01
+
+Frontend-only visual refinement of 3.1.4. No backend module, entity, archive, outage detection/state
+machine, uptime/downtime definition, statistics calculation, runtime or SOC formula, service, event,
+notification, migration or configuration contract changed.
+
+### Changed
+
+- **Recent outages header unified with the shared tile pattern.** The disclosure button now uses the
+  existing `.po-tile-head` + 40 px `.po-icon-well` + 18 px `mdi:history` + `.po-tile-name`
+  construction with the same muted ink, label typography, 10 px scaled icon/title gap and 10/12 px
+  scaled padding as the source, status, availability and statistics headers. The history-only
+  `.po-panel-title` and icon styles were removed; header and body still share one
+  `--po-surface-tile` surface.
+- **History chevron direction and motion.** Expanded is now arrow-up (`rotate(180deg)`) and collapsed
+  is arrow-down (`rotate(0deg)`), animated with the existing `--po-motion-duration` transform
+  transition and disabled under `prefers-reduced-motion`. Whole-header click, keyboard access,
+  `aria-expanded`, focus-visible and `localStorage` persistence are preserved; collapse keeps the
+  rendered rows and re-expanding does not refetch history.
+- **One spacing system for every main tile.** `.po-layout` and `.po-stats` now both use
+  `gap: var(--po-gap)` instead of separate clamped row/column gaps; the compact content-gap override
+  was removed. The source/status pair, runtime, history, availability and all statistics tiles share
+  the same adjacent spacing.
+- **Availability optical bottom padding and single-base rings.** The body uses the existing panel
+  padding tokens with `--po-availability-pad-bottom: calc(var(--po-panel-pad-block) / 2)` to balance
+  the outer bottom edge optically without child offsets. Every ring now derives from one
+  `--po-ring-color` (`--halcyon-accent` → `--primary-color` → `--accent-color` → local fallback) and
+  differs only in intensity: inner today 92% arc / 18% track / 28% glow, middle month 72% / 13% /
+  22%, outer year 52% / 9% / 16%. Ring order, radii, stroke width, percentages, captions
+  (`.po-availability-caption`) and hover/focus highlights are unchanged; high contrast keeps a
+  stronger intensity ladder and forced colors use system colours.
+- **Last tile (`mdi:calendar-clock`).** Finished outages render the prominent date, then
+  `HH:MM:SS · HH:MM:SS` start/end clocks in one line at the same smaller font size with a
+  same-colour middle-dot separator, and the duration below. The end clock comes from the stored
+  event end (`last_end`), never from front-end arithmetic. Active outages show `start · Trwa` /
+  `Ongoing` without a fake end time; empty archives keep their dash state.
+- **Average rolling-average chart in the Halcyon SensorCard style.** The dominant single clock is
+  replaced by a compact current rolling value above a `100×40` `preserveAspectRatio="none"` SVG with
+  an 18% accent area fill and 2 px rounded non-scaling accent line. Each point is a completed history
+  event and its value is the mean of the last at most five completed outages, ordered
+  chronologically. Active, missing or invalid events are excluded; fewer than two valid points show
+  the existing dash empty state with a localized insufficient-data message and no line. The chart is
+  presentation-only (recomputed with view-model renders, never on the runtime clock tick) and leaves
+  the integration average in the model and `sensor.power_outages_average_duration` untouched.
+- **Total is one equal statistics tile.** Removed `.po-stat--total { grid-column: 1 / -1; }`.
+  Last/Average/Total share the same `.po-stat` base dimensions; Total sits left in row two with an
+  empty second cell. Count and total duration remain unchanged.
+- **Preserved UI and contracts.** Header spacing, source/status tiles and highlights, runtime tile
+  and local clock, availability values/captions, notification and editor functionality, all 23
+  entities and IDs, services, events, migrations, `layout:` and the legacy runtime sensor /
+  `power_outages/runtime_calculate` contracts are unchanged. All styling uses the existing Halcyon →
+  Home Assistant → local fallback tokens.
+
+### Tests and screenshots
+
+- Node: **961** functional assertions + **303** runtime assertions; `npm run check`,
+  `validate_distribution.py`, `ruff check` and `ruff format --check` passed.
+- Targeted real Firefox 3.1.5 verification: Halcyon Modern Dark/Light and HA Default Dark/Light ×
+  widths 390/1440 px × normal/outage = **16** card renders, plus availability hover/focus probes,
+  shared header geometry, spacing, Last/Average/Total, reduced motion, overflow and contrast checks;
+  Halcyon Porcelain Dark/Light were additionally checked at 390/1440 px.
+- **11** new synthetic screenshots document history header/collapsed/expanded, Availability with the
+  new rings, Last, Average chart, Total, mobile/desktop whole cards and the HA dark fallback.
+- Full browser matrix (23 profiles, 1,740 card renders, 24 editor layouts) and Python backend pytest
+  remain in CI; no backend file changed.
+
+[3.1.5]: https://github.com/marcpst/ha-power-outages/releases/tag/v3.1.5
+
 ## 3.1.4 — 2027-01-01
 
 Frontend-only visual refinement of 3.1.3. No backend module, entity, archive, outage
