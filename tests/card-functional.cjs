@@ -903,14 +903,14 @@ ok(/@container po-card \(max-width: 390px\)[\s\S]*?\.po-availability,\s*\.po-sta
 ok(/\.po-runtime-tile\s*\{[^}]*min-height:\s*96px/.test(css), "runtime tile keeps the PowerWalker-like proportions");
 ok(/\.po-tile--source,\s*\.po-tile--status\s*\{[^}]*gap:\s*calc\(8px \* var\(--halcyon-gap,\s*1\)\)[^}]*min-height:\s*84px[^}]*padding:\s*calc\(10px \* var\(--halcyon-pad,\s*1\)\) calc\(12px \* var\(--halcyon-pad,\s*1\)\)/.test(css), "source/status tiles use the PowerWalker metric-tile gap, min-height and padding");
 ok(/\.po-runtime-tile\s*\{[^}]*gap:\s*calc\(5px \* var\(--halcyon-gap,\s*1\)\)[^}]*min-height:\s*96px/.test(css), "runtime tile mirrors the PowerWalker 5px flex gap and 96px minimum height");
-ok(/\.po-runtime-main\s*\{[^}]*min-height:\s*96px/.test(css) && /\.po-runtime-clock\s*\{[^}]*margin:\s*auto 0/.test(css), "runtime clock keeps auto vertical margins inside a 96px time area");
+ok(/\.po-runtime-main\s*\{[^}]*min-height:\s*0[^}]*padding-block:\s*var\(--po-gap\)/.test(css) && /\.po-runtime-clock\s*\{[^}]*margin:\s*0/.test(css) && !/\.po-runtime-main\s*\{[^}]*min-height:\s*96px/.test(css), "runtime removes the 96px clock reserve and uses the shared Halcyon gap token as compact vertical rhythm");
 ok(/\.po-runtime-separator\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto\s+minmax\(0,\s*1fr\)/.test(css) && /\.po-runtime-separator-line\s*\{[^}]*background:\s*var\(--po-runtime-divider\)/.test(css), "horizontal runtime separator uses a centered control and the Halcyon divider token");
 ok(/\.po-runtime-toggle\s*\{[^}]*width:\s*44px[^}]*height:\s*44px[^}]*border-radius:\s*var\(--po-radius-circle\)/.test(css) && /\.po-runtime-toggle-disc\s*\{[^}]*width:\s*28px[^}]*height:\s*28px[^}]*box-shadow:\s*var\(--po-well-shadow\)/.test(css), "runtime disclosure button has adequate target size and existing Halcyon button style");
 ok(/\.po-runtime-details\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/.test(css), "runtime details use two columns");
 for (const [key, column, row] of [["capacity", 1, 1], ["soc", 1, 2], ["load", 1, 3], ["available_energy", 2, 1], ["range", 2, 2]]) {
   ok(new RegExp(`\\.po-runtime-detail\\[data-runtime-metric="${key}"\\]\\s*\\{\\s*grid-column:\\s*${column};\\s*grid-row:\\s*${row};`).test(css), `runtime metric ${key} placed in column ${column}, row ${row}`);
 }
-ok(/\.po-runtime-toggle:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--po-focus\)/.test(css) && /prefers-reduced-motion:\s*reduce[\s\S]*?\.po-runtime-toggle-icon\s*\{[^}]*transition:\s*none !important/.test(css), "runtime toggle has visible focus and reduced-motion support");
+ok(/\.po-runtime-toggle:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--po-focus\)/.test(css) && /\.po-runtime-toggle-icon\s*\{[^}]*transform:\s*rotate\(180deg\)/.test(css) && /\.po-runtime-toggle\[aria-expanded="false"\]\s+\.po-runtime-toggle-icon\s*\{[^}]*transform:\s*rotate\(0deg\)/.test(css) && /\.po-history-chevron,\s*\.po-runtime-toggle-icon\s*\{[^}]*transition:\s*transform var\(--po-motion-duration\) var\(--po-motion-ease\)/.test(css) && /prefers-reduced-motion:\s*reduce[\s\S]*?\.po-history-chevron,\s*\.po-runtime-toggle-icon\s*\{[^}]*transition:\s*none !important/.test(css), "runtime and history chevrons share expanded-up/collapsed-down transforms, motion tokens, reduced-motion handling and visible focus");
 ok(!css.includes(".po-runtime-body") && !css.includes(".po-runtime-divider"), "obsolete vertical runtime divider removed");
 ok(/\.po-stat\s*\{[^}]*min-height:\s*132px/.test(css), "statistics tiles keep their proportions");
 ok(/\.po-tile--active\s*\{[^}]*background-color:\s*var\(--po-on\)[^}]*background-image:\s*var\(--po-active-gradient\)[^}]*box-shadow:\s*var\(--po-active-shadow\)[^}]*color:\s*var\(--po-on-ink\)/.test(css), "active role uses Halcyon on/gradient/shadow/ink tokens");
@@ -1148,8 +1148,8 @@ ok(!/^\s*(?:import|export)\s/m.test(source) && !/\brequire\s*\(/.test(source), "
   ok(/\.po-history-toggle:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--po-focus\)/.test(css), "history header has a visible theme-aware focus ring");
   ok(/\.po-panel-head\s*\{[^}]*padding:\s*calc\(10px \* var\(--halcyon-pad,\s*1\)\) calc\(12px \* var\(--halcyon-pad,\s*1\)\)/.test(css) && /\.po-panel-head\.po-tile-head,[\s\S]*?gap:\s*calc\(10px \* var\(--halcyon-gap,\s*1\)\)/.test(css) && /\.po-panel-head \.po-tile-name\s*\{\s*flex:\s*1 1 auto;\s*\}/.test(css) && !css.includes(".po-panel-title") && !css.includes(".po-history-icon"), "history header uses the shared tile-head, icon-well, tile-name and source-tile padding without a separate header variant");
   ok(/\.po-history-chevron\s*\{[^}]*transform:\s*rotate\(180deg\)/.test(css) && /\.po-history-toggle\[aria-expanded="false"\]\s*\.po-history-chevron\s*\{\s*transform:\s*rotate\(0deg\)/.test(css), "expanded chevron points up and collapsed chevron points down");
-  ok(/@media \(prefers-reduced-motion: no-preference\)[\s\S]*?\.po-history-chevron\s*\{[^}]*transition:\s*transform var\(--po-motion-duration\) var\(--po-motion-ease\)/.test(css), "chevron rotates with tokenised transition only when motion is allowed");
-  ok(/@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.po-history-chevron\s*\{[^}]*transition:\s*none !important/.test(css), "reduced motion disables chevron animation");
+  ok(/@media \(prefers-reduced-motion: no-preference\)[\s\S]*?\.po-history-chevron,\s*\.po-runtime-toggle-icon\s*\{[^}]*transition:\s*transform var\(--po-motion-duration\) var\(--po-motion-ease\)/.test(css), "chevron rotates with tokenised transition only when motion is allowed");
+  ok(/@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.po-history-chevron,\s*\.po-runtime-toggle-icon\s*\{[^}]*transition:\s*none !important/.test(css), "reduced motion disables chevron animation");
   ok(!/\.po-terminal-prompt\s*\{/.test(css), "obsolete terminal prompt styles removed");
   ok(/\.po-panel-heading\s*\{[^}]*margin:\s*0/.test(css), "history heading wrapper has no extra margin");
   ok(/\.po-history-toggle:hover\s*\{\s*background-color:\s*var\(--po-surface-raised\)/.test(css), "history header hover uses Halcyon raised surface");
@@ -1474,6 +1474,86 @@ ok(!/^\s*(?:import|export)\s/m.test(source) && !/\brequire\s*\(/.test(source), "
   equal(explicitReloaded._historyExpanded, false, "saved collapsed state restored for explicit instance after config edit");
   explicitReloaded.shadowRoot.querySelector("[data-action='toggle-history']").listeners.click();
   explicitReloaded.disconnectedCallback();
+
+  // Runtime disclosure state uses the same per-instance localStorage convention under a separate .runtime key.
+  ok(I.runtimeStateStorageKey("po-card-a") !== I.historyStateStorageKey("po-card-a") && I.runtimeStateStorageKey("po-card-a").endsWith(".runtime") && I.runtimeStateStorageKey("po-card-a").startsWith("power-outages-card.ui.v1."), "runtime state has its own namespaced storage key");
+  equal([I.readPersistedRuntimeExpanded("po-missing-runtime")], [true], "missing runtime state defaults to expanded");
+  ok(I.writePersistedRuntimeExpanded("po-runtime-state", false, storage) && I.readPersistedRuntimeExpanded("po-runtime-state", storage) === false, "collapsed runtime state written and read back");
+  ok(I.writePersistedRuntimeExpanded("po-runtime-state", true, storage) && I.readPersistedRuntimeExpanded("po-runtime-state", storage) === true, "expanded runtime state written and read back");
+  storage.setItem(I.runtimeStateStorageKey("po-corrupt-runtime"), "{not json");
+  equal(I.readPersistedRuntimeExpanded("po-corrupt-runtime", storage), true, "corrupt runtime storage falls back to expanded");
+  storage.setItem(I.runtimeStateStorageKey("po-wrong-runtime-shape"), JSON.stringify({ runtimeExpanded: "no" }));
+  equal(I.readPersistedRuntimeExpanded("po-wrong-runtime-shape", storage), true, "wrongly typed runtime storage falls back to expanded");
+  equal(I.readPersistedRuntimeExpanded("po-throw-runtime", throwingStorage), true, "throwing storage read falls back to expanded runtime state");
+  equal(I.writePersistedRuntimeExpanded("po-throw-runtime", false, throwingStorage), false, "throwing storage write is swallowed for runtime state");
+
+  const runtimeCard = new I.PowerOutagesCard();
+  runtimeCard.setConfig({ title: "Runtime A", language: "pl" });
+  const runtimeId = runtimeCard.getConfig().instance_id;
+  runtimeCard.hass = makeHass();
+  const runtimeInitialHtml = runtimeCard.shadowRoot.innerHTML;
+  const runtimeToggle = runtimeCard.shadowRoot.querySelector("[data-action='toggle-runtime-details']");
+  ok(runtimeCard._runtimeDetailsExpanded === true && runtimeInitialHtml.includes('aria-expanded="true"') && runtimeInitialHtml.includes('aria-label="Ukryj dodatkowe parametry"'), "runtime disclosure starts expanded with matching arrow semantics");
+  runtimeToggle.listeners.click();
+  equal(runtimeCard._runtimeDetailsExpanded, false, "runtime click collapses parameters");
+  equal(I.readPersistedRuntimeExpanded(runtimeId, storage), false, "collapsed runtime state persisted for its instance");
+  equal(I.readPersistedHistoryExpanded(runtimeId, storage), true, "runtime toggle does not overwrite history preference");
+  equal(storage.getItem(I.historyStateStorageKey(runtimeId)), null, "runtime-only persistence does not create a history state entry");
+  ok(runtimeToggle.attrs["aria-expanded"] === "false" && runtimeToggle.attrs["aria-label"] === "Pokaż dodatkowe parametry" && runtimeCard.shadowRoot.querySelector("#po-runtime-details").hidden === true, "collapsed runtime disclosure updates ARIA and hides details");
+  runtimeCard.disconnectedCallback();
+  const runtimeReloaded = new I.PowerOutagesCard();
+  runtimeReloaded.setConfig({ title: "Runtime A", language: "pl" });
+  runtimeReloaded.hass = makeHass();
+  equal(runtimeReloaded.getConfig().instance_id, runtimeId, "runtime-only reload adopts the persisted instance identity without saved config");
+  equal(runtimeReloaded._runtimeDetailsExpanded, false, "collapsed runtime parameters remain hidden after simulated refresh");
+  equal(runtimeReloaded._historyExpanded, true, "history remains expanded when only runtime state was saved");
+  const runtimeReloadedHtml = runtimeReloaded.shadowRoot.innerHTML;
+  ok(runtimeReloadedHtml.includes('aria-expanded="false"') && runtimeReloadedHtml.includes('aria-label="Pokaż dodatkowe parametry"') && runtimeReloadedHtml.includes('id="po-runtime-details" aria-label="Szczegóły czasu podtrzymania" hidden'), "reloaded runtime disclosure renders collapsed with hidden parameters");
+  runtimeReloaded.shadowRoot.querySelector("[data-action='toggle-runtime-details']").listeners.click();
+  equal(runtimeReloaded._runtimeDetailsExpanded, true, "second click expands persisted runtime parameters");
+  equal(I.readPersistedRuntimeExpanded(runtimeId, storage), true, "expanded runtime state persisted");
+  const runtimeSaved = runtimeReloaded.getConfig();
+  runtimeReloaded.disconnectedCallback();
+  const runtimeSavedReload = new I.PowerOutagesCard();
+  runtimeSavedReload.setConfig(runtimeSaved);
+  runtimeSavedReload.hass = makeHass();
+  ok(runtimeSavedReload._runtimeDetailsExpanded === true && runtimeSavedReload.getConfig().instance_id === runtimeId, "explicit saved config restores expanded runtime state and identity");
+  runtimeSavedReload.disconnectedCallback();
+
+  // Independent runtime instances and history/runtime keys do not interfere.
+  const runtimeB = new I.PowerOutagesCard();
+  runtimeB.setConfig({ title: "Runtime B", language: "pl", instance_id: "po-runtime-independent-b" });
+  runtimeB.hass = makeHass();
+  const runtimeA2 = new I.PowerOutagesCard();
+  runtimeA2.setConfig({ title: "Runtime A2", language: "pl", instance_id: "po-runtime-independent-a" });
+  runtimeA2.hass = makeHass();
+  runtimeA2.shadowRoot.querySelector("[data-action='toggle-runtime-details']").listeners.click();
+  runtimeB.shadowRoot.querySelector("[data-action='toggle-history']").listeners.click();
+  equal([runtimeA2._runtimeDetailsExpanded, runtimeB._runtimeDetailsExpanded], [false, true], "runtime collapse stays isolated to card instance A");
+  equal([runtimeA2._historyExpanded, runtimeB._historyExpanded], [true, false], "history collapse stays isolated from runtime state");
+  equal([I.readPersistedRuntimeExpanded("po-runtime-independent-a", storage), I.readPersistedRuntimeExpanded("po-runtime-independent-b", storage)], [false, true], "runtime storage keys remain independent between instances");
+  equal([I.readPersistedHistoryExpanded("po-runtime-independent-a", storage), I.readPersistedHistoryExpanded("po-runtime-independent-b", storage)], [true, false], "history storage entries remain independent and untouched by runtime save");
+  runtimeA2.disconnectedCallback();
+  runtimeB.disconnectedCallback();
+
+  // Blocked localStorage (private mode / SecurityError) never blocks runtime rendering or toggling.
+  Object.defineProperty(context.window, "localStorage", { configurable: true, get() { throw new Error("SecurityError"); } });
+  let blockedRuntimeError = null;
+  try {
+    const blockedRuntimeCard = new I.PowerOutagesCard();
+    blockedRuntimeCard.setConfig({ title: "Blocked runtime storage", language: "pl" });
+    blockedRuntimeCard.hass = makeHass();
+    blockedRuntimeCard.shadowRoot.querySelector("[data-action='toggle-runtime-details']").listeners.click();
+    equal(blockedRuntimeCard._runtimeDetailsExpanded, false, "runtime toggle still works in memory when localStorage is blocked");
+    blockedRuntimeCard.shadowRoot.querySelector("[data-action='toggle-runtime-details']").listeners.click();
+    equal(blockedRuntimeCard._runtimeDetailsExpanded, true, "runtime expand works in memory when localStorage is blocked");
+    blockedRuntimeCard.disconnectedCallback();
+  } catch (error) {
+    blockedRuntimeError = error;
+  }
+  ok(blockedRuntimeError === null, "blocked localStorage does not throw during runtime toggle");
+  if (previousStorageDescriptor) Object.defineProperty(context.window, "localStorage", previousStorageDescriptor);
+  else delete context.window.localStorage;
 
   // Browser storage removed entirely -> default expanded.
   storage.clear();

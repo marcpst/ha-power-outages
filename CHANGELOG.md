@@ -4,11 +4,24 @@ All notable changes to Power Outages are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## 3.3.0 — 2027-01-01
+
+### Added
+
+- **Per-card battery backup time details preference.** The expanded or collapsed state of the runtime parameters is remembered in the browser under a separate per-instance key using the same convention as **Recent outages**. It survives a page refresh, card re-render and reopening the dashboard without touching the history preference; a safe fallback keeps the card usable when browser storage is unavailable.
+
+### Fixed
+
+- **Runtime chevron aligned with Recent outages.** Expanded parameters show an upward chevron and collapsed parameters a downward chevron, with the same Halcyon motion tokens, reduced-motion handling, keyboard support and localized ARIA labels as the history disclosure.
+- **More compact battery backup time tile.** Removed the fixed 96 px clock reserve and automatic clock margins in favour of balanced vertical padding from the shared Halcyon spacing token: 12 px above and below the unchanged clock at every tested width (previously 21 px at 640/1440 px and 24.5 px at 390 px). The tile height drops from 304 px to 286 px at 640/1440 px and to 279 px at 390 px; typography, centering, ring/separator alignment, other tiles, backend, calculations, history, statistics, entities and notifications are unchanged.
+
 ## 3.2.2 — 2027-01-01
 
 ### Fixed
 
 - **Availability inner bottom margin.** Added a dedicated inner wrapper around the rings, vertical divider and legend with an extra 16 px Halcyon-derived bottom padding. The lowest visible content now keeps **26–34 px** above the tile's inner bottom edge at 640/390/360 px instead of 10–18 px. The top margin, ring sizes, 50:50 layout, divider position, fonts, legend gaps, colours and hover/focus behaviour are unchanged.
+
+[3.3.0]: https://github.com/marcpst/ha-power-outages/releases/tag/v3.3.0
 
 [3.2.2]: https://github.com/marcpst/ha-power-outages/releases/tag/v3.2.2
 

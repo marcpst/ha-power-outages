@@ -376,11 +376,14 @@ ha-card.po-card {
   justify-content: center;
   width: 100%;
   min-width: 0;
-  min-height: 96px;
+  /* The old 96px min-height plus clock auto margins created excessive empty space.
+   * Use the shared Halcyon layout gap as the single vertical rhythm around the clock. */
+  min-height: 0;
+  padding-block: var(--po-gap);
 }
 .po-runtime-clock {
   --po-clock-size: clamp(calc(var(--po-fs-xl) * 1.55), 11cqw, calc(var(--po-fs-xl) * 2.1));
-  margin: auto 0;
+  margin: 0;
   width: 100%;
 }
 .po-runtime-empty {
@@ -389,7 +392,7 @@ ha-card.po-card {
   justify-content: center;
   width: 100%;
   min-height: calc(var(--po-fs-xl) * 1.55);
-  margin: auto 0;
+  margin: 0;
   color: var(--po-runtime-ink);
   font-family: var(--po-font-number-role);
   font-size: clamp(calc(var(--po-fs-xl) * 1.55), 11cqw, calc(var(--po-fs-xl) * 2.1));
@@ -456,10 +459,10 @@ ha-card.po-card {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transform: rotate(0deg);
+  transform: rotate(180deg);
 }
 .po-runtime-toggle-icon svg { width: 18px; height: 18px; display: block; }
-.po-runtime-toggle[aria-expanded="false"] .po-runtime-toggle-icon { transform: rotate(180deg); }
+.po-runtime-toggle[aria-expanded="false"] .po-runtime-toggle-icon { transform: rotate(0deg); }
 .po-runtime-toggle:focus-visible {
   outline: 2px solid var(--po-focus);
   outline-offset: 2px;
@@ -1642,9 +1645,9 @@ ha-card.po-card {
     transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
   }
   .po-badge--ongoing .po-badge-dot { animation: po-pulse 1.8s ease-in-out infinite; }
-  .po-history-chevron { transition: transform var(--po-motion-duration) var(--po-motion-ease); }
-  .po-history-toggle { transition: background-color 160ms ease, border-radius 160ms ease; }
+  .po-history-chevron,
   .po-runtime-toggle-icon { transition: transform var(--po-motion-duration) var(--po-motion-ease); }
+  .po-history-toggle { transition: background-color 160ms ease, border-radius 160ms ease; }
   .po-runtime-toggle-disc { transition: background-color 160ms ease; }
   .po-ring { transition: opacity 160ms ease; }
   .po-ring-arc { transition: stroke-dashoffset 0.9s linear, stroke 0.4s ease, filter 0.4s ease; }
@@ -1660,9 +1663,9 @@ ha-card.po-card {
   .po-select,
   .po-textarea,
   .po-btn { transition: none !important; }
-  .po-history-chevron { transition: none !important; }
-  .po-history-toggle { transition: none !important; }
+  .po-history-chevron,
   .po-runtime-toggle-icon { transition: none !important; }
+  .po-history-toggle { transition: none !important; }
   .po-runtime-toggle-disc { transition: none !important; }
   .po-ring { transition: none !important; }
   .po-ring-arc { transition: none !important; }

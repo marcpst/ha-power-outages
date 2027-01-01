@@ -1,26 +1,31 @@
 # Power Outages — technical reference
 
-This reference describes Power Outages **3.2.2** for maintainers and advanced users. It covers the
-integration backend, the schema-3 battery runtime model, the 3.1 visual card/editor rebuild,
+This reference describes Power Outages **3.3.0** for maintainers and advanced users. It covers
+the integration backend, the schema-3 battery runtime model, the visual card/editor rebuild,
 per-card visibility and order configuration, notifications, Halcyon token integration,
-compatibility contracts and validation. Version 3.2.2 is a maintenance update of 3.2.1: the
-**Availability** body now wraps the ring chart, vertical divider and legend in a dedicated
-`.po-availability-inner` wrapper with extra Halcyon-derived bottom padding (16 px at default
-pad), producing a clearly visible 26–34 px bottom gap at 640/390/360 px without touching the top
-margin, ring sizes, 50:50 split, divider position, typography, legend gaps, colours or
+compatibility contracts and validation. Version 3.3.0 is a minor update of 3.2.2: the
+**Battery backup time** disclosure chevron now matches **Recent outages** (expanded points up,
+collapsed points down, same Halcyon motion tokens and reduced-motion rule), the runtime clock
+area uses compact balanced `padding-block: var(--po-gap)` instead of the former 96 px reserve and
+automatic margins, and the runtime parameters expanded/collapsed preference is persisted per card
+under a separate `.runtime` `localStorage` value (`{"runtimeExpanded":boolean}`). The 3.2.2
+availability work remains: **Availability** wraps the ring chart, vertical divider and legend in
+a dedicated `.po-availability-inner` wrapper with extra Halcyon-derived bottom padding (16 px at
+default pad), producing a clearly visible 26–34 px bottom gap at 640/390/360 px without touching
+the top margin, ring sizes, 50:50 split, divider position, typography, legend gaps, colours or
 hover/focus. The 3.2.1 rolling-average audit (rejecting reversed-time records and confirming
 tile/dialog consistency and no recomputation on the local runtime clock tick) and the 3.2.0
-features remain: one shared `--po-ring-color` accent for
-all rings with a lighter same-accent hover/focus highlight and muted peers, and the **Average**
-tile as a native `<button>` opening a native `<dialog>` history view with a detailed
-rolling-average chart (`po-stat-average-chart` in the tile preview), real event timestamps, point
-values and rolling-window sample counts, clipped to the rounded tile like the PowerWalker UPS
-temperature tile. The persistent history header state, local runtime countdown, runtime/SOC
-formulas and all backend behavior remain unchanged. Backend modules, all 23 entities,
-detection/state machine, archive/history, uptime/downtime, statistics calculations, services,
-events, notifications, migrations and configuration compatibility are unchanged from 3.1.5 (and
-3.0.0). The minimum supported Home Assistant version is **2026.3** for local brand assets and the
-repository targets **2026.10+** in HACS metadata.
+features remain: one shared `--po-ring-color` accent for all rings with a lighter same-accent
+hover/focus highlight and muted peers, and the **Average** tile as a native `<button>` opening a
+native `<dialog>` history view with a detailed rolling-average chart
+(`po-stat-average-chart` in the tile preview), real event timestamps, point values and
+rolling-window sample counts, clipped to the rounded tile like the PowerWalker UPS temperature
+tile. The persistent history header state, local runtime countdown, runtime/SOC formulas and all
+backend behavior remain unchanged. Backend modules, all 23 entities, detection/state machine,
+archive/history, uptime/downtime, statistics calculations, services, events, notifications,
+migrations and configuration compatibility are unchanged from 3.1.5 (and 3.0.0). The minimum
+supported Home Assistant version is **2026.3** for local brand assets and the repository targets
+**2026.10+** in HACS metadata.
 
 ## What the integration does
 
@@ -152,13 +157,19 @@ is rendered while enabled for loading/valid/unavailable states; state attributes
 `data-state`, `data-active`, `data-available`, `data-source`, `data-mode`, `data-estimate`,
 `data-capacity-source`, `data-soc-source`, `data-grid-source`, capacity/available-energy/SOC/load
 numeric telemetry and `data-runtime-metric` details. Valid results show the unchanged-size
-`HH:MM:SS` clock in a 96 px PowerWalker-style time area (`margin: auto 0`), separated from the
-parameters by a subtle horizontal `--po-line-soft` divider with a centered 44 px disclosure button
-and 28 px icon disc. The button toggles a two-column parameter grid: left column **Pojemność /
-SOC / Obciążenie**, right column **Dostępna energia / Zakres**, with explicit units; compatibility
-attributes from a legacy runtime sensor are mapped into the same grid. Parameters stay in two
-columns at 390 px and wider and stack only below the 340 px card query; collapse state lives on the
-card instance (`_runtimeDetailsExpanded`), is not stored in configuration and toggling mutates the
+`HH:MM:SS` clock in a compact time area whose `.po-runtime-main` uses `min-height: 0` and balanced
+`padding-block: var(--po-gap)` (12 px at the default Halcyon gap) with `margin: 0` on
+`.po-runtime-clock`, separated from the parameters by a subtle horizontal `--po-line-soft` divider
+with a centered 44 px disclosure button and 28 px icon disc. The disclosure chevron matches the
+history chevron: expanded parameters point up (`rotate(180deg)`), collapsed parameters point down
+(`rotate(0deg)`), both using the shared `--po-motion-duration`/`--po-motion-ease` transition with
+the `prefers-reduced-motion: reduce` removal, keyboard support and localized
+`aria-expanded`/`aria-label` semantics. The button toggles a two-column parameter grid: left
+column **Pojemność / SOC / Obciążenie**, right column **Dostępna energia / Zakres**, with explicit
+units; compatibility attributes from a legacy runtime sensor are mapped into the same grid.
+Parameters stay in two columns at 390 px and wider and stack only below the 340 px card query;
+collapse state is a per-card browser preference (`_runtimeDetailsExpanded`) persisted under the
+separate `.runtime` key described below, not stored in configuration, and toggling mutates the
 existing DOM without rebuilding or refetching runtime data. The standard `--po-surface-tile`
 surface is used on grid and the active Halcyon highlight (`po-tile--active`) **only while a
 confirmed outage is ongoing**; the former standalone **Szacunek** tag is removed. Disabled
@@ -369,6 +380,19 @@ still works in memory. Persistence survives page refresh, view switches and re-r
 history payload is still fetched only by the existing backend path and rows are not refetched or
 lost when collapsing/expanding.
 
+The **Battery backup time** parameters disclosure uses the same per-card convention under a
+separate key: `power-outages-card.ui.v1.<instance_id>.runtime` stores the JSON value
+`{"runtimeExpanded":boolean}` via `runtimeStateStorageKey`/`writePersistedRuntimeExpanded`, while
+history continues to use `.history`. Toggling runtime parameters never writes the history key and
+toggling history never writes the runtime key. The config-fingerprint + active-slot alias fallback
+can restore an anonymous card when either history or runtime canonical state exists, so a card
+whose runtime preference was changed before its configuration was saved still adopts the same
+instance after refresh. Separate card instances keep independent runtime and history state; a
+blocked, corrupt or unavailable `localStorage` falls back to the default expanded parameters while
+toggling remains functional in memory. Runtime preference restoration happens during instance
+resolution/`setConfig` before render, survives refresh, Home Assistant re-renders and reopening the
+dashboard, and triggers no runtime WebSocket request, calculation or archive change.
+
 ### Visibility and order configuration
 
 Every card has a normalized per-card `layout: {order: [...], hidden: [...]}` setting covering the
@@ -510,7 +534,12 @@ Halcyon Dark/Light at 640/390/360 px:
 `power-outages-3.2.2-availability-margin-halcyon-dark-360.png`,
 `power-outages-3.2.2-availability-margin-halcyon-light-640.png`,
 `power-outages-3.2.2-availability-margin-halcyon-light-390.png` and
-`power-outages-3.2.2-availability-margin-halcyon-light-360.png`. The eight 3.2.0 captures (`power-outages-3.2.0-*`) and
+`power-outages-3.2.2-availability-margin-halcyon-light-360.png`. Version 3.3.0 adds five runtime
+captures: `power-outages-3.3.0-runtime-expanded-halcyon-dark.png`,
+`power-outages-3.3.0-runtime-collapsed-halcyon-light.png`,
+`power-outages-3.3.0-runtime-arrows-compare.png` (expanded and collapsed tiles side by side from
+two real card instances), `power-outages-3.3.0-runtime-mobile.png` (Halcyon Light, 390 px) and
+`power-outages-3.3.0-runtime-desktop.png` (Halcyon Dark, 1440 px). The eight 3.2.0 captures (`power-outages-3.2.0-*`) and
 eleven 3.1.5 captures (`power-outages-3.1.5-*`), ten 3.1.4 captures (`power-outages-3.1.4-*`),
 eleven 3.1.3 captures (`power-outages-3.1.3-*`), twelve 3.1.2 captures (`power-outages-3.1.2-*`),
 eight 3.1.1 captures (`power-outages-3.1.1-*`), twelve 3.1.0 captures (`power-outages-3.1-*`) and
@@ -518,13 +547,16 @@ earlier 3.0 captures remain for historical reference.
 Test tiers:
 
 - **Quick local:** `npm run check` (build, syntax, card validator, functional Node tests with
-  1032 assertions, runtime Node tests with 303 assertions), targeted Firefox 3.2.1 visual test (four
+  1060 assertions, runtime Node tests with 303 assertions), targeted Firefox 3.3.0 visual test (four
   key themes — Halcyon Modern Dark/Light and HA Default Dark/Light — × widths 360/390/430/640/768/1024/1440
   px × normal/outage states = 56 card renders, plus runtime disclosure
-  keyboard/focus/animation/re-render checks, disclosure/reduced-motion checks, real interval/DOM
+  keyboard/focus/animation/re-render checks including Enter/Space/click operation, ARIA semantics,
+  shared history chevron transition tokens, reduced-motion rules, compact real clock-gap geometry
+  at 390/640/1440 px, disclosure/reduced-motion checks, real interval/DOM
   identity/scroll/visibility/reconnect clock probe including view-model/dialog identity checks that
-  prove rolling-average data is not rebuilt on clock ticks, real refresh/view-switch/two-instance history
-  persistence checks, a real-pointer/keyboard availability interaction probe across the same four
+  prove rolling-average data is not rebuilt on clock ticks, real refresh/view-switch/two-instance
+  persistence checks for both history and runtime preferences (including separate keys, blocked
+  `localStorage` fallback and independent card instances), a real-pointer/keyboard availability interaction probe across the same four
   themes × 390/1440 px (shared base ring colour, lighter same-accent hover/focus, muted peers,
   bidirectional ring/legend linking, keyboard focus, disabled-card isolation and
   reduced-motion/high-contrast rules, optical Availability margin checks against visible header

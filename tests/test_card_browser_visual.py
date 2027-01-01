@@ -885,7 +885,7 @@ METRICS_JS = r"""
       tileStyle: styleOf(tile, ["paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "gap", "minHeight"]),
       mainPresent: Boolean(main),
       mainRect,
-      mainStyle: styleOf(main, ["minHeight", "alignItems", "justifyContent"]),
+      mainStyle: styleOf(main, ["minHeight", "alignItems", "justifyContent", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft"]),
       emptyPresent: Boolean(empty),
       separatorPresent: Boolean(separator),
       separatorVisible: Boolean(separator && getComputedStyle(separator).display !== "none" && separator.getBoundingClientRect().height > 0),
@@ -1207,6 +1207,7 @@ METRICS_JS = r"""
       chevronTransform: chevronStyle ? chevronStyle.transform : "",
       chevronTransitionProperty: chevronStyle ? chevronStyle.transitionProperty : "",
       chevronTransitionDuration: chevronStyle ? chevronStyle.transitionDuration : "",
+      chevronTransitionTimingFunction: chevronStyle ? chevronStyle.transitionTimingFunction : "",
       chevronColor: chevronStyle ? chevronStyle.color : "",
       chevronBackground: chevronStyle ? chevronStyle.backgroundColor : "",
       toggleBackground: toggleStyle ? toggleStyle.backgroundColor : "",
@@ -2257,12 +2258,23 @@ METRICS_JS = r"""
   }
   function readDisclosure() { return disclosureSnapshot(card.shadowRoot); }
   function clickDisclosure() { const t = card.shadowRoot.querySelector(".po-history-toggle"); if (t) t.click(); }
+  async function prepareRuntimeKeyboard(profileName, scenarioName, width) {
+    applyProfile(profileName);
+    await renderCardScenario(profileName, scenarioName, width);
+    const toggle = card.shadowRoot.querySelector(".po-runtime-toggle");
+    if (!toggle) throw new Error("runtime toggle missing");
+    toggle.focus();
+    await frames();
+    return runtimeSnapshot(card.shadowRoot);
+  }
+  function readRuntime() { return runtimeSnapshot(card.shadowRoot); }
+  function clickRuntimeToggle() { const t = card.shadowRoot.querySelector(".po-runtime-toggle"); if (t) t.click(); }
   function readReducedMotionRule() {
     const style = card.shadowRoot.querySelector("style");
     const text = style ? style.textContent : "";
     return {
       matches: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-      hasReduceRule: /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.po-history-chevron\s*\{[^}]*transition:\s*none\s*!important/.test(text),
+      hasReduceRule: /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.po-history-chevron,\s*\.po-runtime-toggle-icon\s*\{[^}]*transition:\s*none\s*!important/.test(text),
       hasEditorReduceRule: /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.po-btn\s*\{[^}]*transition:\s*none\s*!important/.test(text),
       hasRuntimeReduceRule: /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.po-runtime-toggle-icon\s*\{[^}]*transition:\s*none\s*!important/.test(text),
       hasRuntimeMotionRule: /@media\s*\(prefers-reduced-motion:\s*no-preference\)[\s\S]*?\.po-runtime-toggle-icon\s*\{[^}]*transition:\s*transform/.test(text),
@@ -2277,14 +2289,77 @@ METRICS_JS = r"""
   // -------------------------------------------------------------------------
   // Screenshot preparation (real browser captures, no image manipulation)
   // -------------------------------------------------------------------------
+  let screenshotAuxCards = [];
   async function prepareScreenshot(spec) {
     try {
       if (card.shadowRoot && card.shadowRoot.activeElement && typeof card.shadowRoot.activeElement.blur === "function") card.shadowRoot.activeElement.blur();
       if (document.activeElement && typeof document.activeElement.blur === "function") document.activeElement.blur();
     } catch (error) {}
+    for (const auxCard of screenshotAuxCards) {
+      try {
+        auxCard._clearRuntimeTimers();
+        auxCard.disconnectedCallback();
+      } catch (error) {}
+    }
+    screenshotAuxCards = [];
+    document.querySelectorAll('[data-po-test-aux]').forEach((node) => node.remove());
     document.body.style.padding = spec.padding || "20px 20px";
     document.documentElement.style.backgroundColor = "";
-    if (spec.kind === "average-dialog") {
+    if (spec.kind === "runtime-arrow-compare") {
+      editorStage.style.display = "none";
+      editorStage.innerHTML = "";
+      stage.style.display = "none";
+      applyProfile(spec.profile || "halcyon-modern-dark");
+      const scenarioName = spec.scenario || "runtime_ok";
+      const scenario = scenarios[scenarioName];
+      const wrap = document.createElement("div");
+      wrap.setAttribute("data-po-test-aux", "");
+      wrap.style.cssText = `display:flex;gap:24px;align-items:flex-start;justify-content:center;width:${spec.width * 2 + 24}px;max-width:100%;margin:0 auto;`;
+      const cards = [];
+      for (const state of ["expanded", "collapsed"]) {
+        const slot = document.createElement("div");
+        slot.style.cssText = `width:${spec.width}px;flex:0 0 ${spec.width}px;`;
+        const compareCard = document.createElement("power-outages-card");
+        slot.appendChild(compareCard);
+        wrap.appendChild(slot);
+        cards.push(compareCard);
+      }
+      document.body.appendChild(wrap);
+      screenshotAuxCards = cards;
+      for (const [index, compareCard] of cards.entries()) {
+        const config = Object.assign({}, baseConfig, clone(scenario.config || {}), {
+          title: "Czas podtrzymania",
+          instance_id: `screenshot-arrow-${index === 0 ? "expanded" : "collapsed"}`,
+        });
+        compareCard.setConfig(config);
+        compareCard.hass = cardHass(scenario);
+        const runtimeConfig = compareCard._config.runtime;
+        if (runtimeConfig && runtimeConfig.disabled !== true && runtimeConfig.legacy_sensor !== true && runtimeConfig.mode !== "sensor") {
+          compareCard._clearRuntimeTimers();
+          compareCard._runtimeRequestSeq += 1;
+          compareCard._requestRuntime(compareCard._runtimeRequestSeq);
+          await Promise.resolve();
+          await Promise.resolve();
+        }
+      }
+      await frames();
+      const collapsedToggle = cards[1].shadowRoot.querySelector(".po-runtime-toggle");
+      if (!collapsedToggle) throw new Error("runtime toggle missing for arrow comparison screenshot");
+      if (collapsedToggle.getAttribute("aria-expanded") === "true") {
+        collapsedToggle.click();
+        await waitMs(320);
+        await frames();
+      }
+      const isolateCss = `ha-card.po-card{background:transparent !important;border:0 !important;box-shadow:none !important;border-radius:0 !important}.po-shell{padding:0 !important}.po-head,.po-top-row{display:none !important}.po-layout{margin-top:0 !important;grid-template-columns:minmax(0,1fr) !important}.po-layout > .po-element{display:none !important}.po-layout > [data-role="battery-runtime"]{display:flex !important}`;
+      for (const compareCard of cards) {
+        const isolate = document.createElement("style");
+        isolate.setAttribute("data-po-test-isolate", "");
+        isolate.textContent = isolateCss;
+        compareCard.shadowRoot.appendChild(isolate);
+      }
+      window.scrollTo(0, 0);
+      await frames();
+    } else if (spec.kind === "average-dialog") {
       if (typeof card._closeAverageDialog === "function") card._closeAverageDialog();
       editorStage.style.display = "none";
       editorStage.innerHTML = "";
@@ -2398,7 +2473,7 @@ METRICS_JS = r"""
         if (key && key.includes("power-outages-card.ui.v1.")) values[key] = window.localStorage.getItem(key);
       }
     } catch (error) {
-      return { error: String(error && error.message || error), keys: [], values: {}, savedConfig: null, cardId: "", historyExpanded: null, disclosure: disclosureSnapshot(card.shadowRoot), timer: card._clockTimer !== null };
+      return { error: String(error && error.message || error), keys: [], values: {}, savedConfig: null, cardId: "", historyExpanded: null, runtimeExpanded: null, disclosure: disclosureSnapshot(card.shadowRoot), runtime: runtimeSnapshot(card.shadowRoot), timer: card._clockTimer !== null };
     }
     const saved = readSavedConfig();
     return {
@@ -2407,7 +2482,9 @@ METRICS_JS = r"""
       savedConfig: saved,
       cardId: card.getConfig() ? card.getConfig().instance_id : "",
       historyExpanded: card._historyExpanded,
+      runtimeExpanded: card._runtimeDetailsExpanded,
       disclosure: disclosureSnapshot(card.shadowRoot),
+      runtime: runtimeSnapshot(card.shadowRoot),
       timer: card._clockTimer !== null,
     };
   }
@@ -2456,10 +2533,65 @@ METRICS_JS = r"""
     await frames();
     return storageSnapshot();
   }
+  async function toggleRuntimeForPersistence() {
+    const toggle = card.shadowRoot.querySelector(".po-runtime-toggle");
+    if (!toggle) throw new Error("missing runtime toggle");
+    toggle.click();
+    await waitMs(320);
+    await frames();
+    return storageSnapshot();
+  }
+  async function exerciseBlockedRuntimeStorage() {
+    const descriptor = Object.getOwnPropertyDescriptor(window, "localStorage");
+    const previous = document.body.style.padding;
+    try {
+      Object.defineProperty(window, "localStorage", { configurable: true, get() { throw new Error("SecurityError"); } });
+      const blocked = document.createElement("power-outages-card");
+      const holder = document.createElement("div");
+      holder.style.width = "390px";
+      holder.style.display = "none";
+      holder.appendChild(blocked);
+      document.body.appendChild(holder);
+      const scenario = scenarios.runtime_ok;
+      blocked.setConfig(Object.assign({}, baseConfig, clone(scenario.config || {}), { title: "Blocked runtime storage" }));
+      blocked.hass = cardHass(scenario);
+      await frames();
+      blocked._clearRuntimeTimers();
+      blocked._runtimeRequestSeq += 1;
+      blocked._requestRuntime(blocked._runtimeRequestSeq);
+      await Promise.resolve();
+      await Promise.resolve();
+      await frames();
+      const before = runtimeSnapshot(blocked.shadowRoot);
+      const toggle = blocked.shadowRoot.querySelector(".po-runtime-toggle");
+      if (!toggle) throw new Error("blocked runtime toggle missing");
+      toggle.click();
+      await waitMs(320);
+      await frames();
+      const collapsed = runtimeSnapshot(blocked.shadowRoot);
+      toggle.click();
+      await waitMs(320);
+      await frames();
+      const expanded = runtimeSnapshot(blocked.shadowRoot);
+      blocked._clearRuntimeTimers();
+      blocked.disconnectedCallback();
+      holder.remove();
+      document.body.style.padding = previous;
+      return { before, collapsed, expanded };
+    } catch (error) {
+      document.body.style.padding = previous;
+      return { error: String(error && error.message || error) };
+    } finally {
+      if (descriptor) Object.defineProperty(window, "localStorage", descriptor);
+      else delete window.localStorage;
+    }
+  }
   async function cycleCardView() {
     const before = {
       disclosure: disclosureSnapshot(card.shadowRoot),
+      runtime: runtimeSnapshot(card.shadowRoot),
       historyExpanded: card._historyExpanded,
+      runtimeExpanded: card._runtimeDetailsExpanded,
       id: card.getConfig().instance_id,
     };
     card.remove();
@@ -2472,7 +2604,9 @@ METRICS_JS = r"""
       before,
       after: {
         disclosure: disclosureSnapshot(card.shadowRoot),
+        runtime: runtimeSnapshot(card.shadowRoot),
         historyExpanded: card._historyExpanded,
+        runtimeExpanded: card._runtimeDetailsExpanded,
         id: card.getConfig().instance_id,
         timer: card._clockTimer !== null,
       },
@@ -2489,11 +2623,24 @@ METRICS_JS = r"""
     const scenario = scenarios.runtime_ok;
     second.setConfig(Object.assign({}, baseConfig, clone(scenario.config || {}), { title: "Second card" }));
     second.hass = cardHass(scenario);
+    const secondRuntimeConfig = second._config.runtime;
+    if (secondRuntimeConfig && secondRuntimeConfig.disabled !== true && secondRuntimeConfig.legacy_sensor !== true && secondRuntimeConfig.mode !== "sensor") {
+      second._clearRuntimeTimers();
+      second._runtimeRequestSeq += 1;
+      second._requestRuntime(second._runtimeRequestSeq);
+      await Promise.resolve();
+      await Promise.resolve();
+    }
     await frames();
     const secondId = second.getConfig().instance_id;
     const secondExpanded = second._historyExpanded;
     const firstId = card.getConfig().instance_id;
+    const firstRuntimeBefore = card._runtimeDetailsExpanded;
+    const secondRuntimeBefore = second._runtimeDetailsExpanded;
     second.shadowRoot.querySelector(".po-history-toggle").click();
+    await frames();
+    const secondRuntimeAfterHistoryToggle = second._runtimeDetailsExpanded;
+    second.shadowRoot.querySelector(".po-runtime-toggle").click();
     await frames();
     const result = {
       firstId,
@@ -2501,6 +2648,11 @@ METRICS_JS = r"""
       secondExpanded,
       secondCollapsed: second._historyExpanded,
       firstStill: card._historyExpanded,
+      firstRuntimeBefore,
+      secondRuntimeBefore,
+      secondRuntimeAfterHistoryToggle,
+      firstRuntimeAfterSecondToggle: card._runtimeDetailsExpanded,
+      secondRuntimeAfterToggle: second._runtimeDetailsExpanded,
       savedId: saved ? saved.instance_id : null,
     };
     second._clearRuntimeTimers();
@@ -2906,6 +3058,9 @@ METRICS_JS = r"""
     closeAverageDialogWithButton,
     readDisclosure,
     clickDisclosure,
+    prepareRuntimeKeyboard,
+    readRuntime,
+    clickRuntimeToggle,
     readReducedMotionRule,
     prepareScreenshot,
     preparePersistencePage,
@@ -2915,6 +3070,8 @@ METRICS_JS = r"""
     focusAvailabilityItem,
     blurAvailabilityItem,
     collapseHistoryForPersistence,
+    toggleRuntimeForPersistence,
+    exerciseBlockedRuntimeStorage,
     cycleCardView,
     checkTwoPersistedInstances,
     preparePersistenceScreenshot,
@@ -3010,7 +3167,7 @@ METRICS_JS = r"""
   async function runRuntimeDetailChecks() {
     const results = [];
     for (const profile of keyProfiles) {
-      for (const width of [390, 1440]) {
+      for (const width of [390, 640, 1440]) {
         await renderCardScenario(profile, "runtime_ok", width);
         card._clearRuntimeTimers();
         const root = card.shadowRoot;
@@ -3022,6 +3179,7 @@ METRICS_JS = r"""
         toggle.focus();
         await frames();
         const before = runtimeSnapshot(root);
+        const historyBefore = disclosureSnapshot(root);
         const seqBefore = card._runtimeRequestSeq;
         const detailsNode = root.querySelector("#po-runtime-details");
         const tileNode = root.querySelector('[data-role="battery-runtime"]');
@@ -3049,6 +3207,7 @@ METRICS_JS = r"""
           profile,
           width,
           before,
+          historyBefore,
           collapsed,
           afterRerenderCollapsed,
           expandedAgain,
@@ -3219,6 +3378,66 @@ def _read_disclosure(client) -> dict:
         )
         or {}
     )
+
+
+def _exercise_runtime_keyboard(client, profile: str, width: int) -> dict:
+    client.call(
+        "WebDriver:PerformActions",
+        {
+            "actions": [
+                {
+                    "type": "pointer",
+                    "id": "hover-pointer",
+                    "parameters": {"pointerType": "mouse"},
+                    "actions": [
+                        {"type": "pointerMove", "duration": 0, "x": 0, "y": 0, "origin": "viewport"}
+                    ],
+                }
+            ]
+        },
+    )
+    prepared = _execute_async_hook(client, "prepareRuntimeKeyboard", [profile, "runtime_ok", width])
+    if not isinstance(prepared, dict) or "error" in prepared:
+        return {
+            "error": prepared.get("error") if isinstance(prepared, dict) else "invalid preparation"
+        }
+    result = {"before": prepared}
+    for key, value in (("Enter", "\ue007"), ("Space", "\ue00d")):
+        client.call(
+            "WebDriver:PerformActions",
+            {
+                "actions": [
+                    {
+                        "type": "key",
+                        "id": "po-keyboard",
+                        "actions": [
+                            {"type": "keyDown", "value": value},
+                            {"type": "keyUp", "value": value},
+                        ],
+                    }
+                ]
+            },
+        )
+        time.sleep(0.32)
+        result[f"after{key}"] = _unwrap_marionette(
+            client.call(
+                "WebDriver:ExecuteScript",
+                {"script": "return window.__PO_TEST_HOOK__.readRuntime();", "args": []},
+            )
+        )
+    for suffix in ("afterClickCollapse", "afterClickExpand"):
+        client.call(
+            "WebDriver:ExecuteScript",
+            {"script": "return window.__PO_TEST_HOOK__.clickRuntimeToggle();", "args": []},
+        )
+        time.sleep(0.32)
+        result[suffix] = _unwrap_marionette(
+            client.call(
+                "WebDriver:ExecuteScript",
+                {"script": "return window.__PO_TEST_HOOK__.readRuntime();", "args": []},
+            )
+        )
+    return result
 
 
 def _exercise_disclosure(client, profile: str, width: int) -> dict:
@@ -4155,6 +4374,54 @@ def _screenshot_specs_322() -> dict[str, dict]:
     return specs
 
 
+def _screenshot_specs_330() -> dict[str, dict]:
+    return {
+        "power-outages-3.3.0-runtime-expanded-halcyon-dark.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 640,
+            "isolateSelector": '[data-role="battery-runtime"]',
+            "viewport": (780, 340),
+            "full": True,
+        },
+        "power-outages-3.3.0-runtime-collapsed-halcyon-light.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-light",
+            "scenario": "runtime_ok",
+            "width": 640,
+            "isolateSelector": '[data-role="battery-runtime"]',
+            "runtimeCollapsed": True,
+            "viewport": (780, 300),
+            "full": True,
+        },
+        "power-outages-3.3.0-runtime-arrows-compare.png": {
+            "kind": "runtime-arrow-compare",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 560,
+            "viewport": (1260, 360),
+            "full": True,
+        },
+        "power-outages-3.3.0-runtime-mobile.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-light",
+            "scenario": "runtime_ok",
+            "width": 390,
+            "viewport": (500, 1700),
+            "full": True,
+        },
+        "power-outages-3.3.0-runtime-desktop.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 1440,
+            "viewport": (1500, 1050),
+            "full": True,
+        },
+    }
+
+
 def _pointer_move(client, x: float, y: float) -> None:
     client.call(
         "WebDriver:PerformActions",
@@ -4481,6 +4748,59 @@ def _exercise_history_persistence(client, base_url: str, capture_dir: pathlib.Pa
     }
 
 
+def _exercise_runtime_persistence(client, base_url: str) -> dict:
+    _unwrap_marionette(
+        client.call(
+            "WebDriver:ExecuteScript",
+            {
+                "script": "try { window.localStorage.clear(); } catch (error) {} return true;",
+                "args": [],
+            },
+        )
+    )
+    url = f"{base_url}?mode=persist"
+    client.call("WebDriver:Navigate", {"url": url})
+    _wait_for_persist_page(client)
+    client.call("WebDriver:SetWindowRect", {"width": 760, "height": 1100})
+    initial = _execute_async_hook(
+        client, "preparePersistencePage", ["halcyon-modern-dark", "runtime_ok", 390, False]
+    )
+    collapsed = _execute_async_hook(client, "toggleRuntimeForPersistence", [])
+    # Real page refresh keeps localStorage and renders the persisted collapsed runtime disclosure.
+    client.call("WebDriver:Navigate", {"url": url})
+    _wait_for_persist_page(client)
+    reloaded = _execute_async_hook(
+        client, "preparePersistencePage", ["halcyon-modern-dark", "runtime_ok", 390, True]
+    )
+    view_cycle = _execute_async_hook(client, "cycleCardView", [])
+    expanded = _execute_async_hook(client, "toggleRuntimeForPersistence", [])
+    client.call("WebDriver:Navigate", {"url": url})
+    _wait_for_persist_page(client)
+    expanded_reload = _execute_async_hook(
+        client, "preparePersistencePage", ["halcyon-modern-dark", "runtime_ok", 390, True]
+    )
+    history_only_collapsed = _execute_async_hook(client, "collapseHistoryForPersistence", [])
+    client.call("WebDriver:Navigate", {"url": url})
+    _wait_for_persist_page(client)
+    history_collapsed_reload = _execute_async_hook(
+        client, "preparePersistencePage", ["halcyon-modern-dark", "runtime_ok", 390, True]
+    )
+    two_instances = _execute_async_hook(client, "checkTwoPersistedInstances", [])
+    blocked = _execute_async_hook(client, "exerciseBlockedRuntimeStorage", [])
+    return {
+        "initial": initial,
+        "collapsed": collapsed,
+        "reloaded": reloaded,
+        "view_cycle": view_cycle,
+        "expanded": expanded,
+        "expanded_reload": expanded_reload,
+        "history_only_collapsed": history_only_collapsed,
+        "history_collapsed_reload": history_collapsed_reload,
+        "two_instances": two_instances,
+        "blocked": blocked,
+    }
+
+
 def _exercise_availability_interactions(client) -> list[dict]:
     results = []
     for profile in KEY_PROFILES:
@@ -4742,6 +5062,14 @@ def run_browser_suite(
                 metrics["clock"] = _exercise_clock(client)
             except Exception as exc:
                 metrics["clock"] = {"error": str(exc)}
+            metrics["runtimeKeyboard"] = {}
+            for profile in KEY_PROFILES:
+                try:
+                    metrics["runtimeKeyboard"][profile] = _exercise_runtime_keyboard(
+                        client, profile, 390
+                    )
+                except Exception as exc:
+                    metrics["runtimeKeyboard"][profile] = {"error": str(exc)}
         if capture_dir is not None:
             client.call("WebDriver:SetWindowRect", {"width": 1500, "height": 1200})
             metrics["screenshots"] = _capture_screenshots(
@@ -4754,6 +5082,12 @@ def run_browser_suite(
                 )
             except Exception as exc:
                 metrics["persistence"] = {"error": str(exc)}
+            try:
+                metrics["runtimePersistence"] = _exercise_runtime_persistence(
+                    client, f"http://127.0.0.1:{port}/index.html"
+                )
+            except Exception as exc:
+                metrics["runtimePersistence"] = {"error": str(exc)}
         try:
             client.call("WebDriver:DeleteSession", {})
         except Exception:
@@ -6412,6 +6746,7 @@ def test_required_documentation_screenshots_exist_and_are_real_png(browser_metri
         **_screenshot_specs_320(),
         **_screenshot_specs_321(),
         **_screenshot_specs_322(),
+        **_screenshot_specs_330(),
         "power-outages-3.1.2-history-after-refresh.png": {},
     }:
         path = images / filename
@@ -6478,6 +6813,11 @@ def test_required_documentation_screenshots_exist_and_are_real_png(browser_metri
             "power-outages-3.2.2-availability-margin-halcyon-light-640.png",
             "power-outages-3.2.2-availability-margin-halcyon-light-390.png",
             "power-outages-3.2.2-availability-margin-halcyon-light-360.png",
+            "power-outages-3.3.0-runtime-expanded-halcyon-dark.png",
+            "power-outages-3.3.0-runtime-collapsed-halcyon-light.png",
+            "power-outages-3.3.0-runtime-arrows-compare.png",
+            "power-outages-3.3.0-runtime-mobile.png",
+            "power-outages-3.3.0-runtime-desktop.png",
         }
         if filename in {
             "power-outages-3.1.2-history-icon.png",
@@ -6514,7 +6854,7 @@ def targeted_browser_metrics() -> dict:
                 "scenarios": ["runtime_ok", "active_outage"],
                 "widths": [360, 390, 430, 640, 768, 1024, 1440],
             },
-            screenshot_specs=_screenshot_specs_322(),
+            screenshot_specs={**_screenshot_specs_322(), **_screenshot_specs_330()},
         )
     finally:
         pytest_socket.disable_socket(allow_unix_socket=True)
@@ -6918,8 +7258,9 @@ def test_320_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
         )
         check(
             toggle["label"] == "Ukryj dodatkowe parametry"
-            and toggle["iconName"] == "mdi:chevron-down",
-            f"runtime toggle label/icon {toggle['label']}/{toggle['iconName']}",
+            and toggle["iconName"] == "mdi:chevron-down"
+            and abs(_transform_rotation_degrees(toggle["iconTransform"]) - 180.0) <= 1.0,
+            f"runtime toggle label/icon/rotation {toggle['label']}/{toggle['iconName']}/{toggle['iconTransform']}",
         )
         toggle_rect = toggle["rect"]
         disc_rect = toggle["discRect"]
@@ -6975,23 +7316,26 @@ def test_320_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
         check(
             main_rect is not None
             and details_rect is not None
-            and main_rect["height"] >= 95.5
             and main_rect["bottom"] <= separator_rect["top"] + 1.5
             and separator_rect["bottom"] <= details_rect["top"] + 1.5,
             f"runtime vertical flow overlaps: main={main_rect} sep={separator_rect} details={details_rect}",
         )
-        check(
-            clock_rect is not None
-            and main_rect is not None
-            and clock_rect["top"] - main_rect["top"] > 1
-            and main_rect["bottom"] - clock_rect["bottom"] > 1
-            and abs(
-                (clock_rect["top"] - main_rect["top"])
-                - (main_rect["bottom"] - clock_rect["bottom"])
+        if clock_rect is not None and main_rect is not None and separator_rect is not None:
+            clock_top_gap = clock_rect["top"] - main_rect["top"]
+            clock_bottom_gap = main_rect["bottom"] - clock_rect["bottom"]
+            check(
+                clock_top_gap > 1
+                and clock_bottom_gap > 1
+                and abs(clock_top_gap - clock_bottom_gap) <= 1.5
+                and 8.0 <= clock_top_gap <= 16.0
+                and clock_bottom_gap <= 16.0
+                and runtime["clockMarginTop"] == 0
+                and runtime["clockMarginBottom"] == 0
+                and main_rect["height"] <= clock_rect["height"] + 32.0
+                and main_rect["height"] < 96.0
+                and separator_rect["top"] - clock_rect["bottom"] >= 8.0,
+                f"runtime clock spacing is not compact and balanced with Halcyon gap token: clock={clock_rect} main={main_rect} margins={runtime['clockMarginTop']}/{runtime['clockMarginBottom']} sep={separator_rect}",
             )
-            <= 1.5,
-            f"runtime clock auto margins not balanced: clock={clock_rect} main={main_rect}",
-        )
         check(
             runtime["tileRect"]["left"] <= main_rect["left"] + 0.5
             and main_rect["right"] <= runtime["tileRect"]["right"] + 0.5
@@ -8206,7 +8550,7 @@ def test_320_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
         check(not rec["contrast"]["low"], f"contrast failures {rec['contrast']['low'][:2]}")
 
     runtime_details = metrics.get("runtimeDetails") or []
-    assert len(runtime_details) == len(KEY_PROFILES) * 2
+    assert len(runtime_details) == len(KEY_PROFILES) * 3
     for item in runtime_details:
         toggle_label = f"runtime disclosure {item.get('profile')} {item.get('width')}px"
         assert "error" not in item, f"{toggle_label}: {item.get('error')}"
@@ -8232,11 +8576,52 @@ def test_320_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
             f"{toggle_label}: focus outline offset"
         )
         assert before["toggle"]["label"] == "Ukryj dodatkowe parametry"
-        assert abs(_transform_rotation_degrees(before["toggle"]["iconTransform"])) <= 1.0, (
-            f"{toggle_label}: initial icon rotation {before['toggle']['iconTransform']}"
+        assert abs(_transform_rotation_degrees(before["toggle"]["iconTransform"]) - 180.0) <= 1.0, (
+            f"{toggle_label}: expanded icon must point up {before['toggle']['iconTransform']}"
+        )
+        history_before = item.get("historyBefore") or {}
+        assert before["toggle"]["iconTransitionProperty"] == history_before.get(
+            "chevronTransitionProperty"
+        ), (
+            f"{toggle_label}: runtime transition property differs from history: "
+            f"{before['toggle']['iconTransitionProperty']!r}/{history_before.get('chevronTransitionProperty')!r}"
+        )
+        assert before["toggle"]["iconTransitionDuration"] == history_before.get(
+            "chevronTransitionDuration"
+        ), (
+            f"{toggle_label}: runtime transition duration differs from history: "
+            f"{before['toggle']['iconTransitionDuration']!r}/{history_before.get('chevronTransitionDuration')!r}"
+        )
+        assert before["toggle"]["iconTransitionTimingFunction"] == history_before.get(
+            "chevronTransitionTimingFunction"
+        ), (
+            f"{toggle_label}: runtime easing differs from history: "
+            f"{before['toggle']['iconTransitionTimingFunction']!r}/{history_before.get('chevronTransitionTimingFunction')!r}"
+        )
+        history_rotation = _transform_rotation_degrees(history_before.get("chevronTransform", ""))
+        runtime_rotation = _transform_rotation_degrees(before["toggle"]["iconTransform"])
+        assert abs(runtime_rotation - history_rotation) <= 1.0, (
+            f"{toggle_label}: expanded runtime arrow {runtime_rotation} differs from history {history_rotation}"
         )
         assert "transform" in before["toggle"]["iconTransitionProperty"], (
             f"{toggle_label}: arrow not animated {before['toggle']['iconTransitionProperty']}"
+        )
+        clock_top_gap = before["clockRect"]["top"] - before["mainRect"]["top"]
+        clock_bottom_gap = before["mainRect"]["bottom"] - before["clockRect"]["bottom"]
+        assert abs(clock_top_gap - clock_bottom_gap) <= 1.0, (
+            f"{toggle_label}: clock margins unbalanced {clock_top_gap}/{clock_bottom_gap}"
+        )
+        assert 8.0 <= clock_top_gap <= 16.0, (
+            f"{toggle_label}: clock vertical margin not compact {clock_top_gap}"
+        )
+        assert before["clockMarginTop"] == 0 and before["clockMarginBottom"] == 0, (
+            f"{toggle_label}: clock auto margins still present {before['clockMarginTop']}/{before['clockMarginBottom']}"
+        )
+        assert before["mainRect"]["height"] <= before["clockRect"]["height"] + 32.0, (
+            f"{toggle_label}: clock area still has excessive reserve {before['mainRect']['height']} for clock {before['clockRect']['height']}"
+        )
+        assert before["separatorRect"]["top"] - before["clockRect"]["bottom"] >= 8.0, (
+            f"{toggle_label}: clock touches separator {before['separatorRect']['top'] - before['clockRect']['bottom']}"
         )
         duration_text = before["toggle"]["iconTransitionDuration"].split(",")[0].strip()
         if duration_text.endswith("ms"):
@@ -8274,11 +8659,17 @@ def test_320_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
             f"{toggle_label}: collapsed tile not compact "
             f"{collapsed['tileRect']['height']} vs {before['tileRect']['height']}"
         )
-        assert collapsed["mainRect"]["height"] >= 95.5, f"{toggle_label}: clock area collapsed"
+        assert abs(collapsed["mainRect"]["height"] - before["mainRect"]["height"]) <= 1.5, (
+            f"{toggle_label}: clock area changed height on collapse "
+            f"{collapsed['mainRect']['height']} vs {before['mainRect']['height']}"
+        )
+        assert collapsed["mainRect"]["height"] <= collapsed["clockRect"]["height"] + 32.0, (
+            f"{toggle_label}: collapsed clock area excessive {collapsed['mainRect']['height']}"
+        )
         assert collapsed["clock"] == before["clock"], f"{toggle_label}: clock changed on collapse"
         rotation = _transform_rotation_degrees(collapsed["toggle"]["iconTransform"])
-        assert abs(abs(rotation) - 180.0) <= 1.0, (
-            f"{toggle_label}: collapsed arrow rotation {rotation} from {collapsed['toggle']['iconTransform']}"
+        assert abs(rotation) <= 1.0, (
+            f"{toggle_label}: collapsed arrow must point down {rotation} from {collapsed['toggle']['iconTransform']}"
         )
         assert rerendered["toggle"]["expanded"] == "false", (
             f"{toggle_label}: collapse state lost on HA re-render"
@@ -8301,9 +8692,9 @@ def test_320_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
             d["key"]: d["value"] for d in before["details"]
         }, f"{toggle_label}: parameter values changed after collapse/expand"
         assert item["detailsStateAfterExpand"] is True, f"{toggle_label}: state not restored"
-        assert abs(_transform_rotation_degrees(expanded["toggle"]["iconTransform"])) <= 1.0, (
-            f"{toggle_label}: arrow did not rotate back"
-        )
+        assert (
+            abs(_transform_rotation_degrees(expanded["toggle"]["iconTransform"]) - 180.0) <= 1.0
+        ), f"{toggle_label}: arrow did not rotate back to expanded-up state"
 
     # Same state keeps the same clock typography on all checked widths.
     for profile in KEY_PROFILES:
@@ -8733,7 +9124,7 @@ def test_320_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
 
     screenshots = metrics.get("screenshots") or {}
     if screenshots:
-        assert set(screenshots) == set(_screenshot_specs_322())
+        assert set(screenshots) == set({**_screenshot_specs_322(), **_screenshot_specs_330()})
         for filename, meta in screenshots.items():
             assert meta["bytes"] > 5000, f"screenshot too small {filename}"
     assert not failures, "\n".join(failures[:60])
@@ -8848,3 +9239,230 @@ def test_320_average_dialog_history_interactions(targeted_browser_metrics: dict)
             assert opened["countText"] == "Liczba uwzględnionych zakończonych awarii: 6"
             assert opened["currentValue"] == "00:19:53"
             assert len(opened["points"]) == 6
+
+
+def test_321_runtime_toggle_keyboard_animation_and_aria(targeted_browser_metrics: dict) -> None:
+    results = targeted_browser_metrics.get("runtimeKeyboard")
+    assert isinstance(results, dict) and set(results) == set(KEY_PROFILES), results
+    for profile in KEY_PROFILES:
+        combo = results[profile]
+        label = f"runtime keyboard {profile} 390px"
+        assert "error" not in combo, f"{label}: {combo.get('error')}"
+        before = combo["before"]
+        assert before["toggle"]["expanded"] == "true", f"{label}: initially collapsed"
+        assert before["toggle"]["focused"] is True, f"{label}: toggle cannot take focus"
+        assert before["toggle"]["focusVisible"] is True, f"{label}: no visible focus"
+        assert before["toggle"]["label"] == "Ukryj dodatkowe parametry"
+        assert before["detailsVisible"] is True
+        assert abs(_transform_rotation_degrees(before["toggle"]["iconTransform"]) - 180.0) <= 1.0
+        clock_main_before = before["mainRect"]
+        clock_before = before["clock"]
+
+        after_enter = combo["afterEnter"]
+        assert after_enter["toggle"]["expanded"] == "false", f"{label}: Enter did not collapse"
+        assert after_enter["toggle"]["label"] == "Pokaż dodatkowe parametry"
+        assert after_enter["detailsHidden"] is True and after_enter["detailsVisible"] is False
+        assert after_enter["toggle"]["focused"] is True, f"{label}: Enter lost focus"
+        assert abs(_transform_rotation_degrees(after_enter["toggle"]["iconTransform"])) <= 1.0
+        assert after_enter["clock"] == clock_before
+        assert abs(after_enter["mainRect"]["height"] - clock_main_before["height"]) <= 1.5
+
+        after_space = combo["afterSpace"]
+        assert after_space["toggle"]["expanded"] == "true", f"{label}: Space did not expand"
+        assert after_space["toggle"]["label"] == "Ukryj dodatkowe parametry"
+        assert after_space["detailsVisible"] is True and after_space["detailsHidden"] is False
+        assert after_space["toggle"]["focused"] is True, f"{label}: Space lost focus"
+        assert (
+            abs(_transform_rotation_degrees(after_space["toggle"]["iconTransform"]) - 180.0) <= 1.0
+        )
+        assert after_space["clock"] == clock_before
+
+        after_click_collapse = combo["afterClickCollapse"]
+        assert after_click_collapse["toggle"]["expanded"] == "false"
+        assert after_click_collapse["detailsHidden"] is True
+        assert (
+            abs(_transform_rotation_degrees(after_click_collapse["toggle"]["iconTransform"])) <= 1.0
+        )
+        after_click_expand = combo["afterClickExpand"]
+        assert after_click_expand["toggle"]["expanded"] == "true"
+        assert after_click_expand["detailsVisible"] is True
+        assert (
+            abs(_transform_rotation_degrees(after_click_expand["toggle"]["iconTransform"]) - 180.0)
+            <= 1.0
+        )
+        assert "transform" in before["toggle"]["iconTransitionProperty"]
+
+
+def _storage_entries(snapshot: dict, suffix: str) -> list[tuple[str, str]]:
+    return [
+        (key, value)
+        for key, value in (snapshot.get("values") or {}).items()
+        if key.endswith(suffix)
+    ]
+
+
+def test_322_runtime_disclosure_persists_per_instance_across_refresh(
+    targeted_browser_metrics: dict,
+) -> None:
+    results = targeted_browser_metrics.get("runtimePersistence")
+    assert isinstance(results, dict) and "error" not in results, results
+    for name in (
+        "initial",
+        "collapsed",
+        "reloaded",
+        "view_cycle",
+        "expanded",
+        "expanded_reload",
+        "history_only_collapsed",
+        "history_collapsed_reload",
+        "two_instances",
+        "blocked",
+    ):
+        assert isinstance(results.get(name), (dict, list)) or results.get(name) is not None, name
+        assert "error" not in results[name], f"{name}: {results[name]}"
+
+    initial = results["initial"]
+    assert initial["runtimeExpanded"] is True
+    assert initial["historyExpanded"] is True
+    assert initial["runtime"]["toggle"]["expanded"] == "true"
+    assert initial["runtime"]["detailsVisible"] is True
+    assert initial["runtime"]["toggle"]["label"] == "Ukryj dodatkowe parametry"
+    assert _storage_entries(initial, ".runtime") == []
+    assert _storage_entries(initial, ".history") == []
+
+    collapsed = results["collapsed"]
+    assert collapsed["cardId"] == initial["cardId"]
+    assert collapsed["runtimeExpanded"] is False
+    assert collapsed["historyExpanded"] is True
+    assert collapsed["disclosure"]["expanded"] == "true"
+    assert collapsed["runtime"]["toggle"]["expanded"] == "false"
+    assert collapsed["runtime"]["toggle"]["label"] == "Pokaż dodatkowe parametry"
+    assert collapsed["runtime"]["detailsHidden"] is True
+    assert collapsed["runtime"]["detailsVisible"] is False
+    assert abs(_transform_rotation_degrees(collapsed["runtime"]["toggle"]["iconTransform"])) <= 1.0
+    assert collapsed["runtime"]["clock"] == initial["runtime"]["clock"]
+    assert (
+        abs(collapsed["runtime"]["mainRect"]["height"] - initial["runtime"]["mainRect"]["height"])
+        <= 1.5
+    )
+    assert (
+        collapsed["runtime"]["tileRect"]["height"] < initial["runtime"]["tileRect"]["height"] - 30
+    )
+    runtime_entries = _storage_entries(collapsed, ".runtime")
+    assert len(runtime_entries) == 1, runtime_entries
+    runtime_key, runtime_raw = runtime_entries[0]
+    assert runtime_key.startswith("power-outages-card.ui.v1.")
+    assert runtime_key.endswith(f"{collapsed['cardId']}.runtime")
+    assert json.loads(runtime_raw) == {"runtimeExpanded": False}
+    assert _storage_entries(collapsed, ".history") == []
+
+    reloaded = results["reloaded"]
+    assert reloaded["cardId"] == initial["cardId"]
+    assert reloaded["runtimeExpanded"] is False
+    assert reloaded["historyExpanded"] is True
+    assert reloaded["disclosure"]["expanded"] == "true"
+    assert reloaded["runtime"]["toggle"]["expanded"] == "false"
+    assert reloaded["runtime"]["toggle"]["label"] == "Pokaż dodatkowe parametry"
+    assert reloaded["runtime"]["detailsHidden"] is True
+    assert reloaded["runtime"]["detailsVisible"] is False
+    assert abs(_transform_rotation_degrees(reloaded["runtime"]["toggle"]["iconTransform"])) <= 1.0
+    assert _storage_entries(reloaded, ".runtime") == runtime_entries
+    assert _storage_entries(reloaded, ".history") == []
+
+    view_cycle = results["view_cycle"]
+    assert view_cycle["before"]["runtimeExpanded"] is False
+    assert view_cycle["after"]["runtimeExpanded"] is False
+    assert view_cycle["before"]["runtime"]["toggle"]["expanded"] == "false"
+    assert view_cycle["after"]["runtime"]["toggle"]["expanded"] == "false"
+    assert view_cycle["after"]["runtime"]["detailsHidden"] is True
+    assert view_cycle["before"]["id"] == view_cycle["after"]["id"] == initial["cardId"]
+    assert view_cycle["after"]["historyExpanded"] is True
+    assert view_cycle["after"]["disclosure"]["expanded"] == "true"
+
+    expanded = results["expanded"]
+    assert expanded["runtimeExpanded"] is True
+    assert expanded["historyExpanded"] is True
+    assert expanded["disclosure"]["expanded"] == "true"
+    assert expanded["runtime"]["toggle"]["expanded"] == "true"
+    assert expanded["runtime"]["toggle"]["label"] == "Ukryj dodatkowe parametry"
+    assert expanded["runtime"]["detailsVisible"] is True
+    assert (
+        abs(_transform_rotation_degrees(expanded["runtime"]["toggle"]["iconTransform"]) - 180.0)
+        <= 1.0
+    )
+    expanded_entries = _storage_entries(expanded, ".runtime")
+    assert len(expanded_entries) == 1
+    assert expanded_entries[0][0] == runtime_key
+    assert json.loads(expanded_entries[0][1]) == {"runtimeExpanded": True}
+    assert _storage_entries(expanded, ".history") == []
+
+    expanded_reload = results["expanded_reload"]
+    assert expanded_reload["cardId"] == initial["cardId"]
+    assert expanded_reload["runtimeExpanded"] is True
+    assert expanded_reload["historyExpanded"] is True
+    assert expanded_reload["runtime"]["toggle"]["expanded"] == "true"
+    assert expanded_reload["runtime"]["detailsVisible"] is True
+    assert (
+        abs(
+            _transform_rotation_degrees(expanded_reload["runtime"]["toggle"]["iconTransform"])
+            - 180.0
+        )
+        <= 1.0
+    )
+    assert _storage_entries(expanded_reload, ".runtime") == expanded_entries
+    assert _storage_entries(expanded_reload, ".history") == []
+
+    history_only = results["history_only_collapsed"]
+    assert history_only["historyExpanded"] is False
+    assert history_only["runtimeExpanded"] is True
+    assert history_only["disclosure"]["expanded"] == "false"
+    assert history_only["runtime"]["toggle"]["expanded"] == "true"
+    assert history_only["runtime"]["detailsVisible"] is True
+    runtime_entries_history = _storage_entries(history_only, ".runtime")
+    history_entries = _storage_entries(history_only, ".history")
+    assert runtime_entries_history == expanded_entries
+    assert len(history_entries) == 1
+    assert history_entries[0][0].endswith(f"{initial['cardId']}.history")
+    assert json.loads(history_entries[0][1]) == {"historyExpanded": False}
+
+    history_reload = results["history_collapsed_reload"]
+    assert history_reload["cardId"] == initial["cardId"]
+    assert history_reload["historyExpanded"] is False
+    assert history_reload["runtimeExpanded"] is True
+    assert history_reload["disclosure"]["expanded"] == "false"
+    assert history_reload["runtime"]["toggle"]["expanded"] == "true"
+    assert history_reload["runtime"]["detailsVisible"] is True
+    assert _storage_entries(history_reload, ".runtime") == expanded_entries
+    assert _storage_entries(history_reload, ".history") == history_entries
+
+    two = results["two_instances"]
+    assert two["firstId"] == initial["cardId"]
+    assert two["secondId"] and two["secondId"] != two["firstId"]
+    assert two["firstRuntimeBefore"] is True and two["secondRuntimeBefore"] is True
+    assert two["secondRuntimeAfterHistoryToggle"] is True
+    assert two["firstRuntimeAfterSecondToggle"] is True
+    assert two["secondRuntimeAfterToggle"] is False
+    assert two["secondExpanded"] is True
+    assert two["secondCollapsed"] is False
+    assert two["firstStill"] is False
+
+    blocked = results["blocked"]
+    assert blocked["before"]["toggle"]["expanded"] == "true"
+    assert blocked["before"]["detailsVisible"] is True
+    assert blocked["before"]["toggle"]["label"] == "Ukryj dodatkowe parametry"
+    assert blocked["collapsed"]["toggle"]["expanded"] == "false"
+    assert blocked["collapsed"]["toggle"]["label"] == "Pokaż dodatkowe parametry"
+    assert blocked["collapsed"]["detailsHidden"] is True
+    assert abs(_transform_rotation_degrees(blocked["collapsed"]["toggle"]["iconTransform"])) <= 1.0
+    assert blocked["collapsed"]["clock"] == blocked["before"]["clock"]
+    assert (
+        abs(blocked["collapsed"]["mainRect"]["height"] - blocked["before"]["mainRect"]["height"])
+        <= 1.5
+    )
+    assert blocked["expanded"]["toggle"]["expanded"] == "true"
+    assert blocked["expanded"]["toggle"]["label"] == "Ukryj dodatkowe parametry"
+    assert blocked["expanded"]["detailsVisible"] is True
+    assert (
+        abs(_transform_rotation_degrees(blocked["expanded"]["toggle"]["iconTransform"]) - 180.0)
+        <= 1.0
+    )

@@ -249,7 +249,7 @@ check(/\.po-top-row\s*\{[^}]*margin:\s*0 0 calc\(clamp\(10px,\s*4\.1cqw,\s*16px\
 check(/\.po-panel\s*\{[^}]*background:\s*var\(--po-surface-tile\)/.test(css) && /\.po-terminal\s*\{[^}]*background:\s*var\(--po-surface-tile\)/.test(css), "history header and body share one Halcyon surface token");
 check(/\.po-history-toggle:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--po-focus\)/.test(css), "history disclosure header has a visible focus ring");
 check(/\.po-history-chevron\s*\{[^}]*transform:\s*rotate\(180deg\)/.test(css) && /\.po-history-toggle\[aria-expanded="false"\]\s*\.po-history-chevron\s*\{[^}]*rotate\(0deg\)/.test(css), "history chevron points up when expanded and rotates smoothly down when collapsed");
-check(/\.po-history-chevron\s*\{[^}]*transition:\s*transform var\(--po-motion-duration\)/.test(css) && /prefers-reduced-motion:\s*reduce[\s\S]*?\.po-history-chevron\s*\{[^}]*transition:\s*none !important/.test(css), "history chevron animation respects reduced motion");
+check(/\.po-history-chevron,\s*\.po-runtime-toggle-icon\s*\{[^}]*transition:\s*transform var\(--po-motion-duration\) var\(--po-motion-ease\)/.test(css) && /prefers-reduced-motion:\s*reduce[\s\S]*?\.po-history-chevron,\s*\.po-runtime-toggle-icon\s*\{[^}]*transition:\s*none !important/.test(css), "history chevron animation respects reduced motion");
 check(/\.po-input:focus-visible|\.po-select:focus-visible|\.po-textarea:focus-visible|\.po-btn:focus-visible|\.po-field--check input/.test(css), "theme-aware keyboard focus styles are defined");
 check(/--po-form-bg:\s*var\(--ha-color-form-background,\s*var\(--halcyon-surface-3,\s*var\(--input-fill-color,\s*var\(--po-surface-tile\)\)\)\)/.test(css), "form background follows Halcyon/HA/fallback token chain");
 check(/--po-form-radius:\s*var\(--ha-border-radius-md,\s*var\(--po-radius-control\)\)/.test(css), "form radius follows Halcyon geometry token");
@@ -257,12 +257,12 @@ check(/--po-error-color:\s*var\(--halcyon-red,\s*var\(--error-color,\s*var\(--po
 check(/\.po-runtime-group\s*\{[^}]*display:\s*block/.test(css) && !/\.po-runtime-group\s*\{[^}]*display:\s*flex/.test(css), "fieldset uses block layout with separated body");
 check(/\.po-tile--source,\s*\.po-tile--status\s*\{[^}]*justify-content:\s*space-between[^}]*gap:\s*calc\(8px \* var\(--halcyon-gap,\s*1\)\)[^}]*min-height:\s*84px[^}]*padding:\s*calc\(10px \* var\(--halcyon-pad,\s*1\)\) calc\(12px \* var\(--halcyon-pad,\s*1\)\)/.test(css), "source/outage tiles use PowerWalker metric-tile gap, min-height and padding");
 check(/\.po-runtime-tile\s*\{[^}]*gap:\s*calc\(5px \* var\(--halcyon-gap,\s*1\)\)[^}]*min-height:\s*96px/.test(css), "runtime tile keeps PowerWalker 5px gap and 96px minimum height");
-check(/\.po-runtime-main\s*\{[^}]*min-height:\s*96px/.test(css) && /\.po-runtime-clock\s*\{[^}]*margin:\s*auto 0/.test(css), "runtime clock keeps auto vertical margins inside a 96px time area");
+check(/\.po-runtime-main\s*\{[^}]*min-height:\s*0[^}]*padding-block:\s*var\(--po-gap\)/.test(css) && /\.po-runtime-clock\s*\{[^}]*margin:\s*0/.test(css), "runtime clock uses the shared Halcyon gap token as compact vertical rhythm instead of a 96px reserve");
 check(/\.po-runtime-separator\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto\s+minmax\(0,\s*1fr\)/.test(css) && /\.po-runtime-separator-line\s*\{[^}]*background:\s*var\(--po-runtime-divider\)/.test(css), "horizontal runtime separator uses a centered control and Halcyon divider token");
 check(/\.po-runtime-toggle\s*\{[^}]*width:\s*44px[^}]*height:\s*44px[^}]*border-radius:\s*var\(--po-radius-circle\)/.test(css) && /\.po-runtime-toggle-disc\s*\{[^}]*width:\s*28px[^}]*height:\s*28px[^}]*box-shadow:\s*var\(--po-well-shadow\)/.test(css), "runtime disclosure button has adequate target and shared Halcyon disc style");
-check(/\.po-runtime-toggle\[aria-expanded="false"\]\s+\.po-runtime-toggle-icon\s*\{[^}]*rotate\(180deg\)/.test(css), "runtime chevron rotates to point up when collapsed");
+check(/\.po-runtime-toggle-icon\s*\{[^}]*rotate\(180deg\)/.test(css) && /\.po-runtime-toggle\[aria-expanded="false"\]\s+\.po-runtime-toggle-icon\s*\{[^}]*rotate\(0deg\)/.test(css), "runtime chevron matches history: expanded points up, collapsed points down");
 check(/\.po-runtime-details\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/.test(css), "runtime parameters use two columns");
-check(/\.po-runtime-toggle:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--po-focus\)/.test(css) && /prefers-reduced-motion:\s*reduce[\s\S]*?\.po-runtime-toggle-icon\s*\{[^}]*transition:\s*none !important/.test(css), "runtime disclosure has visible focus and reduced-motion support");
+check(/\.po-runtime-toggle:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--po-focus\)/.test(css) && /\.po-history-chevron,\s*\.po-runtime-toggle-icon\s*\{[^}]*transition:\s*transform var\(--po-motion-duration\) var\(--po-motion-ease\)/.test(css) && /prefers-reduced-motion:\s*reduce[\s\S]*?\.po-history-chevron,\s*\.po-runtime-toggle-icon\s*\{[^}]*transition:\s*none !important/.test(css), "runtime disclosure shares history chevron motion tokens, reduced-motion handling and visible focus");
 check(!css.includes(".po-runtime-body") && !css.includes(".po-runtime-divider"), "obsolete vertical runtime divider removed");
 check(/\.po-runtime-tile\s*\{[^}]*--po-runtime-divider:\s*var\(--po-line-soft\)/.test(css) && /\.po-runtime-tile\.po-tile--active\s*\{[^}]*--po-runtime-ink:\s*var\(--po-on-ink\)/.test(css), "runtime standard and outage token roles separated");
 check(/\.po-icon-well\s*\{[^}]*width:\s*40px[^}]*height:\s*40px[^}]*border-radius:\s*var\(--po-radius-circle\)[^}]*background:\s*var\(--po-surface-well\)[^}]*color:\s*var\(--po-ink-secondary\)[^}]*box-shadow:\s*var\(--po-well-shadow\)/.test(css), "source/outage icon wells use PowerWalker geometry and Halcyon/HA tokens");
@@ -329,6 +329,11 @@ const screenshotFiles = [
   "docs/images/power-outages-3.2.2-availability-margin-halcyon-light-640.png",
   "docs/images/power-outages-3.2.2-availability-margin-halcyon-light-390.png",
   "docs/images/power-outages-3.2.2-availability-margin-halcyon-light-360.png",
+  "docs/images/power-outages-3.3.0-runtime-expanded-halcyon-dark.png",
+  "docs/images/power-outages-3.3.0-runtime-collapsed-halcyon-light.png",
+  "docs/images/power-outages-3.3.0-runtime-arrows-compare.png",
+  "docs/images/power-outages-3.3.0-runtime-mobile.png",
+  "docs/images/power-outages-3.3.0-runtime-desktop.png",
   "docs/images/power-outages-3.2.0-availability-halcyon-dark.png",
   "docs/images/power-outages-3.2.0-availability-halcyon-light.png",
   "docs/images/power-outages-3.2.0-availability-hover.png",

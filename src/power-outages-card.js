@@ -3,7 +3,7 @@
  * Home Assistant / local fallbacks. Battery runtime is configured per card and
  * calculated by the integration through the dedicated power_outages/runtime_calculate
  * WebSocket operation; this file never implements the runtime formula. */
-const CARD_VERSION = "3.2.2";
+const CARD_VERSION = "3.3.0";
 const CARD_TYPE = "power-outages-card";
 const EDITOR_TYPE = "power-outages-card-editor";
 const STYLE = "__PO_STYLES__";
@@ -698,6 +698,43 @@ function writePersistedHistoryExpanded(instanceId, expanded, storage) {
   if (!store || typeof store.setItem !== "function") return false;
   try {
     store.setItem(historyStateStorageKey(instanceId), JSON.stringify({ historyExpanded: expanded === true }));
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
+function runtimeStateStorageKey(instanceId) {
+  return `${HISTORY_UI_STORAGE_PREFIX}${instanceId}.runtime`;
+}
+
+function readStoredRuntimeState(instanceId, storage) {
+  if (!instanceId) return { found: false, expanded: true };
+  const store = storage || getBrowserStorage();
+  if (!store || typeof store.getItem !== "function") return { found: false, expanded: true };
+  try {
+    const raw = store.getItem(runtimeStateStorageKey(instanceId));
+    if (!raw) return { found: false, expanded: true };
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && typeof parsed.runtimeExpanded === "boolean") {
+      return { found: true, expanded: parsed.runtimeExpanded };
+    }
+  } catch (error) {
+    /* corrupt or inaccessible entry falls back to the default expanded state */
+  }
+  return { found: false, expanded: true };
+}
+
+function readPersistedRuntimeExpanded(instanceId, storage) {
+  return readStoredRuntimeState(instanceId, storage).expanded;
+}
+
+function writePersistedRuntimeExpanded(instanceId, expanded, storage) {
+  if (!instanceId) return false;
+  const store = storage || getBrowserStorage();
+  if (!store || typeof store.setItem !== "function") return false;
+  try {
+    store.setItem(runtimeStateStorageKey(instanceId), JSON.stringify({ runtimeExpanded: expanded === true }));
     return true;
   } catch (error) {
     return false;
@@ -2478,6 +2515,7 @@ class PowerOutagesCard extends HTMLElement {
     this._historyExpanded = true;
     this._historyStateId = "";
     this._runtimeDetailsExpanded = true;
+    this._runtimeStateId = "";
     this._isConnected = false;
     this._runtimeResult = null;
     this._runtimeResultKey = "";
@@ -2612,7 +2650,10 @@ class PowerOutagesCard extends HTMLElement {
       let candidate = aliasId && CARD_INSTANCE_ID_PATTERN.test(aliasId) ? aliasId : "";
       if (candidate) {
         const owner = activeInstanceOwners.get(candidate);
-        if ((owner && owner !== this) || (storage && !readStoredHistoryState(candidate, storage).found)) candidate = "";
+        if (
+          (owner && owner !== this)
+          || (storage && !readStoredHistoryState(candidate, storage).found && !readStoredRuntimeState(candidate, storage).found)
+        ) candidate = "";
       }
       id = candidate || generateInstanceId();
       writeStoredAlias(this._anonymousAliasKey, id, storage);
@@ -2659,6 +2700,18 @@ class PowerOutagesCard extends HTMLElement {
     if (this._anonymousAliasKey) writeStoredAlias(this._anonymousAliasKey, this._instanceId, storage);
   }
 
+  _loadRuntimeState(instanceId) {
+    this._runtimeStateId = instanceId || "";
+    this._runtimeDetailsExpanded = readPersistedRuntimeExpanded(instanceId);
+  }
+
+  _persistRuntimeState() {
+    if (!this._instanceId) return;
+    const storage = getBrowserStorage();
+    writePersistedRuntimeExpanded(this._instanceId, this._runtimeDetailsExpanded, storage);
+    if (this._anonymousAliasKey) writeStoredAlias(this._anonymousAliasKey, this._instanceId, storage);
+  }
+
   setConfig(config) {
     const next = normalizeConfig(config);
     const previousId = this._instanceId || "";
@@ -2669,6 +2722,7 @@ class PowerOutagesCard extends HTMLElement {
     next.instance_id = resolved.id;
     this._config = next;
     if (this._historyStateId !== resolved.id) this._loadHistoryState(resolved.id);
+    if (this._runtimeStateId !== resolved.id) this._loadRuntimeState(resolved.id);
     this._signature = "";
     if (previousRuntime !== nextRuntime) {
       this._runtimeResult = null;
@@ -2735,6 +2789,7 @@ class PowerOutagesCard extends HTMLElement {
         this._claimInstanceOwner(generateInstanceId());
         if (this._config) this._config.instance_id = this._instanceId;
         this._loadHistoryState(this._instanceId);
+        this._loadRuntimeState(this._instanceId);
         this._instanceIdAdvertised = "";
       } else {
         activeInstanceOwners.set(this._instanceId, this);
@@ -3254,6 +3309,7 @@ class PowerOutagesCard extends HTMLElement {
   _toggleRuntimeDetails() {
     const next = !this._runtimeDetailsExpanded;
     this._runtimeDetailsExpanded = next;
+    this._persistRuntimeState();
     const toggle = this.shadowRoot.querySelector("[data-action='toggle-runtime-details']");
     const details = this.shadowRoot.querySelector("#po-runtime-details");
     if (toggle) {
@@ -4616,6 +4672,9 @@ const INTERNALS = {
   historyAliasStorageKey,
   readPersistedHistoryExpanded,
   writePersistedHistoryExpanded,
+  runtimeStateStorageKey,
+  readPersistedRuntimeExpanded,
+  writePersistedRuntimeExpanded,
   clampPercent,
   AVAILABILITY_RING_RADII,
   AVAILABILITY_RING_STROKE_WIDTH,

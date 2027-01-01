@@ -1,7 +1,7 @@
 # Migrating from the legacy outage archive
 
 This short guide is for installations that used the earlier YAML/script outage solution. It
-maps that solution to the `power_outages` integration (current version **3.2.2**) and shows how
+maps that solution to the `power_outages` integration (current version **3.3.0**) and shows how
 to migrate without losing history or sending duplicate notifications. Examples use synthetic
 entity names; use your own entities in Home Assistant.
 
@@ -589,6 +589,30 @@ Home Assistant Companion `mobile_app_*` services; all other messages remain non-
 - **Public documentation simplified.** README, changelog, release notes and GitHub repository
   description focus on features, installation and configuration; technical details stay here and
   in `TECHNICAL.md`.
+
+## Changes in 3.3.0
+
+- **Battery backup time disclosure.** The runtime chevron now matches **Recent outages**: expanded
+  parameters show an upward chevron (`rotate(180deg)`) and collapsed parameters a downward
+  chevron (`rotate(0deg)`). Both share the same Halcyon motion duration/easing tokens,
+  `prefers-reduced-motion: reduce` removal, native keyboard operation, focus-visible outline and
+  localized `aria-expanded`/`aria-label` semantics.
+- **Compact clock area.** `.po-runtime-main` no longer reserves `min-height: 96px` and
+  `.po-runtime-clock` no longer uses `margin: auto 0`; the time area uses balanced
+  `padding-block: var(--po-gap)` (12 px at the default Halcyon gap) with `margin: 0`. In real
+  Firefox captures the gap around the unchanged `HH:MM:SS` clock dropped from 21 px to 12 px at
+  640/1440 px and from 24.5 px to 12 px at 390 px; the tile height dropped from 304 px to 286 px
+  at 640/1440 px and to 279 px at 390 px. Clock typography, centering, separator position and all
+  other tiles are unchanged.
+- **Runtime parameters preference.** The expanded/collapsed state is a per-card browser UI
+  preference stored as `{"runtimeExpanded":boolean}` under
+  `power-outages-card.ui.v1.<instance_id>.runtime`, separate from the history key
+  `power-outages-card.ui.v1.<instance_id>.history`. It uses the same instance-id and
+  config-fingerprint alias convention as the history preference, survives refresh, view switches
+  and re-renders, stays isolated between card instances and falls back to the default expanded
+  state when storage is missing, corrupt or blocked. Nothing is stored in Home Assistant backend,
+  integration configuration, entities or helpers. Archive format, history, uptime/downtime
+  statistics, runtime/SOC calculations, notifications, entities and services are unchanged.
 
 ## Changes in 3.2.2
 
