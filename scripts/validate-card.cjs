@@ -331,10 +331,15 @@ const readmePl = read("README.pl.md");
 const changelog = read("CHANGELOG.md");
 const credits = read("CREDITS.md");
 const halcyonRepo = "https://github.com/M1ck0/halcyon";
-const mainShot = "docs/images/power-outages-3.2.1-average-dialog.png";
+const mainShot = "assets/screenshots/en/overview.png";
+const mainShotPl = "assets/screenshots/pl/overview.png";
 const fallbackShot = "docs/images/power-outages-3.2.0-ha-default-dark.png";
+const showcaseScenes = ["overview", "outage", "runtime", "availability", "statistics", "notifications", "configuration"];
 const screenshotFiles = [
-  mainShot,
+  "assets/mockups/iphone-blueprint.svg",
+  ...showcaseScenes.map((scene) => `assets/screenshots/en/${scene}.png`),
+  ...showcaseScenes.map((scene) => `assets/screenshots/pl/${scene}.png`),
+  "docs/images/power-outages-3.2.1-average-dialog.png",
   fallbackShot,
   "docs/images/power-outages-3.2.1-availability-halcyon-dark.png",
   "docs/images/power-outages-3.2.1-availability-halcyon-light.png",
@@ -432,18 +437,21 @@ const screenshotFiles = [
   "docs/images/power-outages-soc-multiple.png",
   "docs/images/power-outages-notifications-outage-restore.png",
 ];
-for (const [name, file] of [["README.md", readme], ["README.pl.md", readmePl]]) {
+for (const [name, file, localizedHero, lang] of [["README.md", readme, mainShot, "en"], ["README.pl.md", readmePl, mainShotPl, "pl"]]) {
   check(file.includes(pkg.version), `${name} documents current version ${pkg.version}`);
-  check(file.includes(`](${mainShot})`), `${name} embeds the main Halcyon screenshot`);
+  check(file.includes(`](${localizedHero})`), `${name} embeds its localized Halcyon showcase hero`);
+  for (const scene of showcaseScenes) {
+    check(file.includes(`](assets/screenshots/${lang}/${scene}.png)`), `${name} embeds showcase scene ${scene}`);
+  }
   check(file.includes(`(${halcyonRepo})`), `${name} credits Halcyon with the repository link`);
   check(file.includes("](docs/TECHNICAL.md)"), `${name} links the technical reference`);
   check(file.includes("](CREDITS.md)"), `${name} links CREDITS.md`);
   check(file.includes("(LICENSE)"), `${name} links the licence`);
 }
-for (const section of ["## Features", "## Installation", "### HACS or Home Assistant Marketplace", "### Manual installation", "## Configuration", "### Battery backup time", "### Notifications", "## Documentation", "## Credits", "## License"]) {
+for (const section of ["## Features", "## Gallery", "## Installation", "### HACS or Home Assistant Marketplace", "### Manual installation", "## Configuration", "### Battery backup time", "### Notifications", "## Documentation", "## Credits", "## License"]) {
   check(readme.includes(section), `README section ${section}`);
 }
-for (const section of ["## Funkcje", "## Instalacja", "### HACS lub Home Assistant Marketplace", "### Instalacja ręczna", "## Konfiguracja", "### Czas podtrzymania", "### Powiadomienia", "## Dokumentacja", "## Podziękowania", "## Licencja"]) {
+for (const section of ["## Funkcje", "## Galeria", "## Instalacja", "### HACS lub Home Assistant Marketplace", "### Instalacja ręczna", "## Konfiguracja", "### Czas podtrzymania", "### Powiadomienia", "## Dokumentacja", "## Podziękowania", "## Licencja"]) {
   check(readmePl.includes(section), `Polish README section ${section}`);
 }
 const headings = (text) => [...text.matchAll(/^(#+) /gm)].map((match) => match[1].length);
@@ -475,7 +483,7 @@ for (const file of [readme, readmePl]) {
 for (const shot of screenshotFiles) {
   check(fs.existsSync(path.join(root, shot)), `required documentation screenshot exists: ${shot}`);
 }
-check(credits.includes(halcyonRepo) && credits.includes("M1ck0") && credits.includes(mainShot), "CREDITS.md attributes Halcyon with author, repository and screenshot");
+check(credits.includes(halcyonRepo) && credits.includes("M1ck0") && credits.includes("docs/images/power-outages-3.2.1-average-dialog.png") && credits.includes(mainShot) && credits.includes(mainShotPl), "CREDITS.md attributes Halcyon with author, repository and showcase screenshots");
 check(read(`docs/release-notes/${pkg.version}.en.md`).includes(halcyonRepo) && read(`docs/release-notes/${pkg.version}.pl.md`).includes(halcyonRepo), "release notes credit Halcyon in both languages");
 check(changelog.includes(`## ${pkg.version} — `), "CHANGELOG contains the current version");
 check(read("LICENSE").includes("MIT License"), "LICENSE is MIT");

@@ -1,7 +1,7 @@
 # Migrating from the legacy outage archive
 
 This short guide is for installations that used the earlier YAML/script outage solution. It
-maps that solution to the `power_outages` integration (current version **3.3.1**) and shows how
+maps that solution to the `power_outages` integration (current version **3.3.2**) and shows how
 to migrate without losing history or sending duplicate notifications. Examples use synthetic
 entity names; use your own entities in Home Assistant.
 
@@ -589,6 +589,14 @@ Home Assistant Companion `mobile_app_*` services; all other messages remain non-
 - **Public documentation simplified.** README, changelog, release notes and GitHub repository
   description focus on features, installation and configuration; technical details stay here and
   in `TECHNICAL.md`.
+
+## Changes in 3.3.2
+
+- **Presentation-only patch.** Added the bilingual showcase gallery, shared blueprint mockup,
+  offline synthetic screenshot generator and refreshed transparent-background brand icon.
+  Entities, `unique_id` values, archive format, history, uptime/downtime definitions, statistics,
+  services, notifications, configuration and runtime/SOC calculations are unchanged. No
+  migration or configuration change is required, and nothing is deployed to Home Assistant.
 
 ## Changes in 3.3.1
 

@@ -1,9 +1,15 @@
 # Power Outages — technical reference
 
-This reference describes Power Outages **3.3.1** for maintainers and advanced users. It covers
+This reference describes Power Outages **3.3.2** for maintainers and advanced users. It covers
 the integration backend, the schema-3 battery runtime model, the visual card/editor rebuild,
 per-card visibility and order configuration, notifications, Halcyon token integration,
-compatibility contracts and validation. Version 3.3.1 is a patch update of 3.3.0: the card
+compatibility contracts and validation. Version 3.3.2 is a presentation and documentation patch
+of 3.3.1: it adds the bilingual showcase (`assets/screenshots/en/`, `assets/screenshots/pl/`),
+the shared vector mockup (`assets/mockups/iphone-blueprint.svg`), the offline synthetic generator
+(`scripts/render-showcase.py`, `scripts/showcase_data.py`) and a refreshed blueprint brand icon.
+Integration logic, card logic, runtime and SOC calculations, outage detection, history,
+uptime/downtime definitions, statistics, entities, services, notifications and configuration are
+unchanged. Version 3.3.1 introduced the card
 editor's **Visibility and order** section now uses one row per tile with a drag handle
 (`data-layout-drag-handle`, `draggable="true"`), localized name, dynamic **Ukryj/Pokaż**
 (**Hide/Show**) button and separate Up/Down buttons. `moveLayoutOrderByOffset` swaps an item by
@@ -564,7 +570,13 @@ two real card instances), `power-outages-3.3.0-runtime-mobile.png` (Halcyon Ligh
 captures: `power-outages-3.3.1-layout-editor-halcyon-dark-640.png`,
 `power-outages-3.3.1-layout-editor-halcyon-light-390.png` (showing a hidden row with **Pokaż**),
 `power-outages-3.3.1-layout-editor-ha-default-dark-360.png` and
-`power-outages-3.3.1-layout-editor-ha-default-light-1440.png`. The eight 3.2.0 captures (`power-outages-3.2.0-*`) and
+`power-outages-3.3.1-layout-editor-ha-default-light-1440.png`. Version 3.3.2 adds fourteen showcase captures in `assets/screenshots/en/` and
+`assets/screenshots/pl/` (`overview`, `outage`, `runtime`, `availability`, `statistics`,
+`notifications`, `configuration`). They are real Firefox 390 × 844 viewport screenshots of the
+built card and editor rendered against deterministic synthetic fixtures, embedded through
+`assets/mockups/iphone-blueprint.svg` into shared 800 × 1280 blueprint images. The generator
+never contacts Home Assistant; `scripts/showcase_data.py` verifies the runtime example
+(16 kWh × (78% − 10%) = 10.88 kWh; 10.88 kWh / 1.85 kW = 21172 s = 05:52:52). The eight 3.2.0 captures (`power-outages-3.2.0-*`) and
 eleven 3.1.5 captures (`power-outages-3.1.5-*`), ten 3.1.4 captures (`power-outages-3.1.4-*`),
 eleven 3.1.3 captures (`power-outages-3.1.3-*`), twelve 3.1.2 captures (`power-outages-3.1.2-*`),
 eight 3.1.1 captures (`power-outages-3.1.1-*`), twelve 3.1.0 captures (`power-outages-3.1-*`) and

@@ -66,6 +66,23 @@ REQUIRED_FILES = (
     "docs/release-notes/3.3.0.pl.md",
     "docs/release-notes/3.3.1.en.md",
     "docs/release-notes/3.3.1.pl.md",
+    "docs/release-notes/3.3.2.en.md",
+    "docs/release-notes/3.3.2.pl.md",
+    "assets/mockups/iphone-blueprint.svg",
+    "assets/screenshots/en/overview.png",
+    "assets/screenshots/en/outage.png",
+    "assets/screenshots/en/runtime.png",
+    "assets/screenshots/en/availability.png",
+    "assets/screenshots/en/statistics.png",
+    "assets/screenshots/en/notifications.png",
+    "assets/screenshots/en/configuration.png",
+    "assets/screenshots/pl/overview.png",
+    "assets/screenshots/pl/outage.png",
+    "assets/screenshots/pl/runtime.png",
+    "assets/screenshots/pl/availability.png",
+    "assets/screenshots/pl/statistics.png",
+    "assets/screenshots/pl/notifications.png",
+    "assets/screenshots/pl/configuration.png",
     "docs/images/power-outages-3.2.1-availability-halcyon-dark.png",
     "docs/images/power-outages-3.2.1-availability-halcyon-light.png",
     "docs/images/power-outages-3.2.1-availability-bottom-margin.png",
@@ -225,11 +242,23 @@ FORBIDDEN_PATHS = (
 )
 
 HALCYON_REPO = "https://github.com/M1ck0/halcyon"
+MAIN_SCREENSHOT_EN = "assets/screenshots/en/overview.png"
+MAIN_SCREENSHOT_PL = "assets/screenshots/pl/overview.png"
 MAIN_SCREENSHOT = "docs/images/power-outages-3.2.1-average-dialog.png"
 FALLBACK_SCREENSHOT = "docs/images/power-outages-3.2.0-ha-default-dark.png"
+SHOWCASE_SCENES = (
+    "overview",
+    "outage",
+    "runtime",
+    "availability",
+    "statistics",
+    "notifications",
+    "configuration",
+)
 README_EN_SECTIONS = (
     "# Power Outages",
     "## Features",
+    "## Gallery",
     "## Installation",
     "### HACS or Home Assistant Marketplace",
     "### Manual installation",
@@ -243,6 +272,7 @@ README_EN_SECTIONS = (
 README_PL_SECTIONS = (
     "# Power Outages",
     "## Funkcje",
+    "## Galeria",
     "## Instalacja",
     "### HACS lub Home Assistant Marketplace",
     "### Instalacja ręczna",
@@ -470,6 +500,37 @@ def validate_brand_assets() -> None:
     assert pw >= 1000 and ph >= 300
 
 
+def validate_showcase_assets() -> None:
+    mockup = ROOT / "assets" / "mockups" / "iphone-blueprint.svg"
+    root = ET.parse(mockup).getroot()
+    assert root.tag.endswith("svg") and root.attrib.get("viewBox") == "0 0 800 1280"
+    ns = "{http://www.w3.org/2000/svg}"
+    screen = next(
+        (el for el in root.iter(ns + "g") if el.attrib.get("id") == "screen-content"), None
+    )
+    assert screen is not None and screen.attrib.get("clip-path") == "url(#screen-clip)"
+    clip = next(
+        (el for el in root.iter(ns + "clipPath") if el.attrib.get("id") == "screen-clip"), None
+    )
+    assert clip is not None
+    rect = list(clip)[0]
+    assert rect.attrib["x"] == "140" and rect.attrib["y"] == "78"
+    assert rect.attrib["width"] == "520" and rect.attrib["height"] == "1125.333333"
+    for lang in ("en", "pl"):
+        for scene in SHOWCASE_SCENES:
+            path = ROOT / "assets" / "screenshots" / lang / f"{scene}.png"
+            chunks, width, height, header = validate_png(path)
+            assert (width, height) == (800, 1280), f"{path}: blueprint canvas size"
+            assert header[9] in (2, 6), f"{path}: opaque PNG expected"
+            assert path.stat().st_size >= 50_000, f"{path}: meaningful rendered screenshot"
+    data_source = (ROOT / "scripts" / "showcase_data.py").read_text(encoding="utf-8")
+    for needle in ("16.0", "78.0", "10.0", "1850.0", "21172"):
+        assert needle in data_source, f"showcase synthetic data defines {needle}"
+    assert "http://127.0.0.1" in (ROOT / "scripts" / "render-showcase.py").read_text(
+        encoding="utf-8"
+    )
+
+
 def validate_readmes(version: str) -> None:
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     readme_pl = (ROOT / "README.pl.md").read_text(encoding="utf-8")
@@ -485,10 +546,17 @@ def validate_readmes(version: str) -> None:
     assert [level for level, _ in headings(readme)] == [
         level for level, _ in headings(readme_pl)
     ], "English and Polish README have identical section depth"
-    for name, text in (("README.md", readme), ("README.pl.md", readme_pl)):
-        assert len(text.splitlines()) <= 100, f"{name} stays concise"
+    for name, text, main_shot, lang in (
+        ("README.md", readme, MAIN_SCREENSHOT_EN, "en"),
+        ("README.pl.md", readme_pl, MAIN_SCREENSHOT_PL, "pl"),
+    ):
+        assert len(text.splitlines()) <= 115, f"{name} stays concise"
         assert version in text, f"{name} documents version {version}"
-        assert f"]({MAIN_SCREENSHOT})" in text, f"{name} uses main Halcyon screenshot"
+        assert f"]({main_shot})" in text, f"{name} uses its localized Halcyon showcase hero"
+        for scene in SHOWCASE_SCENES:
+            assert f"](assets/screenshots/{lang}/{scene}.png)" in text, (
+                f"{name} embeds showcase scene {scene}"
+            )
         assert f"]({HALCYON_REPO})" in text, f"{name} credits Halcyon with repository link"
         assert "](docs/TECHNICAL.md)" in text, f"{name} links technical reference"
         assert "](docs/MIGRATION.md)" in text, f"{name} links migration guide"
@@ -563,10 +631,12 @@ def validate_readmes(version: str) -> None:
 def validate_docs(version: str) -> None:
     credits = (ROOT / "CREDITS.md").read_text(encoding="utf-8")
     assert HALCYON_REPO in credits and "M1ck0" in credits and MAIN_SCREENSHOT in credits
+    assert MAIN_SCREENSHOT_EN in credits and MAIN_SCREENSHOT_PL in credits
+    assert "assets/mockups/iphone-blueprint.svg" in credits
     assert "Brand icon" in credits and "docs/branding/power-outages-icon.svg" in credits
     tech = (ROOT / "docs" / "TECHNICAL.md").read_text(encoding="utf-8")
     for needle in (
-        "Power Outages **3.3.1**",
+        "Power Outages **3.3.2**",
         "runtime_api.py",
         "runtime_sources.py",
         "notification_settings.py",
@@ -672,9 +742,11 @@ def validate_docs(version: str) -> None:
         "## Changes in 3.2.2",
         "## Changes in 3.3.0",
         "## Changes in 3.3.1",
+        "## Changes in 3.3.2",
     ):
         assert section in migration, f"migration guide section: {section}"
-    assert "**3.3.1**" in migration
+    assert "**3.3.2**" in migration
+    assert "**3.3.1**" not in migration
     assert "**3.3.0**" not in migration
     assert "**3.2.2**" not in migration
     assert "**3.2.1**" not in migration
@@ -714,7 +786,7 @@ def validate_docs(version: str) -> None:
         assert f"v{version}" in notes, f"{language} release notes release tag"
         assert HALCYON_REPO in notes, f"{language} release notes credit Halcyon"
         assert len(notes.splitlines()) <= 40, f"{language} release notes stay concise"
-        for needle in ("Home Assistant", "SOC"):
+        for needle in ("Home Assistant", "SOC", "blueprint", version):
             assert needle in notes, f"{language} release notes mention {needle}"
         language_words = (
             ("Visibility and order", "Hide", "Show", "drag", "preview")
@@ -774,7 +846,7 @@ def main() -> None:
     assert manifest["issue_tracker"] == "https://github.com/marcpst/ha-power-outages/issues"
     assert manifest["integration_type"] == "hub" and manifest["iot_class"] == "local_push"
     version = manifest["version"]
-    assert version == "3.3.1", "manifest version is 3.3.1"
+    assert version == "3.3.2", "manifest version is 3.3.2"
     assert package["version"] == version, "package.json version matches manifest"
     assert hacs.get("name") == "Power Outages" and hacs.get("render_readme") is True
     assert hacs.get("homeassistant") == "2026.10.0", "minimum HA supports local brand assets"
@@ -826,6 +898,7 @@ def main() -> None:
         compile(module.read_text(encoding="utf-8"), str(module), "exec")
 
     validate_brand_assets()
+    validate_showcase_assets()
     validate_readmes(version)
     validate_docs(version)
     for markdown in (
@@ -870,6 +943,8 @@ def main() -> None:
         "docs/release-notes/3.3.0.pl.md",
         "docs/release-notes/3.3.1.en.md",
         "docs/release-notes/3.3.1.pl.md",
+        "docs/release-notes/3.3.2.en.md",
+        "docs/release-notes/3.3.2.pl.md",
     ):
         check_local_markdown_links(markdown)
     for screenshot in (

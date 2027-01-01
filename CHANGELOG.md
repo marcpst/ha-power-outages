@@ -4,6 +4,18 @@ All notable changes to Power Outages are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## 3.3.2 — 2027-01-01
+
+### Changed
+
+- **Bilingual visual showcase.** Added seven deterministic synthetic screenshots per language (English and Polish) showing the actual card and editor in real Firefox renders at a 390 px mobile viewport, always in the Halcyon Dark theme and embedded in one shared vector iPhone blueprint mockup. The README hero and gallery now present the overview, confirmed outage, battery backup time, availability, statistics and history, outage notification template and visibility/order editor without any production Home Assistant connection.
+- **Refreshed brand icon.** Replaced the canonical SVG, 1024 px master, local Home Assistant brand PNGs and light/dark preview with a transparent-background geometric blueprint power-outage mark combining an open power ring, two cyan terminals and a lightning bolt.
+- **Offline showcase generator and validation.** Added `scripts/render-showcase.py` and `scripts/showcase_data.py` to reproduce every screenshot from local synthetic fixtures whose runtime values match the documented formula (16 kWh, 78% SOC, 10% reserve, 1.85 kW load, 10.88 kWh available, 05:52:52), plus validator coverage for the new assets and gallery links.
+
+### Compatibility
+
+- Patch release only for presentation, documentation, brand assets and validation. Integration logic, card logic, runtime and SOC calculations, outage detection, history, uptime/downtime definitions, statistics, entities, services, notifications and configuration are unchanged.
+
 ## 3.3.1 — 2027-01-01
 
 ### Changed
@@ -27,6 +39,8 @@ All notable changes to Power Outages are listed here. The format follows
 ### Fixed
 
 - **Availability inner bottom margin.** Added a dedicated inner wrapper around the rings, vertical divider and legend with an extra 16 px Halcyon-derived bottom padding. The lowest visible content now keeps **26–34 px** above the tile's inner bottom edge at 640/390/360 px instead of 10–18 px. The top margin, ring sizes, 50:50 layout, divider position, fonts, legend gaps, colours and hover/focus behaviour are unchanged.
+
+[3.3.2]: https://github.com/marcpst/ha-power-outages/releases/tag/v3.3.2
 
 [3.3.1]: https://github.com/marcpst/ha-power-outages/releases/tag/v3.3.1
 

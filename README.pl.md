@@ -2,9 +2,9 @@
 
 Power Outages to integracja oraz karta Lovelace dla Home Assistant do monitorowania awarii zasilania i dostępności energii. Korzysta wyłącznie z encji wybranych w Home Assistant i nigdy nie steruje falownikiem, baterią ani BMS.
 
-![Dialog historii średniej Power Outages w motywie Halcyon](docs/images/power-outages-3.2.1-average-dialog.png)
+![Przegląd Power Outages w motywie Halcyon Dark](assets/screenshots/pl/overview.png)
 
-*Karta w opcjonalnym motywie [Halcyon](https://github.com/M1ck0/halcyon) z syntetycznymi danymi demonstracyjnymi.*
+*Przegląd z syntetycznymi danymi demonstracyjnymi w opcjonalnym motywie [Halcyon](https://github.com/M1ck0/halcyon) Dark — rzeczywisty render Firefoksa w wspólnym mockupie blueprint.*
 
 **English:** [README.md](README.md)
 
@@ -19,6 +19,28 @@ Power Outages to integracja oraz karta Lovelace dla Home Assistant do monitorowa
 - Pamięta stan rozwinięcia parametrów **Czasu podtrzymania** osobno dla każdej karty w przeglądarce, tak jak **Ostatnie awarie**.
 - Pozwala ręcznie wybrać wszystkie encje Home Assistant oraz zarządzać widocznością i kolejnością sekcji karty bezpośrednio: przyciskami **Ukryj / Pokaż**, **w górę / w dół** i przeciąganiem w edytorze, z natychmiastowym podglądem.
 
+## Galeria
+
+Rzeczywista karta i edytor wyrenderowane w Firefoksie w mobilnym viewporcie 390 px na deterministycznych danych syntetycznych (bez połączenia z produkcyjnym Home Assistant). Wartości są spójne z szacowanym czasem podtrzymania: 16 kWh pojemności użytkowej, 78% SOC, 10% rezerwy i obciążenie 1,85 kW dają 10,88 kWh energii dostępnej oraz **05:52:52** szacowanego czasu podtrzymania.
+
+**Potwierdzona awaria — praca z magazynu energii**
+![Awaria i stan baterii w motywie Halcyon Dark](assets/screenshots/pl/outage.png)
+
+**Czas podtrzymania — rozwinięte parametry**
+![Kafelek czasu podtrzymania w motywie Halcyon Dark](assets/screenshots/pl/runtime.png)
+
+**Dostępność zasilania — pierścienie uptime i liczba awarii**
+![Pierścienie dostępności w motywie Halcyon Dark](assets/screenshots/pl/availability.png)
+
+**Historia awarii i statystyki**
+![Ostatnie awarie i statystyki w motywie Halcyon Dark](assets/screenshots/pl/statistics.png)
+
+**Szablon powiadomienia o awarii w edytorze karty**
+![Konfiguracja powiadomienia o awarii w edytorze](assets/screenshots/pl/notifications.png)
+
+**Edytor widoczności i kolejności**
+![Sterowanie widocznością i kolejnością w edytorze](assets/screenshots/pl/configuration.png)
+
 ## Instalacja
 
 Wymagania: Home Assistant 2026.10.0 lub nowszy oraz binarny sensor zasilania z sieci (`on` = zasilanie obecne, `off` = awaria). Opcjonalnie można wskazać binarny sensor pracy z magazynu i usługę powiadomień, np. `notify.mobile_app_my_phone`.
@@ -26,7 +48,7 @@ Wymagania: Home Assistant 2026.10.0 lub nowszy oraz binarny sensor zasilania z s
 ### HACS lub Home Assistant Marketplace
 
 1. Otwórz **HACS → Integracje**, wyszukaj **Power Outages** lub dodaj `https://github.com/marcpst/ha-power-outages` jako repozytorium niestandardowe typu *Integration*.
-2. Zainstaluj wersję **3.3.1**.
+2. Zainstaluj wersję **3.3.2**.
 3. Uruchom ponownie Home Assistant, jeśli zostaniesz o to poproszony.
 
 ### Instalacja ręczna
