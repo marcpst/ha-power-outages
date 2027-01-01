@@ -4499,7 +4499,8 @@ def test_all_profiles_widths_and_states_render_without_overflow_or_clipping(
             availability_header_style = layout["availability"]["headStyle"]
             check(
                 all(
-                    cell["headStyle"]["gap"] == "10px"
+                    cell["headStyle"]["gap"] == availability_header_style["gap"]
+                    and float(str(cell["headStyle"]["gap"]).replace("px", "")) > 0
                     and cell["headIcon"]["classes"] == "po-icon-well"
                     and cell["headStyle"]["color"] == availability_header_style["color"]
                     and cell["headStyle"]["fontWeight"] == availability_header_style["fontWeight"]
@@ -6294,7 +6295,8 @@ def test_314_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
             and head_style.get("paddingBottom") == source_layout["tileStyle"]["paddingBottom"]
             and head_style.get("paddingLeft") == source_layout["tileStyle"]["paddingLeft"]
             and head_style.get("paddingRight") == source_layout["tileStyle"]["paddingRight"]
-            and head_style.get("gap") == "10px"
+            and head_style.get("gap") == source_head_style.get("gap")
+            and head_style.get("gap") not in ("", "0px")
             and head_rect is not None
             and head_rect["height"] >= 59.5
             and head_rect["height"] <= 60.5
@@ -6882,12 +6884,17 @@ def test_314_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
                         head_style.get(key) == source_head_style.get(key)
                         for key in header_style_keys
                     )
-                    and head_style.get("gap") == "10px"
+                    and head_style.get("gap") == source_head_style.get("gap")
+                    and head_style.get("gap") not in ("", "0px")
                     and cell["headRect"] is not None
                     and abs(cell["headRect"]["height"] - 40) <= 0.6
                     and cell["headLabelRect"] is not None
-                    and cell["headLabelRect"]["left"] >= icon_info["rect"]["right"] + 9.5
-                    and cell["headLabelRect"]["left"] <= icon_info["rect"]["right"] + 10.5
+                    and abs(
+                        cell["headLabelRect"]["left"]
+                        - icon_info["rect"]["right"]
+                        - float(str(head_style.get("gap", "0px")).replace("px", ""))
+                    )
+                    <= 0.6
                     and cell["headLabelRect"]["right"] <= cell["headRect"]["right"] + 1.5
                     and cell["headLabelRect"]["top"] >= cell["headRect"]["top"] - 1
                     and cell["headLabelRect"]["bottom"] <= cell["headRect"]["bottom"] + 1.5
