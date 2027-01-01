@@ -124,8 +124,21 @@ for (const marker of [
   'function defaultLayoutConfig(',
   'function normalizeLayoutConfig(',
   'function reorderLayoutOrder(',
+  'function moveLayoutOrderByOffset(',
+  'function reorderLayoutOrderByDrop(',
   'data-layout-visible="${id}"',
-  'data-layout-position="${id}"',
+  'data-layout-move-up="${id}"',
+  'data-layout-move-down="${id}"',
+  'data-layout-drag-handle="${id}"',
+  'draggable="true"',
+  'data-layout-row="${id}" data-layout-visible-state=',
+  'editor_layout_hide: "Ukryj"',
+  'editor_layout_show: "Pokaż"',
+  'editor_layout_hide: "Hide"',
+  'editor_layout_show: "Show"',
+  'editor_layout_move_up: "Przesuń w górę"',
+  'editor_layout_move_down: "Przesuń w dół"',
+  'editor_layout_drag: "Przeciągnij, aby zmienić kolejność"',
   'editor_layout_title: "Widoczność i kolejność"',
   'editor_layout_title: "Visibility and order"',
   'vm.outageActive',
@@ -278,7 +291,12 @@ check(/\.po-tile--source \.po-tile-head,[\s\S]*?\.po-stat \.po-tile-head,[\s\S]*
 check(/\.po-stat-unit\s*\{[^}]*font-size:\s*var\(--po-fs-m\)/.test(css), "smaller unit typography present in statistics");
 check(/@media\s*\(prefers-reduced-motion:\s*no-preference\)[\s\S]*?\.po-ring-arc\s*\{[^}]*transition:\s*stroke-dashoffset/.test(css) && /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.po-ring-arc\s*\{[^}]*transition:\s*none !important/.test(css), "ring animation respects reduced motion");
 check(/@media\s*\(prefers-contrast:\s*more\)[\s\S]*?\.po-availability\s*\{[^}]*--po-ring-track:\s*color-mix\(in srgb,\s*var\(--po-ring-color\) 30%,\s*transparent\)[^}]*--po-ring-ink:\s*var\(--po-ink-strong\)/.test(css) && /forced-colors:\s*active[\s\S]*?\.po-availability-divider\s*\{[^}]*background:\s*CanvasText !important/.test(css) && /forced-colors:\s*active[\s\S]*?\.po-stat-average-line\s*\{[^}]*stroke:\s*Highlight !important/.test(css) && /forced-colors:\s*active[\s\S]*?\.po-dialog-chart-line,[\s\S]*?\.po-dialog-chart-dot\s*\{[^}]*stroke:\s*Highlight !important/.test(css), "availability rings/labels, average chart and history dialog support high contrast and forced colors");
-check(/\.po-layout-editor-row\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto\s+72px/.test(css), "visibility/order editor uses one simple row per element");
+check(/\.po-layout-editor-row\s*\{[^}]*grid-template-columns:\s*36px\s+minmax\(0,\s*1fr\)\s+auto\s+36px\s+36px/.test(css), "visibility/order editor uses one row per tile with handle, name, visibility and move buttons");
+check(/\.po-layout-drag-handle\s*\{[^}]*cursor:\s*grab[^}]*user-select:\s*none/.test(css) && /\.po-layout-editor-row--dragging\s*\{[^}]*opacity:\s*0\.6[^}]*background:\s*var\(--po-surface-raised\)/.test(css), "drag handle and dragged row use shared Halcyon surface tokens");
+check(/\.po-layout-editor-row--drop-before\s*\{[^}]*box-shadow:\s*inset 0 2px 0 var\(--po-accent\)/.test(css) && /\.po-layout-editor-row--drop-after\s*\{[^}]*box-shadow:\s*inset 0 -2px 0 var\(--po-accent\)/.test(css), "drop destination indicator uses the shared accent token without layout shift");
+check(/\.po-layout-visibility-btn:active\s*\{[^}]*background:\s*var\(--po-surface-pressed\)/.test(css) && /\.po-layout-visibility-btn\[data-visible="false"\]\s*\{[^}]*border-style:\s*dashed/.test(css), "visibility button shows active and hidden states with theme tokens");
+check(/\.po-layout-move-btn:hover:not\(:disabled\)\s*\{[^}]*background:\s*var\(--po-surface-raised\)[\s\S]*?\.po-layout-move-btn:active:not\(:disabled\)\s*\{[^}]*background:\s*var\(--po-surface-pressed\)[\s\S]*?\.po-layout-move-btn:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--po-focus\)[\s\S]*?\.po-layout-move-btn:disabled\s*\{[^}]*color:\s*var\(--po-disabled-ink\)[^}]*cursor:\s*not-allowed/.test(css), "move buttons expose tokenised hover, active, focus-visible and disabled states");
+check(/@container po-editor \(max-width: 380px\)[\s\S]*?\.po-layout-editor-row\s*\{[^}]*gap:\s*calc\(5px \* var\(--halcyon-gap,\s*1\)\)/.test(css) && !css.includes("po-layout-visible-input") && !css.includes("po-layout-position-select"), "mobile layout editor tightens spacing and removes obsolete checkbox/select styles");
 check(!css.includes(".po-runtime-profile") && !css.includes(".po-runtime-advanced"), "obsolete profile/advanced editor CSS removed");
 check(/\.po-tile:not\(\.po-tile--active\):hover|\.po-availability:hover|\.po-stat:hover|--po-surface-raised/.test(css) && !/\.po-stats:hover/.test(css), "theme-aware hover styles apply to each independent statistics tile");
 check(/--po-fw-number:\s*calc\(var\(--halcyon-number-weight,\s*var\(--halcyon-num-weight/.test(css), "numeric weight reads Halcyon tokens with fallback");
@@ -334,6 +352,10 @@ const screenshotFiles = [
   "docs/images/power-outages-3.3.0-runtime-arrows-compare.png",
   "docs/images/power-outages-3.3.0-runtime-mobile.png",
   "docs/images/power-outages-3.3.0-runtime-desktop.png",
+  "docs/images/power-outages-3.3.1-layout-editor-halcyon-dark-640.png",
+  "docs/images/power-outages-3.3.1-layout-editor-halcyon-light-390.png",
+  "docs/images/power-outages-3.3.1-layout-editor-ha-default-dark-360.png",
+  "docs/images/power-outages-3.3.1-layout-editor-ha-default-light-1440.png",
   "docs/images/power-outages-3.2.0-availability-halcyon-dark.png",
   "docs/images/power-outages-3.2.0-availability-halcyon-light.png",
   "docs/images/power-outages-3.2.0-availability-hover.png",

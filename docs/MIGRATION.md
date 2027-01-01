@@ -1,7 +1,7 @@
 # Migrating from the legacy outage archive
 
 This short guide is for installations that used the earlier YAML/script outage solution. It
-maps that solution to the `power_outages` integration (current version **3.3.0**) and shows how
+maps that solution to the `power_outages` integration (current version **3.3.1**) and shows how
 to migrate without losing history or sending duplicate notifications. Examples use synthetic
 entity names; use your own entities in Home Assistant.
 
@@ -589,6 +589,28 @@ Home Assistant Companion `mobile_app_*` services; all other messages remain non-
 - **Public documentation simplified.** README, changelog, release notes and GitHub repository
   description focus on features, installation and configuration; technical details stay here and
   in `TECHNICAL.md`.
+
+## Changes in 3.3.1
+
+- **Direct tile visibility and order in the card editor.** The old visibility checkbox and numeric
+  position select are replaced by one list row per tile containing a drag handle
+  (`data-layout-drag-handle`, `draggable="true"`), localized name, dynamic **Ukryj/Pokaż**
+  (**Hide/Show**) button and separate Up/Down buttons. The first row's Up and the last row's Down
+  buttons are disabled. The move helpers `moveLayoutOrderByOffset` and
+  `reorderLayoutOrderByDrop` swap adjacent rows by exactly one step or move a dropped row
+  before/after a target row (or to the list end) without duplicates or loss; drag/drop is only
+  started from the handle and works for hidden rows too.
+- **Independent state with immediate preview.** Every visibility or order action emits
+  `config-changed` immediately, so the Home Assistant editor preview and the saved Lovelace card
+  use the same order. Hidden tiles remain in `layout.order` and keep their position; showing a tile
+  restores that position, and reordering never changes visibility. Hidden and visible rows both
+  reorder; `show_history` stays synchronized with the `history` entry.
+- **Compatibility and accessibility.** The exported configuration format `layout: {order, hidden}`
+  and YAML round-trip are unchanged; existing cards and legacy `show_history: false` need no
+  migration. All controls have localized accessible labels, keyboard activation, visible
+  focus-visible outlines, disabled boundary states and Halcyon/Home Assistant token styling. No
+  backend, entity, service, history, statistics, runtime/SOC or notification behavior changed and
+  no production Home Assistant configuration is modified.
 
 ## Changes in 3.3.0
 

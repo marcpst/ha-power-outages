@@ -17,7 +17,7 @@ Power Outages to integracja oraz karta Lovelace dla Home Assistant do monitorowa
 - Wysyła powiadomienia o progach SOC baterii podczas potwierdzonej awarii, gdy dom pracuje z magazynu energii.
 - Szacuje czas podtrzymania w formacie `HH:MM:SS` na podstawie bieżącego obciążenia domu, SOC baterii i pojemności użytkowej albo korzysta z istniejącego sensora czasu podtrzymania. Wynik jest szacunkiem, a nie gwarancją.
 - Pamięta stan rozwinięcia parametrów **Czasu podtrzymania** osobno dla każdej karty w przeglądarce, tak jak **Ostatnie awarie**.
-- Pozwala ręcznie wybrać wszystkie encje Home Assistant oraz zdecydować, które sekcje karty są widoczne i w jakiej kolejności.
+- Pozwala ręcznie wybrać wszystkie encje Home Assistant oraz zarządzać widocznością i kolejnością sekcji karty bezpośrednio: przyciskami **Ukryj / Pokaż**, **w górę / w dół** i przeciąganiem w edytorze, z natychmiastowym podglądem.
 
 ## Instalacja
 
@@ -26,7 +26,7 @@ Wymagania: Home Assistant 2026.10.0 lub nowszy oraz binarny sensor zasilania z s
 ### HACS lub Home Assistant Marketplace
 
 1. Otwórz **HACS → Integracje**, wyszukaj **Power Outages** lub dodaj `https://github.com/marcpst/ha-power-outages` jako repozytorium niestandardowe typu *Integration*.
-2. Zainstaluj wersję **3.3.0**.
+2. Zainstaluj wersję **3.3.1**.
 3. Uruchom ponownie Home Assistant, jeśli zostaniesz o to poproszony.
 
 ### Instalacja ręczna

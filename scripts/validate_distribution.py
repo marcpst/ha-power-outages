@@ -64,6 +64,8 @@ REQUIRED_FILES = (
     "docs/release-notes/3.2.2.pl.md",
     "docs/release-notes/3.3.0.en.md",
     "docs/release-notes/3.3.0.pl.md",
+    "docs/release-notes/3.3.1.en.md",
+    "docs/release-notes/3.3.1.pl.md",
     "docs/images/power-outages-3.2.1-availability-halcyon-dark.png",
     "docs/images/power-outages-3.2.1-availability-halcyon-light.png",
     "docs/images/power-outages-3.2.1-availability-bottom-margin.png",
@@ -81,6 +83,10 @@ REQUIRED_FILES = (
     "docs/images/power-outages-3.3.0-runtime-arrows-compare.png",
     "docs/images/power-outages-3.3.0-runtime-mobile.png",
     "docs/images/power-outages-3.3.0-runtime-desktop.png",
+    "docs/images/power-outages-3.3.1-layout-editor-halcyon-dark-640.png",
+    "docs/images/power-outages-3.3.1-layout-editor-halcyon-light-390.png",
+    "docs/images/power-outages-3.3.1-layout-editor-ha-default-dark-360.png",
+    "docs/images/power-outages-3.3.1-layout-editor-ha-default-light-1440.png",
     "docs/images/power-outages-3.2.0-availability-halcyon-dark.png",
     "docs/images/power-outages-3.2.0-availability-halcyon-light.png",
     "docs/images/power-outages-3.2.0-availability-hover.png",
@@ -560,7 +566,7 @@ def validate_docs(version: str) -> None:
     assert "Brand icon" in credits and "docs/branding/power-outages-icon.svg" in credits
     tech = (ROOT / "docs" / "TECHNICAL.md").read_text(encoding="utf-8")
     for needle in (
-        "Power Outages **3.3.0**",
+        "Power Outages **3.3.1**",
         "runtime_api.py",
         "runtime_sources.py",
         "notification_settings.py",
@@ -588,8 +594,8 @@ def validate_docs(version: str) -> None:
         "1,740 card renders",
         "24 editor layouts",
         "56 card renders",
-        "1060 assertions",
-        "303 assertions",
+        "1152 assertions",
+        "305 assertions",
         "po-availability-head",
         "po-availability-divider",
         "po-availability-caption",
@@ -612,6 +618,10 @@ def validate_docs(version: str) -> None:
         "runtimeStateStorageKey",
         "padding-block: var(--po-gap)",
         "rotate(180deg)",
+        "data-layout-drag-handle",
+        "moveLayoutOrderByOffset",
+        "reorderLayoutOrderByDrop",
+        "Ukryj/Pokaż",
         "layout: {order: [...], hidden: [...]}",
         "brands.home-assistant.io/marketplace/power_outages/icon.png",
         "**2026.3**",
@@ -661,9 +671,11 @@ def validate_docs(version: str) -> None:
         "## Changes in 3.2.1",
         "## Changes in 3.2.2",
         "## Changes in 3.3.0",
+        "## Changes in 3.3.1",
     ):
         assert section in migration, f"migration guide section: {section}"
-    assert "**3.3.0**" in migration
+    assert "**3.3.1**" in migration
+    assert "**3.3.0**" not in migration
     assert "**3.2.2**" not in migration
     assert "**3.2.1**" not in migration
     assert "**3.2.0**" not in migration
@@ -705,9 +717,9 @@ def validate_docs(version: str) -> None:
         for needle in ("Home Assistant", "SOC"):
             assert needle in notes, f"{language} release notes mention {needle}"
         language_words = (
-            ("Battery backup time", "chevron", "expanded", "collapsed", "per card")
+            ("Visibility and order", "Hide", "Show", "drag", "preview")
             if language == "en"
-            else ("Czasu podtrzymania", "strzałka", "rozwiniętych", "zwiniętych", "każdej karty")
+            else ("Widoczność i kolejność", "Ukryj", "Pokaż", "Przeciąganie", "podgląd")
         )
         for needle in language_words:
             assert needle in notes, f"{language} release notes mention {needle}"
@@ -762,7 +774,7 @@ def main() -> None:
     assert manifest["issue_tracker"] == "https://github.com/marcpst/ha-power-outages/issues"
     assert manifest["integration_type"] == "hub" and manifest["iot_class"] == "local_push"
     version = manifest["version"]
-    assert version == "3.3.0", "manifest version is 3.3.0"
+    assert version == "3.3.1", "manifest version is 3.3.1"
     assert package["version"] == version, "package.json version matches manifest"
     assert hacs.get("name") == "Power Outages" and hacs.get("render_readme") is True
     assert hacs.get("homeassistant") == "2026.10.0", "minimum HA supports local brand assets"
@@ -856,6 +868,8 @@ def main() -> None:
         "docs/release-notes/3.2.2.pl.md",
         "docs/release-notes/3.3.0.en.md",
         "docs/release-notes/3.3.0.pl.md",
+        "docs/release-notes/3.3.1.en.md",
+        "docs/release-notes/3.3.1.pl.md",
     ):
         check_local_markdown_links(markdown)
     for screenshot in (
@@ -943,6 +957,10 @@ def main() -> None:
         "docs/images/power-outages-3.3.0-runtime-arrows-compare.png",
         "docs/images/power-outages-3.3.0-runtime-mobile.png",
         "docs/images/power-outages-3.3.0-runtime-desktop.png",
+        "docs/images/power-outages-3.3.1-layout-editor-halcyon-dark-640.png",
+        "docs/images/power-outages-3.3.1-layout-editor-halcyon-light-390.png",
+        "docs/images/power-outages-3.3.1-layout-editor-ha-default-dark-360.png",
+        "docs/images/power-outages-3.3.1-layout-editor-ha-default-light-1440.png",
     ):
         validate_screenshot(screenshot, min_width=500, min_height=180, min_bytes=10_000)
     for screenshot in (

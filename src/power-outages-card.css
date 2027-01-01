@@ -2186,13 +2186,50 @@ ha-card.po-card {
 }
 .po-layout-editor-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto 72px;
+  grid-template-columns: 36px minmax(0, 1fr) auto 36px 36px;
   align-items: center;
-  gap: calc(10px * var(--halcyon-gap, 1));
+  gap: calc(8px * var(--halcyon-gap, 1));
   min-width: 0;
-  padding: calc(9px * var(--halcyon-pad, 1)) calc(11px * var(--halcyon-pad, 1));
+  padding: calc(8px * var(--halcyon-pad, 1)) calc(10px * var(--halcyon-pad, 1));
+  background: transparent;
 }
 .po-layout-editor-row + .po-layout-editor-row { border-top: var(--po-border-width) solid var(--po-line-soft); }
+.po-layout-editor-row--hidden .po-layout-editor-name { color: var(--po-ink-secondary); }
+.po-layout-editor-row--dragging {
+  opacity: 0.6;
+  background: var(--po-surface-raised);
+}
+.po-layout-editor-row--drop-before { box-shadow: inset 0 2px 0 var(--po-accent); }
+.po-layout-editor-row--drop-after { box-shadow: inset 0 -2px 0 var(--po-accent); }
+.po-layout-drag-handle {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--po-radius-control);
+  background: transparent;
+  color: var(--po-ink-muted);
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.po-layout-drag-handle:hover {
+  background: var(--po-surface-raised);
+  color: var(--po-ink-strong);
+}
+.po-layout-drag-handle:active,
+.po-layout-editor-row--dragging .po-layout-drag-handle { cursor: grabbing; color: var(--po-ink-strong); }
+.po-layout-drag-handle svg,
+.po-layout-move-btn svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
 .po-layout-editor-name {
   min-width: 0;
   color: var(--po-ink);
@@ -2202,24 +2239,45 @@ ha-card.po-card {
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
-.po-layout-visible-input {
-  width: 18px;
-  height: 18px;
-  margin: 0;
-  accent-color: var(--po-on);
+.po-layout-visibility-btn {
+  min-height: 36px;
+  padding: calc(6px * var(--halcyon-pad, 1)) calc(10px * var(--halcyon-pad, 1));
+  white-space: nowrap;
+}
+.po-layout-visibility-btn:active { background: var(--po-surface-pressed); }
+.po-layout-visibility-btn[data-visible="false"] {
+  border-style: dashed;
+  color: var(--po-ink-secondary);
+}
+.po-layout-move-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--po-form-border);
+  border-radius: var(--po-radius-control);
+  background: var(--po-form-bg);
+  color: var(--po-ink-secondary);
+  box-shadow: var(--po-control-shadow);
   cursor: pointer;
 }
-.po-layout-visible-input:focus-visible {
+.po-layout-move-btn:hover:not(:disabled) {
+  background: var(--po-surface-raised);
+  color: var(--po-ink-strong);
+}
+.po-layout-move-btn:active:not(:disabled) { background: var(--po-surface-pressed); }
+.po-layout-move-btn:focus-visible {
   outline: 2px solid var(--po-focus);
   outline-offset: 2px;
-  border-radius: 4px;
 }
-.po-layout-position-select {
-  width: 72px;
-  min-width: 72px;
-  min-height: 36px;
-  padding: calc(6px * var(--halcyon-pad, 1)) calc(8px * var(--halcyon-pad, 1));
-  cursor: pointer;
+.po-layout-move-btn:disabled {
+  color: var(--po-disabled-ink);
+  cursor: not-allowed;
+  opacity: 0.5;
+  box-shadow: none;
 }
 
 @container po-editor (max-width: 560px) {
@@ -2233,8 +2291,8 @@ ha-card.po-card {
 }
 @container po-editor (max-width: 380px) {
   .po-editor { padding: calc(10px * var(--halcyon-pad, 1)); }
-  .po-layout-editor-row { gap: calc(7px * var(--halcyon-gap, 1)); padding: calc(8px * var(--halcyon-pad, 1)) calc(9px * var(--halcyon-pad, 1)); }
-  .po-layout-position-select { width: 62px; min-width: 62px; }
+  .po-layout-editor-row { gap: calc(5px * var(--halcyon-gap, 1)); padding: calc(7px * var(--halcyon-pad, 1)) calc(8px * var(--halcyon-pad, 1)); }
+  .po-layout-visibility-btn { padding: calc(6px * var(--halcyon-pad, 1)) calc(8px * var(--halcyon-pad, 1)); }
   .po-threshold-head { align-items: flex-start; }
   .po-threshold-actions { width: 100%; justify-content: space-between; }
   .po-source-row { grid-template-columns: minmax(0, 1fr); }

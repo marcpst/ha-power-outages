@@ -3,7 +3,7 @@
  * Home Assistant / local fallbacks. Battery runtime is configured per card and
  * calculated by the integration through the dedicated power_outages/runtime_calculate
  * WebSocket operation; this file never implements the runtime formula. */
-const CARD_VERSION = "3.3.0";
+const CARD_VERSION = "3.3.1";
 const CARD_TYPE = "power-outages-card";
 const EDITOR_TYPE = "power-outages-card-editor";
 const STYLE = `/* Power Outages Card — semantic visual layer for Halcyon and plain Home Assistant themes.
@@ -2194,13 +2194,50 @@ ha-card.po-card {
 }
 .po-layout-editor-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto 72px;
+  grid-template-columns: 36px minmax(0, 1fr) auto 36px 36px;
   align-items: center;
-  gap: calc(10px * var(--halcyon-gap, 1));
+  gap: calc(8px * var(--halcyon-gap, 1));
   min-width: 0;
-  padding: calc(9px * var(--halcyon-pad, 1)) calc(11px * var(--halcyon-pad, 1));
+  padding: calc(8px * var(--halcyon-pad, 1)) calc(10px * var(--halcyon-pad, 1));
+  background: transparent;
 }
 .po-layout-editor-row + .po-layout-editor-row { border-top: var(--po-border-width) solid var(--po-line-soft); }
+.po-layout-editor-row--hidden .po-layout-editor-name { color: var(--po-ink-secondary); }
+.po-layout-editor-row--dragging {
+  opacity: 0.6;
+  background: var(--po-surface-raised);
+}
+.po-layout-editor-row--drop-before { box-shadow: inset 0 2px 0 var(--po-accent); }
+.po-layout-editor-row--drop-after { box-shadow: inset 0 -2px 0 var(--po-accent); }
+.po-layout-drag-handle {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--po-radius-control);
+  background: transparent;
+  color: var(--po-ink-muted);
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.po-layout-drag-handle:hover {
+  background: var(--po-surface-raised);
+  color: var(--po-ink-strong);
+}
+.po-layout-drag-handle:active,
+.po-layout-editor-row--dragging .po-layout-drag-handle { cursor: grabbing; color: var(--po-ink-strong); }
+.po-layout-drag-handle svg,
+.po-layout-move-btn svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
 .po-layout-editor-name {
   min-width: 0;
   color: var(--po-ink);
@@ -2210,24 +2247,45 @@ ha-card.po-card {
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
-.po-layout-visible-input {
-  width: 18px;
-  height: 18px;
-  margin: 0;
-  accent-color: var(--po-on);
+.po-layout-visibility-btn {
+  min-height: 36px;
+  padding: calc(6px * var(--halcyon-pad, 1)) calc(10px * var(--halcyon-pad, 1));
+  white-space: nowrap;
+}
+.po-layout-visibility-btn:active { background: var(--po-surface-pressed); }
+.po-layout-visibility-btn[data-visible="false"] {
+  border-style: dashed;
+  color: var(--po-ink-secondary);
+}
+.po-layout-move-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--po-form-border);
+  border-radius: var(--po-radius-control);
+  background: var(--po-form-bg);
+  color: var(--po-ink-secondary);
+  box-shadow: var(--po-control-shadow);
   cursor: pointer;
 }
-.po-layout-visible-input:focus-visible {
+.po-layout-move-btn:hover:not(:disabled) {
+  background: var(--po-surface-raised);
+  color: var(--po-ink-strong);
+}
+.po-layout-move-btn:active:not(:disabled) { background: var(--po-surface-pressed); }
+.po-layout-move-btn:focus-visible {
   outline: 2px solid var(--po-focus);
   outline-offset: 2px;
-  border-radius: 4px;
 }
-.po-layout-position-select {
-  width: 72px;
-  min-width: 72px;
-  min-height: 36px;
-  padding: calc(6px * var(--halcyon-pad, 1)) calc(8px * var(--halcyon-pad, 1));
-  cursor: pointer;
+.po-layout-move-btn:disabled {
+  color: var(--po-disabled-ink);
+  cursor: not-allowed;
+  opacity: 0.5;
+  box-shadow: none;
 }
 
 @container po-editor (max-width: 560px) {
@@ -2241,8 +2299,8 @@ ha-card.po-card {
 }
 @container po-editor (max-width: 380px) {
   .po-editor { padding: calc(10px * var(--halcyon-pad, 1)); }
-  .po-layout-editor-row { gap: calc(7px * var(--halcyon-gap, 1)); padding: calc(8px * var(--halcyon-pad, 1)) calc(9px * var(--halcyon-pad, 1)); }
-  .po-layout-position-select { width: 62px; min-width: 62px; }
+  .po-layout-editor-row { gap: calc(5px * var(--halcyon-gap, 1)); padding: calc(7px * var(--halcyon-pad, 1)) calc(8px * var(--halcyon-pad, 1)); }
+  .po-layout-visibility-btn { padding: calc(6px * var(--halcyon-pad, 1)) calc(8px * var(--halcyon-pad, 1)); }
   .po-threshold-head { align-items: flex-start; }
   .po-threshold-actions { width: 100%; justify-content: space-between; }
   .po-source-row { grid-template-columns: minmax(0, 1fr); }
@@ -2532,9 +2590,12 @@ const STRINGS = {
     editor_show_history_hint: "Show the Recent outages section on the card.",
     editor_compact_hint: "Use a more compact card layout.",
     editor_layout_title: "Visibility and order",
-    editor_layout_hint: "Choose which card elements are visible and their order. A hidden element keeps its saved position.",
-    editor_layout_visible: "Visible",
-    editor_layout_position: "Position",
+    editor_layout_hint: "Manage tile visibility and order. Use the drag handle or Up/Down buttons to reorder; hidden tiles keep their position.",
+    editor_layout_hide: "Hide",
+    editor_layout_show: "Show",
+    editor_layout_move_up: "Move up",
+    editor_layout_move_down: "Move down",
+    editor_layout_drag: "Drag to reorder",
     layout_power_source: "Power source",
     layout_outage_status: "Outage status",
     layout_battery_runtime: "Battery backup time",
@@ -2732,9 +2793,12 @@ const STRINGS = {
     editor_show_history_hint: "Pokazuj sekcję Ostatnie awarie na karcie.",
     editor_compact_hint: "Użyj bardziej zwartego układu karty.",
     editor_layout_title: "Widoczność i kolejność",
-    editor_layout_hint: "Wybierz, które elementy karty są widoczne, i ich kolejność. Ukryty element zachowuje zapamiętaną pozycję.",
-    editor_layout_visible: "Widoczny",
-    editor_layout_position: "Pozycja",
+    editor_layout_hint: "Zarządzaj widocznością i kolejnością kafelków. Użyj uchwytu przeciągania lub przycisków w górę/w dół; ukryty kafelek zachowuje swoją pozycję.",
+    editor_layout_hide: "Ukryj",
+    editor_layout_show: "Pokaż",
+    editor_layout_move_up: "Przesuń w górę",
+    editor_layout_move_down: "Przesuń w dół",
+    editor_layout_drag: "Przeciągnij, aby zmienić kolejność",
     layout_power_source: "Źródło zasilania",
     layout_outage_status: "Awaria zasilania",
     layout_battery_runtime: "Czas podtrzymania",
@@ -2759,6 +2823,9 @@ const MDI_ICONS = {
   "mdi:history": "M13.5,8H12V13L16.28,15.54L17,14.33L13.5,12.25V8M13,3A9,9 0 0,0 4,12H1L4.96,16.03L9,12H6A7,7 0 0,1 13,5A7,7 0 0,1 20,12A7,7 0 0,1 13,19C11.07,19 9.32,18.21 8.06,16.94L6.64,18.36C8.27,20 10.5,21 13,21A9,9 0 0,0 22,12A9,9 0 0,0 13,3",
   "mdi:calendar-clock": "M15,13H16.5V15.82L18.94,17.23L18.19,18.53L15,16.69V13M19,8H5V19H9.67C9.24,18.09 9,17.07 9,16A7,7 0 0,1 16,9C17.07,9 18.09,9.24 19,9.67V8M5,21C3.89,21 3,20.1 3,19V5C3,3.89 3.89,3 5,3H6V1H8V3H16V1H18V3H19A2,2 0 0,1 21,5V11.1C22.24,12.36 23,14.09 23,16A7,7 0 0,1 16,23C14.09,23 12.36,22.24 11.1,21H5M16,11.15A4.85,4.85 0 0,0 11.15,16C11.15,18.68 13.32,20.85 16,20.85A4.85,4.85 0 0,0 20.85,16C20.85,13.32 18.68,11.15 16,11.15Z",
   "mdi:chevron-down": "M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z",
+  "mdi:arrow-up": "M13,20H11V8L5.5,13.5L4.08,12.08L12,4.16L19.92,12.08L18.5,13.5L13,8V20Z",
+  "mdi:arrow-down": "M11,4H13V16L18.5,10.5L19.92,11.92L12,19.84L4.08,11.92L5.5,10.5L11,16V4Z",
+  "mdi:drag": "M7,19H9V21H7V19M11,19H13V21H11V19M15,19H17V21H15V19M7,15H9V17H7V15M11,15H13V17H11V15M15,15H17V17H15V15M7,11H9V13H7V11M11,11H13V13H11V11M15,11H17V13H15V11M7,7H9V9H7V7M11,7H13V9H11V7M15,7H17V9H15V7M7,3H9V5H7V3M11,3H13V5H11V3M15,3H17V5H15V3Z",
   "mdi:close": "M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z",
   "mdi:chart-donut": "M13,2.05V5.08C16.39,5.57 19,8.47 19,12C19,12.9 18.82,13.75 18.5,14.54L21.12,16.07C21.68,14.83 22,13.45 22,12C22,6.82 18.05,2.55 13,2.05M12,19A7,7 0 0,1 5,12C5,8.47 7.61,5.57 11,5.08V2.05C5.94,2.55 2,6.81 2,12A10,10 0 0,0 12,22C15.3,22 18.23,20.39 20.05,17.91L17.45,16.38C16.17,18 14.21,19 12,19Z",
   "mdi:timer-outline": "M12,20A7,7 0 0,1 5,13A7,7 0 0,1 12,6A7,7 0 0,1 19,13A7,7 0 0,1 12,20M19.03,7.39L20.45,5.97C20,5.46 19.55,5 19.04,4.56L17.62,6C16.07,4.74 14.12,4 12,4A9,9 0 0,0 3,13A9,9 0 0,0 12,22C17,22 21,17.97 21,13C21,10.88 20.26,8.93 19.03,7.39M11,14H13V8H11M15,1H9V3H15V1Z",
@@ -2850,6 +2917,33 @@ function reorderLayoutOrder(order, id, newPosition) {
   const target = Math.max(1, Math.min(current.length, Number.isInteger(newPosition) ? newPosition : current.indexOf(id) + 1));
   const without = current.filter((item) => item !== id);
   without.splice(target - 1, 0, id);
+  return without;
+}
+
+function moveLayoutOrderByOffset(order, id, offset) {
+  const current = normalizeLayoutConfig({ order, hidden: [] }).order;
+  const from = current.indexOf(id);
+  const step = Number.isInteger(offset) ? offset : 0;
+  const to = from + step;
+  if (from < 0 || step === 0 || to < 0 || to >= current.length) return current;
+  const next = [...current];
+  const [item] = next.splice(from, 1);
+  next.splice(to, 0, item);
+  return next;
+}
+
+function reorderLayoutOrderByDrop(order, sourceId, targetId, position) {
+  const current = normalizeLayoutConfig({ order, hidden: [] }).order;
+  if (!current.includes(sourceId)) return current;
+  const without = current.filter((item) => item !== sourceId);
+  if (!targetId) {
+    without.push(sourceId);
+    return without;
+  }
+  if (targetId === sourceId || !without.includes(targetId)) return current;
+  const targetIndex = without.indexOf(targetId);
+  const insertIndex = position === "after" ? targetIndex + 1 : targetIndex;
+  without.splice(insertIndex, 0, sourceId);
   return without;
 }
 
@@ -5595,6 +5689,8 @@ class PowerOutagesCardEditor extends HTMLElement {
     this._pendingSaveFlags = {};
     this._settingsStatus = "";
     this._settingsStatusTimer = null;
+    this._layoutDraggingId = "";
+    this._layoutDropTarget = null;
   }
 
   connectedCallback() {
@@ -6293,29 +6389,36 @@ class PowerOutagesCardEditor extends HTMLElement {
   _layoutSectionMarkup(lang) {
     const s = STRINGS[lang] || STRINGS.en;
     const layout = normalizeLayoutConfig(this._config.layout, this._config.show_history !== false);
-    const rows = layout.order.map((id) => {
+    const hidden = new Set(layout.hidden);
+    const lastIndex = layout.order.length - 1;
+    const rows = layout.order.map((id, index) => {
       const label = s[LAYOUT_LABEL_KEYS[id]] || id;
-      const visible = !layout.hidden.includes(id);
-      const position = layout.order.indexOf(id) + 1;
-      const options = layout.order.map((_, index) => `<option value="${index + 1}"${index + 1 === position ? " selected" : ""}>${index + 1}</option>`).join("");
-      const historyAttrs = id === "history"
-        ? ` data-key="show_history" title="${escapeHtml(s.editor_show_history_hint)}"`
-        : "";
-      return `<div class="po-layout-editor-row" data-layout-row="${id}">`
-        + `<span class="po-layout-editor-name">${escapeHtml(label)}</span>`
-        + `<input type="checkbox" class="po-layout-visible-input" id="po-layout-visible-${id}" data-layout-visible="${id}" data-focus-key="layout-visible-${id}"${historyAttrs}${visible ? " checked" : ""} aria-label="${escapeHtml(s.editor_layout_visible)}: ${escapeHtml(label)}">`
-        + `<select class="po-select po-layout-position-select" id="po-layout-position-${id}" data-layout-position="${id}" data-focus-key="layout-position-${id}" aria-label="${escapeHtml(s.editor_layout_position)}: ${escapeHtml(label)}">${options}</select>`
+      const visible = !hidden.has(id);
+      const visibilityAction = visible ? s.editor_layout_hide : s.editor_layout_show;
+      const visibilityLabel = `${visibilityAction}: ${label}`;
+      const upLabel = `${s.editor_layout_move_up}: ${label}`;
+      const downLabel = `${s.editor_layout_move_down}: ${label}`;
+      const dragLabel = `${s.editor_layout_drag}: ${label}`;
+      const visibilityTitle = id === "history" ? s.editor_show_history_hint : visibilityLabel;
+      return `<div class="po-layout-editor-row${visible ? "" : " po-layout-editor-row--hidden"}" data-layout-row="${id}" data-layout-visible-state="${visible ? "visible" : "hidden"}" role="listitem">`
+        + `<span class="po-layout-drag-handle" data-layout-drag-handle="${id}" role="img" aria-label="${escapeHtml(dragLabel)}" title="${escapeHtml(dragLabel)}" draggable="true">${mdiIcon("mdi:drag", "po-layout-drag-icon")}</span>`
+        + `<span class="po-layout-editor-name" id="po-layout-name-${id}">${escapeHtml(label)}</span>`
+        + `<button type="button" class="po-btn po-layout-visibility-btn" data-action="toggle-layout-visibility" data-layout-visible="${id}" data-focus-key="layout-visible-${id}" aria-label="${escapeHtml(visibilityLabel)}" title="${escapeHtml(visibilityTitle)}" data-visible="${visible ? "true" : "false"}">${escapeHtml(visibilityAction)}</button>`
+        + `<button type="button" class="po-layout-move-btn" data-action="move-layout-up" data-layout-move-up="${id}" data-focus-key="layout-move-up-${id}" aria-label="${escapeHtml(upLabel)}" title="${escapeHtml(upLabel)}"${index === 0 ? ' disabled aria-disabled="true"' : ""}>${mdiIcon("mdi:arrow-up", "po-layout-move-icon")}</button>`
+        + `<button type="button" class="po-layout-move-btn" data-action="move-layout-down" data-layout-move-down="${id}" data-focus-key="layout-move-down-${id}" aria-label="${escapeHtml(downLabel)}" title="${escapeHtml(downLabel)}"${index === lastIndex ? ' disabled aria-disabled="true"' : ""}>${mdiIcon("mdi:arrow-down", "po-layout-move-icon")}</button>`
         + "</div>";
     }).join("");
     return `<section class="po-editor-section po-layout-section" data-section="layout" aria-labelledby="po-layout-heading">`
       + `<h3 class="po-editor-section-title" id="po-layout-heading">${escapeHtml(s.editor_layout_title)}</h3>`
       + `<p class="po-field-help po-section-description">${escapeHtml(s.editor_layout_hint)}</p>`
-      + `<div class="po-layout-editor" role="group" aria-labelledby="po-layout-heading">${rows}</div>`
+      + `<div class="po-layout-editor" role="list" aria-labelledby="po-layout-heading">${rows}</div>`
       + "</section>";
   }
 
   _render() {
     if (!this._config) return;
+    this._layoutDraggingId = "";
+    this._layoutDropTarget = null;
     const lang = this._language();
     const s = STRINGS[lang] || STRINGS.en;
     const cfg = this._config;
@@ -6418,11 +6521,24 @@ class PowerOutagesCardEditor extends HTMLElement {
       element.addEventListener("click", (event) => this._onDeleteThreshold(event));
     }
     for (const element of this.shadowRoot.querySelectorAll("[data-layout-visible]")) {
-      if (element.dataset && element.dataset.key) continue;
-      element.addEventListener("change", (event) => this._onLayoutVisibilityChange(event));
+      element.addEventListener("click", (event) => this._onLayoutVisibilityToggle(event));
     }
-    for (const element of this.shadowRoot.querySelectorAll("[data-layout-position]")) {
-      element.addEventListener("change", (event) => this._onLayoutPositionChange(event));
+    for (const element of this.shadowRoot.querySelectorAll("[data-layout-move-up]")) {
+      element.addEventListener("click", (event) => this._onLayoutMoveClick(event, "up"));
+    }
+    for (const element of this.shadowRoot.querySelectorAll("[data-layout-move-down]")) {
+      element.addEventListener("click", (event) => this._onLayoutMoveClick(event, "down"));
+    }
+    for (const element of this.shadowRoot.querySelectorAll("[data-layout-drag-handle]")) {
+      element.addEventListener("dragstart", (event) => this._onLayoutDragStart(event));
+      element.addEventListener("dragend", () => this._onLayoutDragEnd());
+    }
+    const layoutList = this.shadowRoot.querySelector(".po-layout-editor");
+    if (layoutList) {
+      layoutList.addEventListener("dragenter", (event) => this._onLayoutDragOver(event));
+      layoutList.addEventListener("dragover", (event) => this._onLayoutDragOver(event));
+      layoutList.addEventListener("dragleave", (event) => this._onLayoutDragLeave(event));
+      layoutList.addEventListener("drop", (event) => this._onLayoutDrop(event));
     }
   }
 
@@ -6493,41 +6609,202 @@ class PowerOutagesCardEditor extends HTMLElement {
     }
   }
 
-  _onLayoutVisibilityChange(event) {
+  _applyLayoutConfig(layout, focusKey) {
+    if (!this._config) return false;
+    const hiddenSet = new Set(layout.hidden || []);
+    const normalized = normalizeLayoutConfig({ order: layout.order, hidden: [...hiddenSet] });
+    const nextLayout = {
+      order: [...normalized.order],
+      hidden: normalized.order.filter((item) => hiddenSet.has(item)),
+    };
+    const patch = { layout: nextLayout, show_history: !hiddenSet.has("history") };
+    const emitted = this._emitConfiguration({ basePatch: patch });
+    if (!emitted) return false;
+    this._rendered = false;
+    this._render();
+    if (focusKey) {
+      this._restoreFocus({ key: focusKey });
+      const active = this.shadowRoot && this.shadowRoot.activeElement;
+      if (active && active.dataset && active.dataset.focusKey === focusKey) return true;
+      if (focusKey.startsWith("layout-move-up-")) {
+        this._restoreFocus({ key: focusKey.replace("layout-move-up-", "layout-move-down-") });
+      } else if (focusKey.startsWith("layout-move-down-")) {
+        this._restoreFocus({ key: focusKey.replace("layout-move-down-", "layout-move-up-") });
+      }
+    }
+    return true;
+  }
+
+  _onLayoutVisibilityToggle(event) {
     if (!this._config) return;
     const target = event.currentTarget;
     const id = target && target.dataset ? target.dataset.layoutVisible : "";
     if (!LAYOUT_IDS.includes(id)) return;
     const layout = normalizeLayoutConfig(this._config.layout, this._config.show_history !== false);
     const hidden = new Set(layout.hidden);
-    if (target.checked) hidden.delete(id);
+    if (hidden.has(id)) hidden.delete(id);
     else hidden.add(id);
-    const nextLayout = {
-      order: [...layout.order],
-      hidden: layout.order.filter((item) => hidden.has(item)),
-    };
-    const patch = { layout: nextLayout };
-    if (id === "history") patch.show_history = !hidden.has("history");
-    const emitted = this._emitConfiguration({ basePatch: patch });
-    if (!emitted) return;
-    this._rendered = false;
-    this._render();
+    const focusKey = target && target.dataset && target.dataset.focusKey
+      ? target.dataset.focusKey
+      : `layout-visible-${id}`;
+    this._applyLayoutConfig({ order: [...layout.order], hidden: layout.order.filter((item) => hidden.has(item)) }, focusKey);
   }
 
-  _onLayoutPositionChange(event) {
-    if (!this._config) return;
+  _onLayoutMoveClick(event, direction) {
+    if (!this._config || (direction !== "up" && direction !== "down")) return;
     const target = event.currentTarget;
-    const id = target && target.dataset ? target.dataset.layoutPosition : "";
+    const dataset = target && target.dataset ? target.dataset : {};
+    const id = direction === "up" ? dataset.layoutMoveUp : dataset.layoutMoveDown;
     if (!LAYOUT_IDS.includes(id)) return;
-    const rawPosition = target && target.value !== undefined ? Number.parseInt(target.value, 10) : NaN;
     const layout = normalizeLayoutConfig(this._config.layout, this._config.show_history !== false);
-    const order = reorderLayoutOrder(layout.order, id, rawPosition);
-    const emitted = this._emitConfiguration({
-      basePatch: { layout: { order, hidden: [...layout.hidden] } },
-    });
-    if (!emitted) return;
-    this._rendered = false;
-    this._render();
+    const from = layout.order.indexOf(id);
+    const to = from + (direction === "up" ? -1 : 1);
+    if (from < 0 || to < 0 || to >= layout.order.length) return;
+    const order = moveLayoutOrderByOffset(layout.order, id, direction === "up" ? -1 : 1);
+    if (JSON.stringify(order) === JSON.stringify(layout.order)) return;
+    const focusKey = direction === "up" ? `layout-move-up-${id}` : `layout-move-down-${id}`;
+    this._applyLayoutConfig({ order, hidden: [...layout.hidden] }, focusKey);
+  }
+
+  _layoutRowForNode(node) {
+    let current = node || null;
+    while (current) {
+      if (typeof current.getAttribute === "function" && current.getAttribute("data-layout-row")) return current;
+      current = current.parentNode || current.parentElement || null;
+    }
+    return null;
+  }
+
+  _layoutList() {
+    return this.shadowRoot ? this.shadowRoot.querySelector(".po-layout-editor") : null;
+  }
+
+  _setLayoutRowClass(row, name, enabled) {
+    if (!row || !row.classList) return;
+    if (typeof row.classList.toggle === "function") row.classList.toggle(name, Boolean(enabled));
+    else if (enabled && typeof row.classList.add === "function") row.classList.add(name);
+    else if (!enabled && typeof row.classList.remove === "function") row.classList.remove(name);
+  }
+
+  _setLayoutDropTarget(drop) {
+    const source = this._layoutDraggingId;
+    this._layoutDropTarget = drop && drop.id && drop.id !== source ? drop : null;
+    const list = this._layoutList();
+    const rows = list && list.querySelectorAll ? [...list.querySelectorAll("[data-layout-row]")] : [];
+    for (const row of rows) {
+      const id = row && typeof row.getAttribute === "function" ? row.getAttribute("data-layout-row") || "" : "";
+      const active = Boolean(this._layoutDropTarget && this._layoutDropTarget.id === id);
+      this._setLayoutRowClass(row, "po-layout-editor-row--drop-before", active && this._layoutDropTarget.position === "before");
+      this._setLayoutRowClass(row, "po-layout-editor-row--drop-after", active && this._layoutDropTarget.position === "after");
+      if (active && typeof row.setAttribute === "function") row.setAttribute("data-drop-position", this._layoutDropTarget.position);
+      else if (typeof row.removeAttribute === "function") row.removeAttribute("data-drop-position");
+    }
+  }
+
+  _clearLayoutDrag() {
+    const list = this._layoutList();
+    const rows = list && list.querySelectorAll ? [...list.querySelectorAll("[data-layout-row]")] : [];
+    for (const row of rows) {
+      this._setLayoutRowClass(row, "po-layout-editor-row--dragging", false);
+      this._setLayoutRowClass(row, "po-layout-editor-row--drop-before", false);
+      this._setLayoutRowClass(row, "po-layout-editor-row--drop-after", false);
+      if (typeof row.removeAttribute === "function") {
+        row.removeAttribute("data-drop-position");
+        row.removeAttribute("data-dragging");
+      }
+    }
+    this._layoutDraggingId = "";
+    this._layoutDropTarget = null;
+  }
+
+  _onLayoutDragStart(event) {
+    const handle = event && event.currentTarget;
+    const row = typeof handle !== "undefined" ? this._layoutRowForNode(handle) : null;
+    const id = row && typeof row.getAttribute === "function" ? row.getAttribute("data-layout-row") || "" : "";
+    if (!LAYOUT_IDS.includes(id)) {
+      if (event && typeof event.preventDefault === "function") event.preventDefault();
+      return;
+    }
+    this._layoutDraggingId = id;
+    this._layoutDropTarget = null;
+    if (event && event.dataTransfer) {
+      try {
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", id);
+      } catch (error) {
+        /* drag data is optional for pointer-based reordering */
+      }
+    }
+    this._setLayoutRowClass(row, "po-layout-editor-row--dragging", true);
+    if (typeof row.setAttribute === "function") row.setAttribute("data-dragging", "true");
+  }
+
+  _layoutDropForEvent(event) {
+    const list = this._layoutList();
+    if (!list || !event) return null;
+    const source = this._layoutDraggingId;
+    const targetRow = this._layoutRowForNode(event.target);
+    const rows = list.querySelectorAll ? [...list.querySelectorAll("[data-layout-row]")] : [];
+    let row = targetRow && rows.includes(targetRow) ? targetRow : null;
+    const clientY = typeof event.clientY === "number" ? event.clientY : null;
+    if (!row && clientY !== null) {
+      for (const candidate of rows) {
+        const rect = typeof candidate.getBoundingClientRect === "function" ? candidate.getBoundingClientRect() : null;
+        if (rect && clientY >= rect.top && clientY <= rect.bottom) {
+          row = candidate;
+          break;
+        }
+      }
+    }
+    if (row) {
+      const id = typeof row.getAttribute === "function" ? row.getAttribute("data-layout-row") || "" : "";
+      if (!LAYOUT_IDS.includes(id) || id === source) return null;
+      const rect = typeof row.getBoundingClientRect === "function" ? row.getBoundingClientRect() : null;
+      const position = rect && clientY !== null && clientY >= rect.top + rect.height / 2 ? "after" : "before";
+      return { id, position };
+    }
+    if (rows.length && clientY !== null) {
+      const firstRect = typeof rows[0].getBoundingClientRect === "function" ? rows[0].getBoundingClientRect() : null;
+      if (firstRect && clientY < firstRect.top) {
+        const firstId = typeof rows[0].getAttribute === "function" ? rows[0].getAttribute("data-layout-row") || "" : "";
+        if (firstId && firstId !== source) return { id: firstId, position: "before" };
+      }
+    }
+    return { id: "", position: "end" };
+  }
+
+  _onLayoutDragOver(event) {
+    if (!this._layoutDraggingId || !event) return;
+    if (typeof event.preventDefault === "function") event.preventDefault();
+    if (event.dataTransfer) {
+      try { event.dataTransfer.dropEffect = "move"; } catch (error) {}
+    }
+    this._setLayoutDropTarget(this._layoutDropForEvent(event));
+  }
+
+  _onLayoutDragLeave(event) {
+    if (!this._layoutDraggingId || !event) return;
+    const list = this._layoutList();
+    const related = event.relatedTarget;
+    if (list && related && typeof list.contains === "function" && list.contains(related)) return;
+    if (related && list && typeof list.contains === "function" && !list.contains(related)) this._setLayoutDropTarget(null);
+  }
+
+  _onLayoutDrop(event) {
+    if (!this._layoutDraggingId || !event) return;
+    if (typeof event.preventDefault === "function") event.preventDefault();
+    const source = this._layoutDraggingId;
+    const drop = this._layoutDropForEvent(event);
+    this._clearLayoutDrag();
+    if (!drop || !LAYOUT_IDS.includes(source)) return;
+    const layout = normalizeLayoutConfig(this._config.layout, this._config.show_history !== false);
+    const order = reorderLayoutOrderByDrop(layout.order, source, drop.id, drop.position);
+    if (JSON.stringify(order) === JSON.stringify(layout.order)) return;
+    this._applyLayoutConfig({ order, hidden: [...layout.hidden] }, null);
+  }
+
+  _onLayoutDragEnd() {
+    this._clearLayoutDrag();
   }
 
   _onChange(event) {
@@ -6919,6 +7196,8 @@ const INTERNALS = {
   runtimeStateStorageKey,
   readPersistedRuntimeExpanded,
   writePersistedRuntimeExpanded,
+  moveLayoutOrderByOffset,
+  reorderLayoutOrderByDrop,
   clampPercent,
   AVAILABILITY_RING_RADII,
   AVAILABILITY_RING_STROKE_WIDTH,

@@ -1953,15 +1953,54 @@ METRICS_JS = r"""
       notificationTitle: root.querySelector('[data-notify-entry="outage"][data-notify-field="title"]')?.value || "",
       notificationErrorTexts: [...root.querySelectorAll(".po-field-error")].map(textOf),
       emptyThresholdText: textOf(root.querySelector(".po-notify-empty")),
-      layoutRows: [...root.querySelectorAll(".po-layout-editor-row")].map((row) => ({
-        id: row.getAttribute("data-layout-row") || "",
-        name: textOf(row.querySelector(".po-layout-editor-name")),
-        checked: row.querySelector("[data-layout-visible]")?.checked || false,
-        position: row.querySelector("[data-layout-position]")?.value || "",
-        rect: rectOf(row),
-        checkboxRect: rectOf(row.querySelector("[data-layout-visible]")),
-        selectRect: rectOf(row.querySelector("[data-layout-position]")),
-      })),
+      layoutRows: [...root.querySelectorAll(".po-layout-editor-row")].map((row) => {
+        const handle = row.querySelector("[data-layout-drag-handle]");
+        const name = row.querySelector(".po-layout-editor-name");
+        const visibility = row.querySelector("[data-layout-visible]");
+        const up = row.querySelector("[data-layout-move-up]");
+        const down = row.querySelector("[data-layout-move-down]");
+        return {
+          id: row.getAttribute("data-layout-row") || "",
+          visibleState: row.getAttribute("data-layout-visible-state") || "",
+          hiddenClass: row.classList.contains("po-layout-editor-row--hidden"),
+          role: row.getAttribute("role") || "",
+          name: textOf(name),
+          nameId: name ? name.id : "",
+          visibilityText: textOf(visibility),
+          visibilityAria: visibility ? visibility.getAttribute("aria-label") || "" : "",
+          visibilityTitle: visibility ? visibility.getAttribute("title") || "" : "",
+          visibilityDataVisible: visibility ? visibility.getAttribute("data-visible") || "" : "",
+          visibilityFocusKey: visibility ? visibility.getAttribute("data-focus-key") || "" : "",
+          visibilityDisabled: Boolean(visibility && visibility.disabled),
+          visibilityType: visibility ? visibility.getAttribute("type") || "" : "",
+          handleRole: handle ? handle.getAttribute("role") || "" : "",
+          handleAria: handle ? handle.getAttribute("aria-label") || "" : "",
+          handleTitle: handle ? handle.getAttribute("title") || "" : "",
+          handleDraggable: handle ? handle.getAttribute("draggable") || "" : "",
+          handleTag: handle ? handle.tagName.toLowerCase() : "",
+          handleIcon: handle && handle.querySelector("svg") ? handle.querySelector("svg").getAttribute("data-icon") || "" : "",
+          handleCursor: handle ? getComputedStyle(handle).cursor : "",
+          handleUserSelect: handle ? getComputedStyle(handle).userSelect : "",
+          upAria: up ? up.getAttribute("aria-label") || "" : "",
+          upTitle: up ? up.getAttribute("title") || "" : "",
+          upDisabled: Boolean(up && up.disabled),
+          upDisabledAttr: up ? up.getAttribute("aria-disabled") || "" : "",
+          upFocusKey: up ? up.getAttribute("data-focus-key") || "" : "",
+          upIcon: up && up.querySelector("svg") ? up.querySelector("svg").getAttribute("data-icon") || "" : "",
+          downAria: down ? down.getAttribute("aria-label") || "" : "",
+          downTitle: down ? down.getAttribute("title") || "" : "",
+          downDisabled: Boolean(down && down.disabled),
+          downDisabledAttr: down ? down.getAttribute("aria-disabled") || "" : "",
+          downFocusKey: down ? down.getAttribute("data-focus-key") || "" : "",
+          downIcon: down && down.querySelector("svg") ? down.querySelector("svg").getAttribute("data-icon") || "" : "",
+          rect: rectOf(row),
+          handleRect: rectOf(handle),
+          nameRect: rectOf(name),
+          visibilityRect: rectOf(visibility),
+          upRect: rectOf(up),
+          downRect: rectOf(down),
+        };
+      }),
       layoutSectionStyle: styleOf(root.querySelector('[data-section="layout"]'), ["backgroundColor", "borderTopColor", "borderTopLeftRadius"]),
       config: editor.getConfig(),
       calls: clone(editorCalls),
@@ -2269,6 +2308,57 @@ METRICS_JS = r"""
   }
   function readRuntime() { return runtimeSnapshot(card.shadowRoot); }
   function clickRuntimeToggle() { const t = card.shadowRoot.querySelector(".po-runtime-toggle"); if (t) t.click(); }
+  let layoutKeyboardEditor = null;
+  function layoutKeyboardState() {
+    const editor = layoutKeyboardEditor;
+    const root = editor.shadowRoot;
+    const active = root.activeElement;
+    const cs = active ? getComputedStyle(active) : null;
+    const rows = editorSnapshot(editor).layoutRows;
+    return {
+      config: editor.getConfig(),
+      rows,
+      disabledFirstUp: rows[0] ? rows[0].upDisabled : null,
+      disabledLastDown: rows[rows.length - 1] ? rows[rows.length - 1].downDisabled : null,
+      active: active ? {
+        tag: active.tagName.toLowerCase(),
+        focusKey: active.dataset ? active.dataset.focusKey || "" : "",
+        ariaLabel: active.getAttribute ? active.getAttribute("aria-label") || "" : "",
+        text: textOf(active),
+        disabled: Boolean(active.disabled),
+        focusVisible: typeof active.matches === "function" ? active.matches(":focus-visible") : false,
+        outlineStyle: cs ? cs.outlineStyle : "",
+        outlineWidth: cs ? cs.outlineWidth : "",
+        outlineOffset: cs ? cs.outlineOffset : "",
+        outlineColor: cs ? cs.outlineColor : "",
+      } : null,
+    };
+  }
+  async function prepareLayoutKeyboard(profileName, width) {
+    if (layoutKeyboardEditor) {
+      layoutKeyboardEditor._clearEditorTimers();
+      editorStage.innerHTML = "";
+      layoutKeyboardEditor = null;
+    }
+    applyProfile(profileName || "halcyon-modern-dark");
+    const editor = await createEditor(editorBaseConfig, width || 390);
+    editor._clearEditorTimers();
+    layoutKeyboardEditor = editor;
+    const visibility = editor.shadowRoot.querySelector('[data-layout-visible="availability"]');
+    if (!visibility) throw new Error("layout keyboard visibility button missing");
+    visibility.focus();
+    await frames();
+    return layoutKeyboardState();
+  }
+  async function focusLayoutControl(selector) {
+    if (!layoutKeyboardEditor) throw new Error("layout keyboard editor missing");
+    const target = layoutKeyboardEditor.shadowRoot.querySelector(selector);
+    if (!target) throw new Error(`layout keyboard control missing ${selector}`);
+    target.focus();
+    await frames();
+    return layoutKeyboardState();
+  }
+  function readLayoutKeyboardState() { return layoutKeyboardState(); }
   function readReducedMotionRule() {
     const style = card.shadowRoot.querySelector("style");
     const text = style ? style.textContent : "";
@@ -2427,6 +2517,16 @@ METRICS_JS = r"""
       }
       editorCalls = [];
       const editor = await createEditor(config, spec.width || 760);
+      if (spec.layoutToggle) {
+        for (const id of spec.layoutToggle) {
+          const toggle = editor.shadowRoot.querySelector(`[data-layout-visible="${id}"]`);
+          if (toggle) {
+            toggle.click();
+            await frames();
+            await frames();
+          }
+        }
+      }
       if (spec.isolateSelector) {
         const isolate = document.createElement("style");
         isolate.textContent = `.po-editor{padding:0 !important;max-width:none !important}.po-editor > *:not(${spec.isolateSelector}){display:none !important}`;
@@ -3061,6 +3161,9 @@ METRICS_JS = r"""
     prepareRuntimeKeyboard,
     readRuntime,
     clickRuntimeToggle,
+    prepareLayoutKeyboard,
+    focusLayoutControl,
+    readLayoutKeyboardState,
     readReducedMotionRule,
     prepareScreenshot,
     preparePersistencePage,
@@ -3141,18 +3244,15 @@ METRICS_JS = r"""
     const editor = await createEditor(editorBaseConfig, 760);
     const root = editor.shadowRoot;
     const before = editorSnapshot(editor);
-    const availability = root.querySelector('[data-layout-visible="availability"]');
-    fireChange(availability, undefined, false);
+    root.querySelector('[data-layout-visible="availability"]').click();
     await frames();
     const hidden = editorSnapshot(editor);
-    const position = root.querySelector('[data-layout-position="battery_runtime"]');
-    fireChange(position, "1");
+    root.querySelector('[data-layout-move-up="battery_runtime"]').click();
     await frames();
     const moved = editorSnapshot(editor);
-    const restored = root.querySelector('[data-layout-visible="availability"]');
-    fireChange(restored, undefined, true);
+    root.querySelector('[data-layout-visible="availability"]').click();
     await frames();
-    const restoredSnapshot = editorSnapshot(editor);
+    const restored = editorSnapshot(editor);
     const config = editor.getConfig();
     const reopened = await createEditor(config, 760);
     const reopenedSnapshot = editorSnapshot(reopened);
@@ -3160,8 +3260,296 @@ METRICS_JS = r"""
     reopened._clearEditorTimers();
     return {
       layouts,
-      workflow: { before, hidden, moved, restored: restoredSnapshot, config, reopened: reopenedSnapshot },
+      workflow: { before, hidden, moved, restored, config, reopened: reopenedSnapshot },
     };
+  }
+
+  function cardLayoutSnapshot(cardEl) {
+    const root = cardEl.shadowRoot;
+    const layoutEl = root.querySelector(".po-layout");
+    const elements = [...root.querySelectorAll(".po-layout > .po-element")];
+    return {
+      orderAttr: layoutEl ? layoutEl.getAttribute("data-layout-order") || "" : "",
+      roles: elements.map((el) => el.getAttribute("data-role") || ""),
+      count: elements.length,
+      hasRuntime: Boolean(root.querySelector('[data-role="battery-runtime"]')),
+      hasHistory: Boolean(root.querySelector('[data-role="history"]')),
+      hasAvailability: Boolean(root.querySelector('[data-role="availability"]')),
+      hasStatistics: Boolean(root.querySelector('[data-role="statistics"]')),
+      config: cardEl.getConfig(),
+    };
+  }
+
+  async function attachLayoutPreview(editor, profile) {
+    applyProfile(profile);
+    const holder = document.createElement("div");
+    holder.setAttribute("data-layout-preview-holder", "");
+    holder.style.cssText = "display:none;width:640px;max-width:100%;";
+    const preview = document.createElement("power-outages-card");
+    preview.setAttribute("data-layout-preview-card", "");
+    holder.appendChild(preview);
+    document.body.appendChild(holder);
+    const scenario = scenarios.runtime_ok;
+    preview.setConfig(clone(editor.getConfig()));
+    preview.hass = cardHass(scenario);
+    preview._clearRuntimeTimers();
+    preview._runtimeRequestSeq += 1;
+    preview._requestRuntime(preview._runtimeRequestSeq);
+    await Promise.resolve();
+    await Promise.resolve();
+    await frames();
+    let updates = 0;
+    editor.addEventListener("config-changed", (event) => {
+      updates += 1;
+      preview._clearRuntimeTimers();
+      preview.setConfig(clone(event.detail.config));
+      preview.hass = cardHass(scenario);
+    });
+    return { preview, holder, updates: () => updates };
+  }
+
+  function layoutDragEvent(type, dataTransfer, clientY) {
+    try {
+      return new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer, clientY });
+    } catch (error) {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      try {
+        Object.defineProperty(event, "dataTransfer", { value: dataTransfer });
+        Object.defineProperty(event, "clientY", { value: clientY });
+      } catch (inner) {}
+      return event;
+    }
+  }
+
+  function layoutFocusSnapshot(editor, selector) {
+    const el = editor.shadowRoot.querySelector(selector);
+    if (!el) return { error: `missing ${selector}` };
+    el.focus();
+    const cs = getComputedStyle(el);
+    return {
+      selector,
+      focused: editor.shadowRoot.activeElement === el,
+      focusVisible: typeof el.matches === "function" ? el.matches(":focus-visible") : false,
+      outlineStyle: cs.outlineStyle,
+      outlineWidth: cs.outlineWidth,
+      outlineOffset: cs.outlineOffset,
+      outlineColor: cs.outlineColor,
+      color: cs.color,
+      backgroundColor: cs.backgroundColor,
+    };
+  }
+
+  function layoutEditorVisualSnapshot(editor, profile, width) {
+    const root = editor.shadowRoot;
+    const inner = root.querySelector(".po-editor");
+    const innerRect = inner ? inner.getBoundingClientRect() : editor.getBoundingClientRect();
+    const overflow = [];
+    const clipped = [];
+    for (const el of allElements(root)) {
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) continue;
+      const cs = getComputedStyle(el);
+      if (cs.display === "none" || cs.visibility === "hidden") continue;
+      if (r.right > innerRect.right + 1.5 || r.left < innerRect.left - 1.5) {
+        if (overflow.length < 20) overflow.push({ cls: String(el.className || el.tagName), left: Math.round(r.left * 10) / 10, right: Math.round(r.right * 10) / 10, text: snippet(el) });
+      }
+      if (["INPUT", "SELECT", "TEXTAREA", "SVG", "PATH", "OPTION", "DATALIST", "HA-ENTITY-PICKER"].includes(el.tagName)) continue;
+      const hiddenX = ["hidden", "clip"].includes(cs.overflowX);
+      const hiddenY = ["hidden", "clip"].includes(cs.overflowY);
+      if ((hiddenX && el.scrollWidth > el.clientWidth + 1.5) || (hiddenY && el.scrollHeight > el.clientHeight + 1.5)) {
+        if (clipped.length < 20) clipped.push({ cls: String(el.className || el.tagName), text: snippet(el) });
+      }
+    }
+    const rows = [...root.querySelectorAll(".po-layout-editor-row")];
+    const firstRow = rows[0];
+    const firstUpDisabled = rows[0] ? rows[0].querySelector("[data-layout-move-up]") : null;
+    const disabledStyle = firstUpDisabled ? getComputedStyle(firstUpDisabled) : null;
+    const firstVisibility = rows[0] ? rows[0].querySelector("[data-layout-visible]") : null;
+    const visibilityStyle = firstVisibility ? getComputedStyle(firstVisibility) : null;
+    const firstDown = rows[0] ? rows[0].querySelector("[data-layout-move-down]") : null;
+    const moveStyle = firstDown ? getComputedStyle(firstDown) : null;
+    const firstHandle = rows[0] ? rows[0].querySelector("[data-layout-drag-handle]") : null;
+    const handleStyle = firstHandle ? getComputedStyle(firstHandle) : null;
+    const visibilityFocus = layoutFocusSnapshot(editor, '[data-layout-visible="power_source"]');
+    const moveFocus = layoutFocusSnapshot(editor, '[data-layout-move-down="power_source"]');
+    if (editor.shadowRoot.activeElement && typeof editor.shadowRoot.activeElement.blur === "function") editor.shadowRoot.activeElement.blur();
+    return {
+      profile,
+      width,
+      editorWidth: innerRect.width,
+      hostWidth: editor.getBoundingClientRect().width,
+      stageWidth: editorStage.getBoundingClientRect().width,
+      overflow,
+      clipped,
+      documentOverflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+      snapshot: editorSnapshot(editor),
+      visibilityFocus,
+      moveFocus,
+      styles: {
+        rowGrid: firstRow ? getComputedStyle(firstRow).gridTemplateColumns : "",
+        rowGap: firstRow ? getComputedStyle(firstRow).gap : "",
+        handleCursor: handleStyle ? handleStyle.cursor : "",
+        handleUserSelect: handleStyle ? handleStyle.userSelect || handleStyle.webkitUserSelect : "",
+        handleWidth: handleStyle ? handleStyle.width : "",
+        handleHeight: handleStyle ? handleStyle.height : "",
+        visibilityColor: visibilityStyle ? visibilityStyle.color : "",
+        visibilityBackground: visibilityStyle ? visibilityStyle.backgroundColor : "",
+        visibilityRadius: visibilityStyle ? visibilityStyle.borderRadius : "",
+        visibilityMinHeight: visibilityStyle ? visibilityStyle.minHeight : "",
+        moveColor: moveStyle ? moveStyle.color : "",
+        moveBackground: moveStyle ? moveStyle.backgroundColor : "",
+        moveWidth: moveStyle ? moveStyle.width : "",
+        moveHeight: moveStyle ? moveStyle.height : "",
+        moveRadius: moveStyle ? moveStyle.borderRadius : "",
+        disabledColor: disabledStyle ? disabledStyle.color : "",
+        disabledOpacity: disabledStyle ? disabledStyle.opacity : "",
+        disabledCursor: disabledStyle ? disabledStyle.cursor : "",
+      },
+    };
+  }
+
+  async function runLayoutEditorWorkflow() {
+    applyProfile("halcyon-modern-dark");
+    const editor = await createEditor(editorBaseConfig, 760);
+    editor._clearEditorTimers();
+    const previewCtx = await attachLayoutPreview(editor, "halcyon-modern-dark");
+    const preview = previewCtx.preview;
+    const snap = () => ({
+      config: editor.getConfig(),
+      rows: editorSnapshot(editor).layoutRows,
+      preview: cardLayoutSnapshot(preview),
+      previewUpdates: previewCtx.updates(),
+    });
+    const click = async (selector) => {
+      const el = editor.shadowRoot.querySelector(selector);
+      if (!el) throw new Error(`missing layout control ${selector}`);
+      el.click();
+      await frames();
+      await frames();
+      return snap();
+    };
+    const drag = async (sourceId, targetId, position) => {
+      const handle = editor.shadowRoot.querySelector(`[data-layout-drag-handle="${sourceId}"]`);
+      const targetRow = editor.shadowRoot.querySelector(`.po-layout-editor-row[data-layout-row="${targetId}"]`);
+      if (!handle || !targetRow) throw new Error(`missing drag elements ${sourceId}->${targetId}`);
+      const sourceRow = editor.shadowRoot.querySelector(`.po-layout-editor-row[data-layout-row="${sourceId}"]`);
+      const rect = targetRow.getBoundingClientRect();
+      const clientY = position === "after" ? rect.top + rect.height * 0.8 : rect.top + rect.height * 0.2;
+      const dataTransfer = typeof DataTransfer === "function" ? new DataTransfer() : { data: {}, setData(type, value) { this.data[type] = value; }, getData(type) { return this.data[type] || ""; } };
+      const startEvent = layoutDragEvent("dragstart", dataTransfer, rect.top);
+      handle.dispatchEvent(startEvent);
+      await frames();
+      const dragging = {
+        rowClass: sourceRow.className,
+        opacity: getComputedStyle(sourceRow).opacity,
+        dataTransferId: dataTransfer.getData ? dataTransfer.getData("text/plain") : "",
+        editorDraggingId: editor._layoutDraggingId,
+      };
+      targetRow.dispatchEvent(layoutDragEvent("dragenter", dataTransfer, clientY));
+      const overEvent = layoutDragEvent("dragover", dataTransfer, clientY);
+      targetRow.dispatchEvent(overEvent);
+      await frames();
+      const over = {
+        prevented: overEvent.defaultPrevented,
+        dropPosition: targetRow.getAttribute("data-drop-position") || "",
+        className: targetRow.className,
+        boxShadow: getComputedStyle(targetRow).boxShadow,
+        dropTarget: editor._layoutDropTarget ? { id: editor._layoutDropTarget.id, position: editor._layoutDropTarget.position } : null,
+        dataTransferEffect: dataTransfer.dropEffect || "",
+      };
+      const dropEvent = layoutDragEvent("drop", dataTransfer, clientY);
+      targetRow.dispatchEvent(dropEvent);
+      await frames();
+      await frames();
+      const activeRows = [...editor.shadowRoot.querySelectorAll(".po-layout-editor-row")];
+      const after = {
+        dropPrevented: dropEvent.defaultPrevented,
+        draggingId: editor._layoutDraggingId,
+        dropTarget: editor._layoutDropTarget,
+        draggingRows: activeRows.filter((r) => r.classList.contains("po-layout-editor-row--dragging")).length,
+        dropRows: activeRows.filter((r) => r.classList.contains("po-layout-editor-row--drop-before") || r.classList.contains("po-layout-editor-row--drop-after") || r.getAttribute("data-drop-position")).length,
+        dropPositionAttrs: activeRows.filter((r) => r.getAttribute("data-drop-position")).length,
+      };
+      return { dragging, over, after, state: snap() };
+    };
+
+    const initial = snap();
+    const hiddenAvailability = await click('[data-layout-visible="availability"]');
+    const shownAvailability = await click('[data-layout-visible="availability"]');
+    const movedUp = await click('[data-layout-move-up="statistics"]');
+    const movedDown = await click('[data-layout-move-down="statistics"]');
+    const boundaryUp = await click('[data-layout-move-up="power_source"]');
+    const boundaryDown = await click('[data-layout-move-down="statistics"]');
+    const hiddenHistory = await click('[data-layout-visible="history"]');
+    const shownHistory = await click('[data-layout-visible="history"]');
+    const hiddenRuntime = await click('[data-layout-visible="battery_runtime"]');
+    const dragHiddenToStart = await drag("battery_runtime", "power_source", "before");
+    const dragToEnd = await drag("outage_status", "statistics", "after");
+    const dragBetween = await drag("availability", "history", "before");
+    const shownRuntimeAfterDrag = await click('[data-layout-visible="battery_runtime"]');
+    const savedConfig = editor.getConfig();
+
+    const reopened = await createEditor(savedConfig, 760);
+    const reopenedSnapshot = editorSnapshot(reopened);
+    reopened._clearEditorTimers();
+    const realHolder = document.createElement("div");
+    realHolder.setAttribute("data-layout-real-holder", "");
+    realHolder.style.cssText = "display:none;width:640px;max-width:100%;";
+    const realCard = document.createElement("power-outages-card");
+    realHolder.appendChild(realCard);
+    document.body.appendChild(realHolder);
+    realCard.setConfig(clone(savedConfig));
+    realCard.hass = cardHass(scenarios.runtime_ok);
+    realCard._clearRuntimeTimers();
+    realCard._runtimeRequestSeq += 1;
+    realCard._requestRuntime(realCard._runtimeRequestSeq);
+    await Promise.resolve();
+    await Promise.resolve();
+    await frames();
+    const real = cardLayoutSnapshot(realCard);
+    realCard._clearRuntimeTimers();
+    realCard.disconnectedCallback();
+    realHolder.remove();
+    preview._clearRuntimeTimers();
+    preview.disconnectedCallback();
+    previewCtx.holder.remove();
+    editor._clearEditorTimers();
+    editorStage.innerHTML = "";
+    return {
+      initial,
+      hiddenAvailability,
+      shownAvailability,
+      movedUp,
+      movedDown,
+      boundaryUp,
+      boundaryDown,
+      hiddenHistory,
+      shownHistory,
+      hiddenRuntime,
+      dragHiddenToStart,
+      dragToEnd,
+      dragBetween,
+      shownRuntimeAfterDrag,
+      savedConfig,
+      reopened: reopenedSnapshot,
+      real,
+    };
+  }
+
+  async function runLayoutEditorChecks() {
+    const matrix = [];
+    for (const profile of keyProfiles) {
+      for (const width of [360, 390, 640, 1440]) {
+        applyProfile(profile);
+        editorStage.innerHTML = "";
+        const editor = await createEditor(editorBaseConfig, width);
+        matrix.push(layoutEditorVisualSnapshot(editor, profile, width));
+        editor._clearEditorTimers();
+        editorStage.innerHTML = "";
+      }
+    }
+    const workflow = await runLayoutEditorWorkflow();
+    return { matrix, workflow };
   }
 
   async function runRuntimeDetailChecks() {
@@ -3239,8 +3627,9 @@ METRICS_JS = r"""
         }
       }
       const targetedEditor = await runTargetedChecks();
+      const layoutEditor = await runLayoutEditorChecks();
       const runtimeDetails = await runRuntimeDetailChecks();
-      return { records, targetedEditor, runtimeDetails, reducedMotionRule: readReducedMotionRule(), errors };
+      return { records, targetedEditor, layoutEditor, runtimeDetails, reducedMotionRule: readReducedMotionRule(), errors };
     }
     const records = [];
     const scenarioNames = Object.keys(scenarios);
@@ -3437,6 +3826,35 @@ def _exercise_runtime_keyboard(client, profile: str, width: int) -> dict:
                 {"script": "return window.__PO_TEST_HOOK__.readRuntime();", "args": []},
             )
         )
+    return result
+
+
+def _exercise_layout_keyboard(client) -> dict:
+    client.call("WebDriver:SetWindowRect", {"width": 500, "height": 1000})
+    prepared = _execute_async_hook(client, "prepareLayoutKeyboard", ["halcyon-modern-dark", 390])
+    if "error" in prepared:
+        return prepared
+    result = {"prepared": prepared}
+
+    def press(key: str) -> dict:
+        _press_key(client, key)
+        time.sleep(0.08)
+        return _execute_async_hook(client, "readLayoutKeyboardState", [])
+
+    result["visibilityHiddenByEnter"] = press("\ue007")
+    result["visibilityShownBySpace"] = press("\ue00d")
+    focused_move = _execute_async_hook(
+        client, "focusLayoutControl", ['[data-layout-move-down="power_source"]']
+    )
+    result["focusedMoveDown"] = focused_move
+    result["movedDownByEnter"] = press("\ue007")
+    result["movedDownBySpace"] = press("\ue00d")
+    focused_availability = _execute_async_hook(
+        client, "focusLayoutControl", ['[data-layout-move-down="availability"]']
+    )
+    result["focusedAvailabilityDown"] = focused_availability
+    result["movedToLastByEnter"] = press("\ue007")
+    result["movedBackBySpace"] = press("\ue00d")
     return result
 
 
@@ -4437,6 +4855,44 @@ def _screenshot_specs_330() -> dict[str, dict]:
     }
 
 
+def _screenshot_specs_331() -> dict[str, dict]:
+    return {
+        "power-outages-3.3.1-layout-editor-halcyon-dark-640.png": {
+            "kind": "editor",
+            "profile": "halcyon-modern-dark",
+            "width": 640,
+            "isolateSelector": ".po-layout-section",
+            "viewport": (760, 560),
+            "full": True,
+        },
+        "power-outages-3.3.1-layout-editor-halcyon-light-390.png": {
+            "kind": "editor",
+            "profile": "halcyon-modern-light",
+            "width": 390,
+            "isolateSelector": ".po-layout-section",
+            "layoutToggle": ["availability"],
+            "viewport": (500, 760),
+            "full": True,
+        },
+        "power-outages-3.3.1-layout-editor-ha-default-dark-360.png": {
+            "kind": "editor",
+            "profile": "ha-default-dark",
+            "width": 360,
+            "isolateSelector": ".po-layout-section",
+            "viewport": (500, 820),
+            "full": True,
+        },
+        "power-outages-3.3.1-layout-editor-ha-default-light-1440.png": {
+            "kind": "editor",
+            "profile": "ha-default-light",
+            "width": 1440,
+            "isolateSelector": ".po-layout-section",
+            "viewport": (1500, 560),
+            "full": True,
+        },
+    }
+
+
 def _pointer_move(client, x: float, y: float) -> None:
     client.call(
         "WebDriver:PerformActions",
@@ -5085,6 +5541,10 @@ def run_browser_suite(
                     )
                 except Exception as exc:
                     metrics["runtimeKeyboard"][profile] = {"error": str(exc)}
+            try:
+                metrics["layoutKeyboard"] = _exercise_layout_keyboard(client)
+            except Exception as exc:
+                metrics["layoutKeyboard"] = {"error": str(exc)}
         if capture_dir is not None:
             client.call("WebDriver:SetWindowRect", {"width": 1500, "height": 1200})
             metrics["screenshots"] = _capture_screenshots(
@@ -6762,6 +7222,7 @@ def test_required_documentation_screenshots_exist_and_are_real_png(browser_metri
         **_screenshot_specs_321(),
         **_screenshot_specs_322(),
         **_screenshot_specs_330(),
+        **_screenshot_specs_331(),
         "power-outages-3.1.2-history-after-refresh.png": {},
     }:
         path = images / filename
@@ -6833,6 +7294,10 @@ def test_required_documentation_screenshots_exist_and_are_real_png(browser_metri
             "power-outages-3.3.0-runtime-arrows-compare.png",
             "power-outages-3.3.0-runtime-mobile.png",
             "power-outages-3.3.0-runtime-desktop.png",
+            "power-outages-3.3.1-layout-editor-halcyon-dark-640.png",
+            "power-outages-3.3.1-layout-editor-halcyon-light-390.png",
+            "power-outages-3.3.1-layout-editor-ha-default-dark-360.png",
+            "power-outages-3.3.1-layout-editor-ha-default-light-1440.png",
         }
         if filename in {
             "power-outages-3.1.2-history-icon.png",
@@ -6869,7 +7334,11 @@ def targeted_browser_metrics() -> dict:
                 "scenarios": ["runtime_ok", "active_outage"],
                 "widths": [360, 390, 430, 640, 768, 1024, 1440],
             },
-            screenshot_specs={**_screenshot_specs_322(), **_screenshot_specs_330()},
+            screenshot_specs={
+                **_screenshot_specs_322(),
+                **_screenshot_specs_330(),
+                **_screenshot_specs_331(),
+            },
         )
     finally:
         pytest_socket.disable_socket(allow_unix_socket=True)
@@ -8742,7 +9211,6 @@ def test_320_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
         assert not item["clipped"], f"{label}: clipped {item['clipped'][:3]}"
         assert item["documentOverflow"] is False, f"{label}: document overflow"
         rows = item["snapshot"]["layoutRows"]
-        assert len(rows) == 6, f"{label}: layout rows {len(rows)}"
         assert [row["id"] for row in rows] == [
             "power_source",
             "outage_status",
@@ -8750,22 +9218,47 @@ def test_320_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
             "history",
             "availability",
             "statistics",
-        ]
-        for row in rows:
+        ], f"{label}: layout rows order"
+        for index, row in enumerate(rows):
             assert row["name"], f"{label}: missing label for {row['id']}"
-            assert row["checked"] is True, f"{label}: default visibility for {row['id']}"
-            assert row["position"] in {"1", "2", "3", "4", "5", "6"}, (
-                f"{label}: position for {row['id']}"
+            assert row["visibleState"] == "visible" and row["hiddenClass"] is False
+            assert row["visibilityText"] == "Ukryj"
+            assert row["visibilityAria"] == f"Ukryj: {row['name']}"
+            assert row["visibilityDataVisible"] == "true" and row["visibilityDisabled"] is False
+            assert row["visibilityType"] == "button"
+            assert row["handleTag"] == "span" and row["role"] == "listitem"
+            assert row["handleDraggable"] == "true" and row["handleRole"] == "img"
+            assert row["handleIcon"] == "mdi:drag"
+            assert row["handleAria"] == f"Przeciągnij, aby zmienić kolejność: {row['name']}"
+            assert row["handleTitle"] == row["handleAria"]
+            assert row["upIcon"] == "mdi:arrow-up" and row["downIcon"] == "mdi:arrow-down"
+            assert row["upAria"] == f"Przesuń w górę: {row['name']}"
+            assert row["downAria"] == f"Przesuń w dół: {row['name']}"
+            assert row["upDisabled"] is (index == 0)
+            assert row["downDisabled"] is (index == len(rows) - 1)
+            assert (row["upDisabledAttr"] == "true") is (index == 0)
+            assert (row["downDisabledAttr"] == "true") is (index == len(rows) - 1)
+            rect_keys = (
+                "handleRect",
+                "nameRect",
+                "visibilityRect",
+                "upRect",
+                "downRect",
             )
-            assert row["checkboxRect"] and row["selectRect"], (
-                f"{label}: controls missing for {row['id']}"
-            )
-            assert row["rect"]["left"] <= row["checkboxRect"]["left"] <= row["rect"]["right"] + 1, (
-                f"{label}: checkbox outside row"
-            )
-            assert row["rect"]["left"] <= row["selectRect"]["left"] <= row["rect"]["right"] + 1, (
-                f"{label}: select outside row"
-            )
+            rects = [row[key] for key in rect_keys]
+            assert all(
+                rect is not None and rect["width"] > 0 and rect["height"] > 0 for rect in rects
+            ), f"{label}: missing control geometry for {row['id']}"
+            assert all(
+                row["rect"]["left"] - 0.5 <= rect["left"]
+                and rect["right"] <= row["rect"]["right"] + 0.5
+                and row["rect"]["top"] - 0.5 <= rect["top"]
+                and rect["bottom"] <= row["rect"]["bottom"] + 0.5
+                for rect in rects
+            ), f"{label}: control outside row for {row['id']}"
+            assert all(
+                rects[i]["right"] <= rects[i + 1]["left"] + 1.0 for i in range(len(rects) - 1)
+            ), f"{label}: controls overlap or change order for {row['id']}"
             assert row["name"] in item["snapshot"]["bodyText"], f"{label}: label text missing"
     workflow = editor_metrics.get("workflow") or {}
     assert workflow, "editor workflow missing"
@@ -8773,15 +9266,22 @@ def test_320_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
     assert workflow["hidden"]["config"]["layout"]["hidden"] == ["availability"]
     assert workflow["hidden"]["config"]["show_history"] is True
     assert len(workflow["hidden"]["config"]["layout"]["order"]) == 6
-    assert workflow["moved"]["config"]["layout"]["order"][0] == "battery_runtime"
+    assert workflow["hidden"]["layoutRows"][4]["visibilityText"] == "Pokaż"
+    assert workflow["hidden"]["layoutRows"][4]["visibilityAria"] == "Pokaż: Dostępność zasilania"
+    assert workflow["hidden"]["layoutRows"][4]["hiddenClass"] is True
+    assert workflow["moved"]["config"]["layout"]["order"][1] == "battery_runtime"
+    assert workflow["moved"]["config"]["layout"]["hidden"] == ["availability"]
     assert len(set(workflow["moved"]["config"]["layout"]["order"])) == 6
+    assert [row["id"] for row in workflow["moved"]["layoutRows"]] == workflow["moved"]["config"][
+        "layout"
+    ]["order"]
     assert workflow["restored"]["config"]["layout"]["hidden"] == []
     assert workflow["restored"]["config"]["layout"]["order"].index("availability") == 4
+    assert workflow["restored"]["layoutRows"][4]["visibilityText"] == "Ukryj"
     assert workflow["reopened"]["config"]["layout"] == workflow["restored"]["config"]["layout"]
-    moved_row = next(
-        row for row in workflow["moved"]["layoutRows"] if row["id"] == "battery_runtime"
-    )
-    assert moved_row["position"] == "1"
+    assert [row["id"] for row in workflow["reopened"]["layoutRows"]] == workflow["restored"][
+        "config"
+    ]["layout"]["order"]
 
     # Disclosure remains keyboard accessible and preserves fetched rows on collapse.
     disclosure = metrics.get("disclosure") or {}
@@ -9139,7 +9639,9 @@ def test_320_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
 
     screenshots = metrics.get("screenshots") or {}
     if screenshots:
-        assert set(screenshots) == set({**_screenshot_specs_322(), **_screenshot_specs_330()})
+        assert set(screenshots) == set(
+            {**_screenshot_specs_322(), **_screenshot_specs_330(), **_screenshot_specs_331()}
+        )
         for filename, meta in screenshots.items():
             assert meta["bytes"] > 5000, f"screenshot too small {filename}"
     assert not failures, "\n".join(failures[:60])
@@ -9480,4 +9982,448 @@ def test_322_runtime_disclosure_persists_per_instance_across_refresh(
     assert (
         abs(_transform_rotation_degrees(blocked["expanded"]["toggle"]["iconTransform"]) - 180.0)
         <= 1.0
+    )
+
+
+def _assert_layout_editor_rows(
+    rows: list[dict],
+    label: str,
+    expected_order: list[str],
+    hidden_ids: list[str],
+) -> None:
+    assert [row["id"] for row in rows] == expected_order, f"{label}: editor row order"
+    assert len(expected_order) == 6 and set(expected_order) == {
+        "power_source",
+        "outage_status",
+        "battery_runtime",
+        "history",
+        "availability",
+        "statistics",
+    }, f"{label}: six tiles without duplicates or loss"
+    for index, row in enumerate(rows):
+        hidden = row["id"] in hidden_ids
+        assert row["visibleState"] == ("hidden" if hidden else "visible"), label
+        assert row["hiddenClass"] is hidden, label
+        expected_text = "Pokaż" if hidden else "Ukryj"
+        assert row["visibilityText"] == expected_text, label
+        assert row["visibilityAria"] == f"{expected_text}: {row['name']}", label
+        assert row["visibilityDataVisible"] == ("false" if hidden else "true"), label
+        assert row["visibilityDisabled"] is False and row["visibilityType"] == "button", label
+        assert row["role"] == "listitem", label
+        assert row["handleTag"] == "span" and row["handleRole"] == "img", label
+        assert row["handleDraggable"] == "true" and row["handleIcon"] == "mdi:drag", label
+        assert row["handleAria"] == f"Przeciągnij, aby zmienić kolejność: {row['name']}", label
+        assert row["handleTitle"] == row["handleAria"], label
+        assert row["upIcon"] == "mdi:arrow-up" and row["downIcon"] == "mdi:arrow-down", label
+        assert row["upAria"] == f"Przesuń w górę: {row['name']}", label
+        assert row["downAria"] == f"Przesuń w dół: {row['name']}", label
+        assert row["upDisabled"] is (index == 0), label
+        assert row["downDisabled"] is (index == len(rows) - 1), label
+        assert (row["upDisabledAttr"] == "true") is (index == 0), label
+        assert (row["downDisabledAttr"] == "true") is (index == len(rows) - 1), label
+        rects = [
+            row[key] for key in ("handleRect", "nameRect", "visibilityRect", "upRect", "downRect")
+        ]
+        assert all(rect and rect["width"] > 0 and rect["height"] > 0 for rect in rects), label
+        assert all(
+            row["rect"]["left"] - 0.5 <= rect["left"]
+            and rect["right"] <= row["rect"]["right"] + 0.5
+            and row["rect"]["top"] - 0.5 <= rect["top"]
+            and rect["bottom"] <= row["rect"]["bottom"] + 0.5
+            for rect in rects
+        ), f"{label}: control outside row"
+        assert all(
+            rects[i]["right"] <= rects[i + 1]["left"] + 1.0 for i in range(len(rects) - 1)
+        ), f"{label}: controls overlap or change order"
+
+
+def _assert_layout_preview_state(
+    state: dict,
+    label: str,
+    expected_order: list[str],
+    hidden_ids: list[str],
+    expected_preview_updates: int,
+) -> None:
+    _assert_layout_editor_rows(state["rows"], label, expected_order, hidden_ids)
+    config = state["config"]
+    assert config["layout"]["order"] == expected_order, f"{label}: config order"
+    assert config["layout"]["hidden"] == hidden_ids, f"{label}: config hidden"
+    assert config["show_history"] is ("history" not in hidden_ids), f"{label}: show_history sync"
+    preview = state["preview"]
+    assert preview["config"]["layout"] == config["layout"], f"{label}: preview config order"
+    assert preview["config"]["show_history"] == config["show_history"], f"{label}: preview flag"
+    visible = [item for item in expected_order if item not in hidden_ids]
+    expected_order_attr = " ".join(visible)
+    assert preview["orderAttr"] == expected_order_attr, f"{label}: preview data-layout-order"
+    role_map = {
+        "power_source": "power-source",
+        "outage_status": "outage-status",
+        "battery_runtime": "battery-runtime",
+        "history": "history",
+        "availability": "availability",
+        "statistics": "statistics",
+    }
+    assert preview["roles"] == [role_map[item] for item in visible], f"{label}: preview DOM order"
+    assert preview["count"] == len(visible), f"{label}: preview visible count"
+    assert preview["hasRuntime"] is ("battery_runtime" not in hidden_ids), (
+        f"{label}: runtime visible"
+    )
+    assert preview["hasHistory"] is ("history" not in hidden_ids), f"{label}: history visible"
+    assert preview["hasAvailability"] is ("availability" not in hidden_ids), (
+        f"{label}: availability visible"
+    )
+    assert preview["hasStatistics"] is ("statistics" not in hidden_ids), (
+        f"{label}: statistics visible"
+    )
+    assert state["previewUpdates"] == expected_preview_updates, f"{label}: preview update count"
+
+
+def test_331_layout_editor_controls_preview_drag_drop_and_compatibility(
+    targeted_browser_metrics: dict,
+) -> None:
+    results = targeted_browser_metrics.get("layoutEditor")
+    assert isinstance(results, dict), results
+    matrix = results.get("matrix") or []
+    expected_combos = {
+        (profile, width) for profile in KEY_PROFILES for width in (360, 390, 640, 1440)
+    }
+    assert {(item["profile"], item["width"]) for item in matrix} == expected_combos
+    assert len(matrix) == len(expected_combos)
+    default_order = [
+        "power_source",
+        "outage_status",
+        "battery_runtime",
+        "history",
+        "availability",
+        "statistics",
+    ]
+    for item in matrix:
+        label = f"layout editor {item['profile']} {item['width']}px"
+        assert not item["overflow"], f"{label}: overflow {item['overflow'][:3]}"
+        assert not item["clipped"], f"{label}: clipped {item['clipped'][:3]}"
+        assert item["documentOverflow"] is False, f"{label}: document overflow"
+        assert item["editorWidth"] <= 760.5, f"{label}: editor max width"
+        _assert_layout_editor_rows(item["snapshot"]["layoutRows"], label, default_order, [])
+        for focus_name in ("visibilityFocus", "moveFocus"):
+            focus = item[focus_name]
+            assert "error" not in focus, f"{label}: {focus_name} {focus}"
+            assert focus["focused"] is True and focus["focusVisible"] is True, (
+                f"{label}: {focus_name}"
+            )
+            assert focus["outlineStyle"] == "solid" and focus["outlineWidth"] == "2px", (
+                f"{label}: {focus_name}"
+            )
+            assert focus["outlineOffset"] == "2px", f"{label}: {focus_name}"
+            assert focus["outlineColor"] not in ("", "rgba(0, 0, 0, 0)", "transparent"), (
+                f"{label}: {focus_name}"
+            )
+        styles = item["styles"]
+        columns = styles["rowGrid"].split()
+        assert len(columns) == 5, f"{label}: row grid columns {styles['rowGrid']!r}"
+        assert columns[0] == columns[3] == columns[4] == "36px", (
+            f"{label}: fixed control columns {columns}"
+        )
+        assert styles["handleCursor"] == "grab", (
+            f"{label}: handle cursor {styles['handleCursor']!r}"
+        )
+        assert styles["handleUserSelect"] == "none", (
+            f"{label}: handle selection {styles['handleUserSelect']!r}"
+        )
+        assert styles["handleWidth"] == styles["handleHeight"] == "36px", f"{label}: handle size"
+        assert styles["moveWidth"] == styles["moveHeight"] == "36px", f"{label}: move button size"
+        assert styles["visibilityMinHeight"] == "36px", f"{label}: visibility target height"
+        assert styles["disabledOpacity"] == "0.5" and styles["disabledCursor"] == "not-allowed", (
+            f"{label}: disabled style"
+        )
+        assert styles["moveColor"] and styles["disabledColor"], f"{label}: tokenised button colors"
+        assert styles["moveBackground"] not in ("", "rgba(0, 0, 0, 0)", "transparent"), (
+            f"{label}: button surface"
+        )
+        assert styles["visibilityBackground"] not in ("", "rgba(0, 0, 0, 0)", "transparent"), (
+            f"{label}: visibility surface"
+        )
+
+    workflow = results.get("workflow") or {}
+    assert workflow, "layout workflow missing"
+    _assert_layout_preview_state(workflow["initial"], "initial", default_order, [], 0)
+    _assert_layout_preview_state(
+        workflow["hiddenAvailability"], "hide availability", default_order, ["availability"], 1
+    )
+    _assert_layout_preview_state(
+        workflow["shownAvailability"], "show availability", default_order, [], 2
+    )
+    moved_order = [
+        "power_source",
+        "outage_status",
+        "battery_runtime",
+        "history",
+        "statistics",
+        "availability",
+    ]
+    _assert_layout_preview_state(workflow["movedUp"], "move statistics up", moved_order, [], 3)
+    _assert_layout_preview_state(
+        workflow["movedDown"], "move statistics down", default_order, [], 4
+    )
+    _assert_layout_preview_state(workflow["boundaryUp"], "disabled move up", default_order, [], 4)
+    _assert_layout_preview_state(
+        workflow["boundaryDown"], "disabled move down", default_order, [], 4
+    )
+    _assert_layout_preview_state(
+        workflow["hiddenHistory"], "hide history", default_order, ["history"], 5
+    )
+    assert workflow["hiddenHistory"]["preview"]["hasHistory"] is False
+    assert workflow["hiddenHistory"]["rows"][3]["visibilityText"] == "Pokaż"
+    _assert_layout_preview_state(workflow["shownHistory"], "show history", default_order, [], 6)
+    _assert_layout_preview_state(
+        workflow["hiddenRuntime"], "hide runtime", default_order, ["battery_runtime"], 7
+    )
+    assert workflow["hiddenRuntime"]["preview"]["hasRuntime"] is False
+
+    hidden_start_order = [
+        "battery_runtime",
+        "power_source",
+        "outage_status",
+        "history",
+        "availability",
+        "statistics",
+    ]
+    drag_hidden = workflow["dragHiddenToStart"]
+    assert drag_hidden["dragging"]["editorDraggingId"] == "battery_runtime"
+    assert drag_hidden["dragging"]["dataTransferId"] == "battery_runtime"
+    assert "po-layout-editor-row--dragging" in drag_hidden["dragging"]["rowClass"]
+    assert float(drag_hidden["dragging"]["opacity"]) == 0.6
+    assert drag_hidden["over"]["prevented"] is True
+    assert drag_hidden["over"]["dropPosition"] == "before"
+    assert "po-layout-editor-row--drop-before" in drag_hidden["over"]["className"]
+    assert drag_hidden["over"]["boxShadow"] not in ("", "none")
+    assert drag_hidden["over"]["dropTarget"] == {"id": "power_source", "position": "before"}
+    assert drag_hidden["after"]["dropPrevented"] is True
+    assert drag_hidden["after"]["draggingId"] == ""
+    assert drag_hidden["after"]["dropTarget"] is None
+    assert drag_hidden["after"]["draggingRows"] == 0
+    assert drag_hidden["after"]["dropRows"] == 0
+    assert drag_hidden["after"]["dropPositionAttrs"] == 0
+    _assert_layout_preview_state(
+        drag_hidden["state"],
+        "drag hidden tile to start",
+        hidden_start_order,
+        ["battery_runtime"],
+        8,
+    )
+
+    drag_end_order = [
+        "battery_runtime",
+        "power_source",
+        "history",
+        "availability",
+        "statistics",
+        "outage_status",
+    ]
+    drag_end = workflow["dragToEnd"]
+    assert drag_end["over"]["dropPosition"] == "after"
+    assert "po-layout-editor-row--drop-after" in drag_end["over"]["className"]
+    assert drag_end["over"]["dropTarget"] == {"id": "statistics", "position": "after"}
+    _assert_layout_preview_state(
+        drag_end["state"], "drag visible tile to end", drag_end_order, ["battery_runtime"], 9
+    )
+
+    drag_between_order = [
+        "battery_runtime",
+        "power_source",
+        "availability",
+        "history",
+        "statistics",
+        "outage_status",
+    ]
+    drag_between = workflow["dragBetween"]
+    assert drag_between["over"]["dropPosition"] == "before"
+    assert drag_between["over"]["dropTarget"] == {"id": "history", "position": "before"}
+    _assert_layout_preview_state(
+        drag_between["state"],
+        "drag visible tile between",
+        drag_between_order,
+        ["battery_runtime"],
+        10,
+    )
+
+    shown_after_drag = workflow["shownRuntimeAfterDrag"]
+    _assert_layout_preview_state(shown_after_drag, "show dragged tile", drag_between_order, [], 11)
+    assert workflow["savedConfig"]["layout"] == shown_after_drag["config"]["layout"]
+    reopened = workflow["reopened"]
+    assert reopened["config"]["layout"] == shown_after_drag["config"]["layout"]
+    _assert_layout_editor_rows(reopened["layoutRows"], "reopened editor", drag_between_order, [])
+    real = workflow["real"]
+    assert real["config"]["layout"] == shown_after_drag["config"]["layout"]
+    assert real["orderAttr"] == shown_after_drag["preview"]["orderAttr"]
+    assert real["roles"] == shown_after_drag["preview"]["roles"]
+    assert real["count"] == 6
+    assert (
+        real["hasRuntime"]
+        and real["hasHistory"]
+        and real["hasAvailability"]
+        and real["hasStatistics"]
+    )
+
+
+def test_332_layout_editor_keyboard_activation_focus_and_boundaries(
+    targeted_browser_metrics: dict,
+) -> None:
+    result = targeted_browser_metrics.get("layoutKeyboard") or {}
+    assert "error" not in result, result
+    default_order = [
+        "power_source",
+        "outage_status",
+        "battery_runtime",
+        "history",
+        "availability",
+        "statistics",
+    ]
+
+    def assert_active(state: dict, focus_key: str, aria: str, text: str, label: str) -> None:
+        active = state.get("active") or {}
+        assert active.get("focusKey") == focus_key, f"{label}: active focus {active}"
+        assert active.get("ariaLabel") == aria, f"{label}: active aria {active}"
+        assert active.get("text") == text, f"{label}: active text {active}"
+        assert active.get("tag") == "button" and active.get("disabled") is False, (
+            f"{label}: active button"
+        )
+        assert active.get("focusVisible") is True, f"{label}: focus-visible {active}"
+        assert active.get("outlineStyle") == "solid" and active.get("outlineWidth") == "2px", (
+            f"{label}: outline"
+        )
+        assert active.get("outlineOffset") == "2px", f"{label}: outline offset"
+        assert active.get("outlineColor") not in ("", "rgba(0, 0, 0, 0)", "transparent"), (
+            f"{label}: outline color"
+        )
+
+    prepared = result["prepared"]
+    assert prepared["config"]["layout"]["order"] == default_order
+    assert prepared["config"]["layout"]["hidden"] == []
+    assert prepared["disabledFirstUp"] is True and prepared["disabledLastDown"] is True
+    assert_active(
+        prepared,
+        "layout-visible-availability",
+        "Ukryj: Dostępność zasilania",
+        "Ukryj",
+        "prepared visibility focus",
+    )
+
+    hidden = result["visibilityHiddenByEnter"]
+    assert hidden["config"]["layout"]["hidden"] == ["availability"], "Enter hides availability"
+    assert hidden["config"]["layout"]["order"] == default_order, "hide keeps order"
+    assert hidden["rows"][4]["visibilityText"] == "Pokaż"
+    assert hidden["rows"][4]["visibilityAria"] == "Pokaż: Dostępność zasilania"
+    assert hidden["rows"][4]["hiddenClass"] is True
+    assert_active(
+        hidden,
+        "layout-visible-availability",
+        "Pokaż: Dostępność zasilania",
+        "Pokaż",
+        "hidden visibility focus",
+    )
+
+    shown = result["visibilityShownBySpace"]
+    assert shown["config"]["layout"]["hidden"] == [], "Space shows availability again"
+    assert shown["config"]["layout"]["order"] == default_order
+    assert shown["rows"][4]["visibilityText"] == "Ukryj"
+    assert_active(
+        shown,
+        "layout-visible-availability",
+        "Ukryj: Dostępność zasilania",
+        "Ukryj",
+        "shown visibility focus",
+    )
+
+    focused_move = result["focusedMoveDown"]
+    assert_active(
+        focused_move,
+        "layout-move-down-power_source",
+        "Przesuń w dół: Źródło zasilania",
+        "",
+        "focused move down",
+    )
+    moved_once = result["movedDownByEnter"]
+    assert moved_once["config"]["layout"]["order"] == [
+        "outage_status",
+        "power_source",
+        "battery_runtime",
+        "history",
+        "availability",
+        "statistics",
+    ], "Enter moves exactly one position down"
+    assert moved_once["config"]["layout"]["hidden"] == []
+    assert moved_once["disabledFirstUp"] is True and moved_once["disabledLastDown"] is True
+    assert_active(
+        moved_once,
+        "layout-move-down-power_source",
+        "Przesuń w dół: Źródło zasilania",
+        "",
+        "moved once focus",
+    )
+    moved_twice = result["movedDownBySpace"]
+    assert moved_twice["config"]["layout"]["order"] == [
+        "outage_status",
+        "battery_runtime",
+        "power_source",
+        "history",
+        "availability",
+        "statistics",
+    ], "Space moves exactly one more position down"
+    assert moved_twice["config"]["layout"]["hidden"] == []
+    assert len(set(moved_twice["config"]["layout"]["order"])) == 6
+    assert_active(
+        moved_twice,
+        "layout-move-down-power_source",
+        "Przesuń w dół: Źródło zasilania",
+        "",
+        "moved twice focus",
+    )
+
+    focused_availability = result["focusedAvailabilityDown"]
+    assert_active(
+        focused_availability,
+        "layout-move-down-availability",
+        "Przesuń w dół: Dostępność zasilania",
+        "",
+        "focused availability move down",
+    )
+    moved_last = result["movedToLastByEnter"]
+    assert moved_last["config"]["layout"]["order"] == [
+        "outage_status",
+        "battery_runtime",
+        "power_source",
+        "history",
+        "statistics",
+        "availability",
+    ], "Enter moves availability to the last position"
+    assert moved_last["disabledLastDown"] is True
+    assert moved_last["rows"][5]["downDisabled"] is True
+    assert moved_last["rows"][5]["downDisabledAttr"] == "true"
+    assert moved_last["rows"][5]["upDisabled"] is False
+    assert moved_last["config"]["layout"]["hidden"] == []
+    assert_active(
+        moved_last,
+        "layout-move-up-availability",
+        "Przesuń w górę: Dostępność zasilania",
+        "",
+        "boundary focus falls back to enabled move up",
+    )
+    moved_back = result["movedBackBySpace"]
+    assert moved_back["config"]["layout"]["order"] == [
+        "outage_status",
+        "battery_runtime",
+        "power_source",
+        "history",
+        "availability",
+        "statistics",
+    ], "Space moves availability back up one position"
+    assert moved_back["rows"][4]["downDisabled"] is False
+    assert moved_back["rows"][5]["downDisabled"] is True
+    assert moved_back["config"]["layout"]["hidden"] == []
+    assert_active(
+        moved_back,
+        "layout-move-up-availability",
+        "Przesuń w górę: Dostępność zasilania",
+        "",
+        "moved back focus",
     )

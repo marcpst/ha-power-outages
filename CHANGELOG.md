@@ -4,6 +4,13 @@ All notable changes to Power Outages are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## 3.3.1 — 2027-01-01
+
+### Changed
+
+- **Direct visibility and order editor.** The card editor's **Visibility and order** section now shows one row per tile with its localized name, a drag handle, a dynamic **Ukryj / Pokaż** (**Hide / Show**) button and separate **Up / Down** buttons that are disabled at the first and last positions. Every change emits `config-changed` immediately, so the Home Assistant preview and the saved Lovelace card reflect the same order with hidden tiles omitted.
+- **Drag-and-drop reordering without a new dependency.** Tiles can be dragged by their handle, including hidden tiles, with a clear dragged-row state and an accent drop marker. Order and visibility stay independent: hidden tiles remain in `layout.order` at their remembered position, reordering never changes visibility, and the existing `layout: {order, hidden}` configuration and legacy `show_history` compatibility remain unchanged.
+
 ## 3.3.0 — 2027-01-01
 
 ### Added
@@ -20,6 +27,8 @@ All notable changes to Power Outages are listed here. The format follows
 ### Fixed
 
 - **Availability inner bottom margin.** Added a dedicated inner wrapper around the rings, vertical divider and legend with an extra 16 px Halcyon-derived bottom padding. The lowest visible content now keeps **26–34 px** above the tile's inner bottom edge at 640/390/360 px instead of 10–18 px. The top margin, ring sizes, 50:50 layout, divider position, fonts, legend gaps, colours and hover/focus behaviour are unchanged.
+
+[3.3.1]: https://github.com/marcpst/ha-power-outages/releases/tag/v3.3.1
 
 [3.3.0]: https://github.com/marcpst/ha-power-outages/releases/tag/v3.3.0
 

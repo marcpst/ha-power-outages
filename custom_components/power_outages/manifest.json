@@ -14,5 +14,5 @@
     "custom_components.power_outages"
   ],
   "requirements": [],
-  "version": "3.3.0"
+  "version": "3.3.1"
 }

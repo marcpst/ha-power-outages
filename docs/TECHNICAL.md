@@ -1,31 +1,36 @@
 # Power Outages — technical reference
 
-This reference describes Power Outages **3.3.0** for maintainers and advanced users. It covers
+This reference describes Power Outages **3.3.1** for maintainers and advanced users. It covers
 the integration backend, the schema-3 battery runtime model, the visual card/editor rebuild,
 per-card visibility and order configuration, notifications, Halcyon token integration,
-compatibility contracts and validation. Version 3.3.0 is a minor update of 3.2.2: the
-**Battery backup time** disclosure chevron now matches **Recent outages** (expanded points up,
-collapsed points down, same Halcyon motion tokens and reduced-motion rule), the runtime clock
-area uses compact balanced `padding-block: var(--po-gap)` instead of the former 96 px reserve and
-automatic margins, and the runtime parameters expanded/collapsed preference is persisted per card
-under a separate `.runtime` `localStorage` value (`{"runtimeExpanded":boolean}`). The 3.2.2
-availability work remains: **Availability** wraps the ring chart, vertical divider and legend in
-a dedicated `.po-availability-inner` wrapper with extra Halcyon-derived bottom padding (16 px at
-default pad), producing a clearly visible 26–34 px bottom gap at 640/390/360 px without touching
-the top margin, ring sizes, 50:50 split, divider position, typography, legend gaps, colours or
-hover/focus. The 3.2.1 rolling-average audit (rejecting reversed-time records and confirming
-tile/dialog consistency and no recomputation on the local runtime clock tick) and the 3.2.0
-features remain: one shared `--po-ring-color` accent for all rings with a lighter same-accent
-hover/focus highlight and muted peers, and the **Average** tile as a native `<button>` opening a
-native `<dialog>` history view with a detailed rolling-average chart
-(`po-stat-average-chart` in the tile preview), real event timestamps, point values and
-rolling-window sample counts, clipped to the rounded tile like the PowerWalker UPS temperature
-tile. The persistent history header state, local runtime countdown, runtime/SOC formulas and all
-backend behavior remain unchanged. Backend modules, all 23 entities, detection/state machine,
-archive/history, uptime/downtime, statistics calculations, services, events, notifications,
-migrations and configuration compatibility are unchanged from 3.1.5 (and 3.0.0). The minimum
-supported Home Assistant version is **2026.3** for local brand assets and the repository targets
-**2026.10+** in HACS metadata.
+compatibility contracts and validation. Version 3.3.1 is a patch update of 3.3.0: the card
+editor's **Visibility and order** section now uses one row per tile with a drag handle
+(`data-layout-drag-handle`, `draggable="true"`), localized name, dynamic **Ukryj/Pokaż**
+(**Hide/Show**) button and separate Up/Down buttons. `moveLayoutOrderByOffset` swaps an item by
+exactly one adjacent position and `reorderLayoutOrderByDrop` handles before/after/end drops without
+duplicates or loss, including hidden tiles. Every action emits `config-changed` immediately so
+the editor preview and saved card share the same order; the `layout: {order, hidden}` format and
+legacy `show_history` compatibility are unchanged. The 3.3.0 work remains: the **Battery backup
+time** disclosure chevron matches **Recent outages**, the runtime clock area uses compact balanced
+`padding-block: var(--po-gap)`, and the runtime parameters expanded/collapsed preference is
+persisted per card under a separate `.runtime` `localStorage` value
+(`{"runtimeExpanded":boolean}`). The 3.2.2 availability work remains: **Availability** wraps the
+ring chart, vertical divider and legend in a dedicated `.po-availability-inner` wrapper with
+extra Halcyon-derived bottom padding (16 px at default pad), producing a clearly visible 26–34 px
+bottom gap at 640/390/360 px without touching the top margin, ring sizes, 50:50 split, divider
+position, typography, legend gaps, colours or hover/focus. The 3.2.1 rolling-average audit
+(rejecting reversed-time records and confirming tile/dialog consistency and no recomputation on
+the local runtime clock tick) and the 3.2.0 features remain: one shared `--po-ring-color` accent
+for all rings with a lighter same-accent hover/focus highlight and muted peers, and the
+**Average** tile as a native `<button>` opening a native `<dialog>` history view with a detailed
+rolling-average chart (`po-stat-average-chart` in the tile preview), real event timestamps, point
+values and rolling-window sample counts, clipped to the rounded tile like the PowerWalker UPS
+temperature tile. The persistent history header state, local runtime countdown, runtime/SOC
+formulas and all backend behavior remain unchanged. Backend modules, all 23 entities,
+detection/state machine, archive/history, uptime/downtime, statistics calculations, services,
+events, notifications, migrations and configuration compatibility are unchanged from 3.1.5 (and
+3.0.0). The minimum supported Home Assistant version is **2026.3** for local brand assets and the
+repository targets **2026.10+** in HACS metadata.
 
 ## What the integration does
 
@@ -401,8 +406,13 @@ six user-visible elements: `power_source`, `outage_status`, `battery_runtime`, `
 are visible. Missing/invalid entries are cleaned and missing elements appended deterministically;
 a legacy `show_history: false` maps to `hidden: ["history"]` and `show_history` stays synchronized
 for backward compatibility. Hidden elements stay in `order` so their remembered position is
-retained; moving an element to a 1-based position removes and reinserts it predictably without
-duplicates. Rendering walks `order`, skips hidden/disabled elements and promotes a lone half-width
+retained: showing a tile restores the remembered slot, and reordering never changes visibility.
+The Up/Down controls call `moveLayoutOrderByOffset` to swap an item with exactly one adjacent
+neighbor (boundary moves are no-ops and the buttons are disabled); drag-and-drop calls
+`reorderLayoutOrderByDrop` to insert the dragged item before or after the unambiguous target row
+or at the list end. Both helpers operate on the complete `order` list including hidden tiles and
+never duplicate or drop an element. `reorderLayoutOrder` remains as the positional compatibility
+helper. Rendering walks `order`, skips hidden/disabled elements and promotes a lone half-width
 source/outage tile to a full row. `exportCardConfig` round-trips the normalized layout; separate
 card instances keep independent settings. No global configuration or backend call is involved.
 
@@ -411,11 +421,22 @@ card instances keep independent settings. No global configuration or backend cal
 The editor (`power-outages-card-editor`) has hierarchy **Karta Power Outages → Czas podtrzymania →
 Dane pomiarowe → Magazyn energii → Powiadomienia → Widoczność i kolejność**. The general card
 title is the single **Karta Power Outages** heading; it is not repeated as a nested section title.
-The **Widoczność i kolejność** section renders one row per configurable element with the localized
-name, a visibility checkbox and a numeric position select; there is no drag-and-drop and the row
-stays on one line at desktop and mobile editor widths. Checkbox/select changes emit
-`config-changed` with the updated `layout`, keep hidden positions in `order`, synchronize legacy
-`show_history`, and survive editor reopen/config round-trip. Every field
+The **Widoczność i kolejność** section renders one list row per configurable element:
+`[drag handle] [localized name] [Ukryj/Pokaż or Hide/Show] [Up] [Down]`. The handle is a
+`data-layout-drag-handle` `span` with `draggable="true"`, `role="img"` and a localized
+`aria-label`; only this handle starts a drag. Visibility and move actions are native `<button>`
+elements with localized `aria-label` and `title`, `data-focus-key` focus restoration, visible
+`:focus-visible` outlines, tokenised hover/active/disabled states and disabled boundary arrows
+(first Up, last Down). Rows stay on one line at 360/390/640/1440 px without overflow, using
+Halcyon/HA spacing, surface, border and accent tokens. Dragging adds a `.po-layout-editor-row--dragging`
+state and a `.po-layout-editor-row--drop-before`/`--drop-after` accent marker without layout shift;
+hidden rows remain draggable and the target position is determined by the pointer relative to the
+row midpoint, with the list end handled as the final position. Every click, keyboard activation
+or drop emits `config-changed` immediately with the same normalized `layout` and synchronized
+`show_history`; the editor preview and the real card share that configuration and renderer, and
+the state survives save, editor reopen, YAML round-trip and dashboard reload. Up/Down buttons
+provide the keyboard alternative to drag-and-drop and reduced-motion handling remains inherited
+from the shared button rules. Every field
 has one label and one short localized description. Native `ha-entity-picker` owns its visible
 label: the editor passes `label`, `hass`, `value` and `includeDomains` as properties and renders
 **no** second external `.po-field-label` for picker fields. Native fallback selects render exactly
@@ -539,7 +560,11 @@ captures: `power-outages-3.3.0-runtime-expanded-halcyon-dark.png`,
 `power-outages-3.3.0-runtime-collapsed-halcyon-light.png`,
 `power-outages-3.3.0-runtime-arrows-compare.png` (expanded and collapsed tiles side by side from
 two real card instances), `power-outages-3.3.0-runtime-mobile.png` (Halcyon Light, 390 px) and
-`power-outages-3.3.0-runtime-desktop.png` (Halcyon Dark, 1440 px). The eight 3.2.0 captures (`power-outages-3.2.0-*`) and
+`power-outages-3.3.0-runtime-desktop.png` (Halcyon Dark, 1440 px). Version 3.3.1 adds four editor
+captures: `power-outages-3.3.1-layout-editor-halcyon-dark-640.png`,
+`power-outages-3.3.1-layout-editor-halcyon-light-390.png` (showing a hidden row with **Pokaż**),
+`power-outages-3.3.1-layout-editor-ha-default-dark-360.png` and
+`power-outages-3.3.1-layout-editor-ha-default-light-1440.png`. The eight 3.2.0 captures (`power-outages-3.2.0-*`) and
 eleven 3.1.5 captures (`power-outages-3.1.5-*`), ten 3.1.4 captures (`power-outages-3.1.4-*`),
 eleven 3.1.3 captures (`power-outages-3.1.3-*`), twelve 3.1.2 captures (`power-outages-3.1.2-*`),
 eight 3.1.1 captures (`power-outages-3.1.1-*`), twelve 3.1.0 captures (`power-outages-3.1-*`) and
@@ -547,7 +572,7 @@ earlier 3.0 captures remain for historical reference.
 Test tiers:
 
 - **Quick local:** `npm run check` (build, syntax, card validator, functional Node tests with
-  1060 assertions, runtime Node tests with 303 assertions), targeted Firefox 3.3.0 visual test (four
+  1152 assertions, runtime Node tests with 305 assertions), targeted Firefox 3.3.1 visual test (four
   key themes — Halcyon Modern Dark/Light and HA Default Dark/Light — × widths 360/390/430/640/768/1024/1440
   px × normal/outage states = 56 card renders, plus runtime disclosure
   keyboard/focus/animation/re-render checks including Enter/Space/click operation, ARIA semantics,
@@ -556,7 +581,12 @@ Test tiers:
   identity/scroll/visibility/reconnect clock probe including view-model/dialog identity checks that
   prove rolling-average data is not rebuilt on clock ticks, real refresh/view-switch/two-instance
   persistence checks for both history and runtime preferences (including separate keys, blocked
-  `localStorage` fallback and independent card instances), a real-pointer/keyboard availability interaction probe across the same four
+  `localStorage` fallback and independent card instances), a targeted 3.3.1 layout editor matrix
+  across four themes × 360/390/640/1440 px (row controls, labels, focus-visible outlines,
+  disabled boundary states, no overflow), a real button/preview workflow (Hide/Show, one-step
+  Up/Down, boundaries, drag handle before/after drops including hidden tiles, no duplicates or
+  visibility changes, editor reopen and real-card order), and real WebDriver Enter/Space keyboard
+  activation with focus restoration, a real-pointer/keyboard availability interaction probe across the same four
   themes × 390/1440 px (shared base ring colour, lighter same-accent hover/focus, muted peers,
   bidirectional ring/legend linking, keyboard focus, disabled-card isolation and
   reduced-motion/high-contrast rules, optical Availability margin checks against visible header

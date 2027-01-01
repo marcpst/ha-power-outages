@@ -17,7 +17,7 @@ Power Outages is a Home Assistant integration and Lovelace card for monitoring m
 - Sends battery SOC threshold notifications during a confirmed outage while the house is running from storage.
 - Estimates battery hold-up time in `HH:MM:SS` from the current house load, battery SOC and usable battery capacity, or uses an existing runtime sensor. The result is an estimate, not a guarantee.
 - Remembers the expanded or collapsed state of the **Battery backup time** parameters per card in the browser, just like **Recent outages**.
-- Lets you select all Home Assistant entities manually and choose which card sections are visible and in what order.
+- Lets you select all Home Assistant entities manually and manage card section visibility and order directly: **Hide / Show**, **Up / Down** buttons and drag-and-drop in the editor, with the preview updating immediately.
 
 ## Installation
 
@@ -26,7 +26,7 @@ Requirements: Home Assistant 2026.10.0 or newer and a binary sensor showing main
 ### HACS or Home Assistant Marketplace
 
 1. Open **HACS → Integrations**, search for **Power Outages**, or add `https://github.com/marcpst/ha-power-outages` as a custom repository of type *Integration*.
-2. Install version **3.3.0**.
+2. Install version **3.3.1**.
 3. Restart Home Assistant when prompted.
 
 ### Manual installation

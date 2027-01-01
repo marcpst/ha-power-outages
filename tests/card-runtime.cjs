@@ -585,10 +585,12 @@ function okResult(seconds = 20160, extra = {}) {
   ok(html.includes('class="po-editor"'), "visual editor renders");
   ok(html.includes('data-section="general"') && html.includes('data-section="runtime"') && html.includes('data-section="notifications"') && html.includes('data-section="layout"'), "editor has basic, runtime, notification and layout sections");
   ok(html.includes(`>${s.editor_layout_title}<`), "layout section uses localized heading");
-  ok(html.includes('class="po-layout-editor"') && countOccurrences(html, 'class="po-layout-editor-row"') === 6, "layout editor renders six rows");
+  ok(html.includes('class="po-layout-editor"') && (html.match(/<div class="po-layout-editor-row/g) || []).length === 6, "layout editor renders six rows");
   for (const id of ["power_source", "outage_status", "battery_runtime", "history", "availability", "statistics"]) {
-    ok(html.includes(`data-layout-visible="${id}"`) && html.includes(`data-layout-position="${id}"`), `layout row rendered for ${id}`);
+    ok(html.includes(`data-layout-visible="${id}"`) && html.includes(`data-layout-move-up="${id}"`) && html.includes(`data-layout-move-down="${id}"`) && html.includes(`data-layout-drag-handle="${id}"`), `layout row buttons and handle rendered for ${id}`);
   }
+  ok(html.includes(">Ukryj</button>") && !html.includes('data-layout-position="power_source"'), "layout editor uses direct visibility and move buttons instead of a position select");
+  ok(html.includes(`title="${s.editor_show_history_hint}"`), "history visibility button keeps the legacy hint");
   ok(html.includes(`>${s.editor_section_runtime}<`), "runtime section uses localized heading");
   ok(html.includes(`data-runtime-group="measurements"`) && html.includes(`data-runtime-group="storage"`), "runtime has separate measurement and storage fieldsets");
   ok(html.includes(`>${s.editor_runtime_measurements_title}<`) && html.includes(`>${s.editor_runtime_storage_title}<`), "fieldset legends localized");
@@ -937,7 +939,7 @@ function okResult(seconds = 20160, extra = {}) {
   ok(/\.po-runtime-details\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/.test(css), "runtime parameters use two columns");
   ok(/\.po-runtime-separator\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto\s+minmax\(0,\s*1fr\)/.test(css), "runtime horizontal separator is split by the center button");
   ok(/\.po-runtime-separator-line\s*\{[^}]*background:\s*var\(--po-runtime-divider\)/.test(css) && /\.po-runtime-tile\s*\{[^}]*--po-runtime-divider:\s*var\(--po-line-soft\)/.test(css), "runtime horizontal separator uses the Halcyon border token chain");
-  ok(/\.po-layout-editor-row\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto\s+72px/.test(css), "layout editor row keeps name, checkbox and position select in one row");
+  ok(/\.po-layout-editor-row\s*\{[^}]*grid-template-columns:\s*36px\s+minmax\(0,\s*1fr\)\s+auto\s+36px\s+36px/.test(css), "layout editor row keeps handle, name, visibility and move buttons in one row");
   ok(css.includes(".po-field--invalid .po-input") && css.includes(".po-field-error") && css.includes("var(--po-error-color)"), "inline validation styling present");
   ok(css.includes(".po-threshold-card") && css.includes(".po-threshold-list") && css.includes(".po-btn--primary") && css.includes(".po-btn--danger-ghost"), "threshold list and primary/danger controls styled");
   ok(css.includes("@container po-editor (max-width: 560px)") && css.includes("@container po-editor (max-width: 380px)"), "editor has narrow/mobile container queries");

@@ -25,6 +25,11 @@ class FakeElement {
   constructor() {
     this._shadow = null;
     this.lastEvent = null;
+    this.listeners = {};
+  }
+  addEventListener(type, listener) {
+    if (!this.listeners[type]) this.listeners[type] = [];
+    this.listeners[type].push(listener);
   }
   attachShadow() {
     let html = "";
@@ -50,7 +55,11 @@ class FakeElement {
   }
   get shadowRoot() { return this._shadow; }
   get isConnected() { return false; }
-  dispatchEvent(event) { this.lastEvent = event; return true; }
+  dispatchEvent(event) {
+    this.lastEvent = event;
+    for (const listener of this.listeners[event.type] || []) listener(event);
+    return true;
+  }
   setAttribute() {}
 }
 
@@ -854,7 +863,7 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
   ok(editor.shadowRoot.innerHTML.includes("po-editor"), "editor renders form");
   ok(editor.shadowRoot.innerHTML.includes('data-key="title"'), "editor has title input");
   ok(editor.shadowRoot.innerHTML.includes('data-key="history_limit"'), "editor has history limit input");
-  ok(editor.shadowRoot.innerHTML.includes('data-key="show_history"'), "editor has history checkbox");
+  ok(editor.shadowRoot.innerHTML.includes('data-layout-visible="history"') && editor.shadowRoot.innerHTML.includes('data-action="toggle-layout-visibility"'), "editor has history visibility button");
   ok(editor.shadowRoot.innerHTML.includes('value="sensor.custom_history"') === false, "entity overrides stay YAML-edited");
   equal(editor.getConfig().entities.history, "sensor.custom_history", "editor keeps entity overrides when configured");
   editor._onChange({ currentTarget: { dataset: { key: "title" }, type: "text", value: "Nowa nazwa" } });
@@ -1181,6 +1190,25 @@ ok(!/^\s*(?:import|export)\s/m.test(source) && !/\brequire\s*\(/.test(source), "
   equal(I.reorderLayoutOrder(baseConfig.layout.order, "power_source", 0), ["power_source", "outage_status", "battery_runtime", "history", "availability", "statistics"], "position clamps to first");
   equal(I.reorderLayoutOrder(baseConfig.layout.order, "power_source", "bad"), baseConfig.layout.order, "invalid position keeps order");
   equal(new Set(I.reorderLayoutOrder(baseConfig.layout.order, "availability", 3)).size, 6, "reorder never duplicates elements");
+  equal(I.moveLayoutOrderByOffset(baseConfig.layout.order, "outage_status", -1), ["outage_status", "power_source", "battery_runtime", "history", "availability", "statistics"], "move up swaps exactly one adjacent item");
+  equal(I.moveLayoutOrderByOffset(baseConfig.layout.order, "power_source", 1), ["outage_status", "power_source", "battery_runtime", "history", "availability", "statistics"], "move down swaps exactly one adjacent item");
+  equal(I.moveLayoutOrderByOffset(baseConfig.layout.order, "power_source", -1), baseConfig.layout.order, "first item cannot move above the top");
+  equal(I.moveLayoutOrderByOffset(baseConfig.layout.order, "statistics", 1), baseConfig.layout.order, "last item cannot move below the bottom");
+  equal(I.moveLayoutOrderByOffset(baseConfig.layout.order, "missing", 1), baseConfig.layout.order, "unknown item keeps order");
+  equal(I.moveLayoutOrderByOffset(baseConfig.layout.order, "history", 0), baseConfig.layout.order, "zero offset keeps order");
+  equal(I.moveLayoutOrderByOffset(baseConfig.layout.order, "availability", 9), baseConfig.layout.order, "non-adjacent move never jumps multiple positions");
+  equal(I.reorderLayoutOrderByDrop(baseConfig.layout.order, "statistics", "power_source", "before"), ["statistics", "power_source", "outage_status", "battery_runtime", "history", "availability"], "drag last item to the beginning");
+  equal(I.reorderLayoutOrderByDrop(baseConfig.layout.order, "power_source", "statistics", "after"), ["outage_status", "battery_runtime", "history", "availability", "statistics", "power_source"], "drag first item to the end");
+  equal(I.reorderLayoutOrderByDrop(baseConfig.layout.order, "outage_status", "availability", "before"), ["power_source", "battery_runtime", "history", "outage_status", "availability", "statistics"], "drag item between other items");
+  equal(I.reorderLayoutOrderByDrop(baseConfig.layout.order, "battery_runtime", "power_source", "before"), ["battery_runtime", "power_source", "outage_status", "history", "availability", "statistics"], "hidden item can be dragged using the same order");
+  equal(I.reorderLayoutOrderByDrop(baseConfig.layout.order, "history", "", "end"), ["power_source", "outage_status", "battery_runtime", "availability", "statistics", "history"], "drop on the list end appends item last");
+  equal(I.reorderLayoutOrderByDrop(baseConfig.layout.order, "history", "history", "after"), baseConfig.layout.order, "dropping item onto itself is a no-op");
+  equal(I.reorderLayoutOrderByDrop(baseConfig.layout.order, "missing", "power_source", "before"), baseConfig.layout.order, "unknown dragged item is ignored");
+  equal(I.reorderLayoutOrderByDrop(baseConfig.layout.order, "history", "missing", "after"), baseConfig.layout.order, "unknown drop target is ignored");
+  equal(new Set(I.reorderLayoutOrderByDrop(baseConfig.layout.order, "statistics", "history", "before")).size, 6, "drag reorder never duplicates or loses elements");
+  const draggedHidden = I.normalizeLayoutConfig({ order: I.reorderLayoutOrderByDrop(["power_source", "battery_runtime", "history", "availability", "statistics", "outage_status"], "battery_runtime", "statistics", "before"), hidden: ["battery_runtime", "history"] });
+  deepEqual(draggedHidden.order, ["power_source", "history", "availability", "battery_runtime", "statistics", "outage_status"], "drag reorder keeps hidden positions valid");
+  deepEqual(draggedHidden.hidden, ["battery_runtime", "history"], "drag reorder does not change visibility");
 
   // Export round-trip and instance independence.
   const exported = I.exportCardConfig({
@@ -1290,62 +1318,180 @@ ok(!/^\s*(?:import|export)\s/m.test(source) && !/\brequire\s*\(/.test(source), "
   ok(/\.po-icon-well\s*\{[^}]*width:\s*40px[^}]*height:\s*40px[^}]*border-radius:\s*var\(--po-radius-circle\)[^}]*background:\s*var\(--po-surface-well\)[^}]*color:\s*var\(--po-ink-secondary\)[^}]*box-shadow:\s*var\(--po-well-shadow\)/.test(css), "icon wells follow PowerWalker geometry and Halcyon/HA tokens");
   ok(/\.po-tile--source \.po-tile-head,[\s\S]*?\.po-stat \.po-tile-head,[\s\S]*?\.po-availability-head\s*\{[^}]*gap:\s*calc\(10px \* var\(--halcyon-gap,\s*1\)\)/.test(css) && !/\.po-stat \.po-tile-head\s*\{[^}]*min-height/.test(css), "statistics headers reuse the shared .po-tile-head base, icon well geometry and 10px gap without a bespoke size variant");
 
-  // Editor visibility & order section: six rows, persisted per card, no drag-and-drop.
-  const pickerI = I;
-  const editor = new pickerI.PowerOutagesCardEditor();
-  editor.setConfig({ language: "pl" });
-  editor.hass = makeHass();
+  // Layout editor: direct rows with visibility buttons, up/down buttons and drag handles.
+  const makeEditor = (config, hass) => {
+    const editor = new I.PowerOutagesCardEditor();
+    editor.setConfig(config);
+    editor.hass = hass || makeHass();
+    return editor;
+  };
+  const rowHtml = (editor, id) => {
+    const match = editor.shadowRoot.innerHTML.match(new RegExp(`<div class="po-layout-editor-row[^"]*" data-layout-row="${id}"[\\s\\S]*?<\\/div>`));
+    return match ? match[0] : "";
+  };
+  const editorEvents = [];
+  const editor = makeEditor({ language: "pl" });
+  editor.addEventListener("config-changed", (event) => editorEvents.push(event.detail.config));
   let editorHtml = editor.shadowRoot.innerHTML;
   ok(editorHtml.includes('data-section="layout"') && editorHtml.includes("Widoczność i kolejność"), "editor has visibility and order section");
-  ok(editorHtml.includes('class="po-layout-editor"') && count(editorHtml, 'class="po-layout-editor-row"') === 6, "editor renders one row per configurable element");
-  for (const id of ["power_source", "outage_status", "battery_runtime", "history", "availability", "statistics"]) {
+  ok(editorHtml.includes('class="po-layout-editor"') && (editorHtml.match(/<div class="po-layout-editor-row/g) || []).length === 6, "editor renders one row per configurable element");
+  ok(editorHtml.includes('role="list" aria-labelledby="po-layout-heading"'), "layout editor exposes list semantics");
+  ok(!editorHtml.includes("data-layout-position") && !editorHtml.includes("po-layout-position-select"), "old numeric position select removed");
+  ok(!/data-section="layout"[\s\S]*?<input[^>]*type="checkbox"/.test(editorHtml), "old visibility checkbox removed");
+  for (const [index, id] of ["power_source", "outage_status", "battery_runtime", "history", "availability", "statistics"].entries()) {
     const label = I.STRINGS.pl[`layout_${id}`];
-    ok(editorHtml.includes(`data-layout-row="${id}"`) && editorHtml.includes(label), `editor row label rendered for ${id}`);
-    ok(editorHtml.includes(`data-layout-visible="${id}"`) && editorHtml.includes(`data-layout-position="${id}"`), `editor checkbox and position select rendered for ${id}`);
+    const row = rowHtml(editor, id);
+    ok(row.includes(`data-layout-row="${id}"`) && row.includes(label), `editor row label rendered for ${id}`);
+    ok(row.includes(`role="listitem"`), `layout row is a list item: ${id}`);
+    ok(row.includes(`data-layout-drag-handle="${id}"`) && row.includes('draggable="true"') && row.includes('role="img"') && row.includes(`aria-label="Przeciągnij, aby zmienić kolejność: ${label}"`) && row.includes('data-icon="mdi:drag"'), `drag handle recognizable and labelled for ${id}`);
+    ok(row.includes(`data-layout-visible="${id}"`) && row.includes(`aria-label="Ukryj: ${label}"`) && row.includes(`data-visible="true"`) && row.includes(">Ukryj</button>"), `visible tile has Hide button for ${id}`);
+    const upButton = row.match(new RegExp(`<button[^>]*data-layout-move-up="${id}"[^>]*>`))[0];
+    const downButton = row.match(new RegExp(`<button[^>]*data-layout-move-down="${id}"[^>]*>`))[0];
+    ok(upButton.includes(`aria-label="Przesuń w górę: ${label}"`) && upButton.includes('type="button"') && row.includes('data-icon="mdi:arrow-up"'), `move up button labelled for ${id}`);
+    ok(downButton.includes(`aria-label="Przesuń w dół: ${label}"`) && downButton.includes('type="button"') && row.includes('data-icon="mdi:arrow-down"'), `move down button labelled for ${id}`);
+    ok((index === 0) === upButton.includes(" disabled aria-disabled=\"true\""), `up button boundary state for ${id}`);
+    ok((index === 5) === downButton.includes(" disabled aria-disabled=\"true\""), `down button boundary state for ${id}`);
+    const order = [row.indexOf("data-layout-drag-handle"), row.indexOf("po-layout-editor-name"), row.indexOf("po-layout-visibility-btn"), row.indexOf("data-layout-move-up"), row.indexOf("data-layout-move-down")];
+    ok(order.every((value) => value > 0) && order.every((value, i) => i === 0 || value > order[i - 1]), `row order is handle, name, visibility, up, down for ${id}`);
   }
-  ok(!editorHtml.includes("draggable=\"true\"") && !editorHtml.includes("dragstart"), "layout editor avoids drag-and-drop");
-  ok(editorHtml.includes('data-key="show_history"') && editorHtml.includes(`title="${I.STRINGS.pl.editor_show_history_hint}"`), "legacy history checkbox compatibility preserved in layout row");
-  const historyRow = editorHtml.match(/<div class="po-layout-editor-row" data-layout-row="history">[\s\S]*?<\/div>/)[0];
-  ok(historyRow.includes('data-layout-visible="history"') && historyRow.includes('data-key="show_history"') && /checked/.test(historyRow), "history row starts visible and checked");
-  const selectOptions = historyRow.match(/<option /g) || [];
-  equal(selectOptions.length, 6, "position select offers all six positions");
+  const historyRow = rowHtml(editor, "history");
+  ok(historyRow.includes(`title="${I.STRINGS.pl.editor_show_history_hint}"`), "history visibility control keeps legacy hint");
+  ok(!editorHtml.includes('data-key="show_history"'), "legacy checkbox is no longer rendered in the layout editor");
 
-  editor.lastEvent = null;
-  editor._onLayoutVisibilityChange({ currentTarget: { dataset: { layoutVisible: "availability" }, checked: false } });
-  ok(editor.lastEvent && editor.lastEvent.type === "config-changed", "visibility change emits config-changed");
-  deepEqual(editor.lastEvent.detail.config.layout.hidden, ["availability"], "visibility change persists hidden element");
-  ok(editor.lastEvent.detail.config.layout.order.includes("availability"), "hidden element keeps saved order position");
-  ok(!editor.shadowRoot.innerHTML.match(/data-layout-visible="availability"[^>]*checked/), "hidden checkbox reflects unchecked state");
+  const englishEditor = makeEditor({ language: "en" });
+  const englishHtml = englishEditor.shadowRoot.innerHTML;
+  const englishRow = rowHtml(englishEditor, "battery_runtime");
+  ok(englishHtml.includes("Manage tile visibility and order"), "English layout hint rendered");
+  ok(englishRow.includes('aria-label="Hide: Battery backup time"') && englishRow.includes(">Hide</button>"), "English Hide button rendered");
+  ok(englishRow.includes('aria-label="Move up: Battery backup time"') && englishRow.includes('aria-label="Move down: Battery backup time"') && englishRow.includes('aria-label="Drag to reorder: Battery backup time"'), "English move and drag labels rendered");
+  englishEditor._onLayoutVisibilityToggle({ currentTarget: { dataset: { layoutVisible: "battery_runtime", focusKey: "layout-visible-battery_runtime" } } });
+  const englishHiddenRow = rowHtml(englishEditor, "battery_runtime");
+  ok(englishHiddenRow.includes('aria-label="Show: Battery backup time"') && englishHiddenRow.includes(">Show</button>") && englishHiddenRow.includes('data-visible="false"'), "English Show button rendered after hiding");
 
-  editor._onLayoutPositionChange({ currentTarget: { dataset: { layoutPosition: "statistics" }, value: "1" } });
-  deepEqual(editor.lastEvent.detail.config.layout.order, ["statistics", "power_source", "outage_status", "battery_runtime", "history", "availability"], "position change updates order deterministically");
-  deepEqual(editor.lastEvent.detail.config.layout.hidden, ["availability"], "position change preserves hidden list");
-  const statisticsRow = editor.shadowRoot.innerHTML.match(/<div class="po-layout-editor-row" data-layout-row="statistics">[\s\S]*?<\/div>/)[0];
-  ok(/<option value="1" selected>1<\/option>/.test(statisticsRow), "position select reflects moved element");
+  // Toggle visibility: immediate emit, hidden item stays in order, re-show restores the same slot.
+  editorEvents.length = 0;
+  editor._onLayoutVisibilityToggle({ currentTarget: { dataset: { layoutVisible: "availability", focusKey: "layout-visible-availability" } } });
+  ok(editorEvents.length === 1 && editor.lastEvent && editor.lastEvent.type === "config-changed", "visibility toggle emits config-changed immediately");
+  deepEqual(editorEvents[0].layout.hidden, ["availability"], "hide persists hidden element");
+  deepEqual(editorEvents[0].layout.order, ["power_source", "outage_status", "battery_runtime", "history", "availability", "statistics"], "hidden element keeps saved order position");
+  ok(editorEvents[0].show_history === true, "hiding another tile leaves show_history unchanged");
+  let row = rowHtml(editor, "availability");
+  ok(row.includes('data-layout-visible-state="hidden"') && row.includes("po-layout-editor-row--hidden"), "row reflects hidden visibility state");
+  ok(row.includes('aria-label="Pokaż: Dostępność zasilania"') && row.includes('data-visible="false"') && row.includes(">Pokaż</button>"), "hidden tile has Show button");
 
-  editor._onLayoutVisibilityChange({ currentTarget: { dataset: { layoutVisible: "availability" }, checked: true } });
-  deepEqual(editor.lastEvent.detail.config.layout.hidden, [], "re-enabling restores visibility at remembered position");
-  equal(editor.lastEvent.detail.config.layout.order.indexOf("availability"), 5, "hidden availability kept its remembered slot");
-  editor._onLayoutVisibilityChange({ currentTarget: { dataset: { layoutVisible: "history" }, checked: false } });
-  equal(editor.lastEvent.detail.config.show_history, false, "hiding history via layout syncs legacy flag");
-  deepEqual(editor.lastEvent.detail.config.layout.hidden, ["history"], "hiding history persisted in layout");
-  editor._onBaseChange({ currentTarget: { dataset: { key: "show_history" }, type: "checkbox", checked: true } });
-  equal(editor.lastEvent.detail.config.show_history, true, "legacy history checkbox still toggles show_history");
-  deepEqual(editor.lastEvent.detail.config.layout.hidden, [], "legacy checkbox re-enables history in layout");
+  // One-step reorder preserves visibility and emits immediately.
+  editor._onLayoutMoveClick({ currentTarget: { dataset: { layoutMoveUp: "statistics" } } }, "up");
+  deepEqual(editorEvents.at(-1).layout.order, ["power_source", "outage_status", "battery_runtime", "history", "statistics", "availability"], "moving up swaps exactly one adjacent row");
+  deepEqual(editorEvents.at(-1).layout.hidden, ["availability"], "reorder preserves hidden tiles");
+  ok(editorEvents.at(-1).show_history === true, "reorder preserves legacy history visibility");
+  const statisticsRow = rowHtml(editor, "statistics");
+  ok(statisticsRow.includes('data-layout-move-up="statistics"') && !statisticsRow.match(/data-layout-move-up="statistics"[^>]*disabled/), "moved row up button remains enabled after single-step move");
+  ok(rowHtml(editor, "availability").match(/data-layout-move-down="availability"[^>]*disabled/), "new last row disables move down");
+  editor._onLayoutMoveClick({ currentTarget: { dataset: { layoutMoveDown: "power_source" } } }, "down");
+  deepEqual(editorEvents.at(-1).layout.order, ["outage_status", "power_source", "battery_runtime", "history", "statistics", "availability"], "moving down swaps exactly one adjacent row");
+  deepEqual(editorEvents.at(-1).layout.hidden, ["availability"], "move down preserves hidden tiles");
+  ok(rowHtml(editor, "outage_status").match(/data-layout-move-up="outage_status"[^>]*disabled/), "new first row disables move up");
+  ok(rowHtml(editor, "power_source").includes('aria-label="Ukryj: Źródło zasilania"'), "reorder does not toggle visibility");
 
-  const firstCard = new I.PowerOutagesCard();
-  const secondCard = new I.PowerOutagesCard();
-  firstCard.setConfig({ layout: { order: baseConfig.layout.order, hidden: ["statistics"] } });
-  secondCard.setConfig({ layout: { order: ["battery_runtime", "power_source", "outage_status", "history", "availability", "statistics"], hidden: [] } });
-  deepEqual(firstCard.getConfig().layout.hidden, ["statistics"], "layout persists on first card instance");
-  deepEqual(secondCard.getConfig().layout.hidden, [], "layout config is independent between card instances");
-  equal(secondCard.getConfig().layout.order[0], "battery_runtime", "second card keeps its own order");
-  firstCard.setConfig(firstCard.getConfig());
-  deepEqual(firstCard.getConfig().layout.hidden, ["statistics"], "layout survives config reload round-trip");
+  editor._onLayoutMoveClick({ currentTarget: { dataset: { layoutMoveUp: "power_source" } } }, "up");
+  deepEqual(editorEvents.at(-1).layout.order, ["power_source", "outage_status", "battery_runtime", "history", "statistics", "availability"], "moving back up swaps one position again");
+  const beforeBoundary = editorEvents.length;
+  editor._onLayoutMoveClick({ currentTarget: { dataset: { layoutMoveUp: "power_source" } } }, "up");
+  editor._onLayoutMoveClick({ currentTarget: { dataset: { layoutMoveDown: "availability" } } }, "down");
+  equal(editorEvents.length, beforeBoundary, "boundary move buttons do nothing even if invoked");
+  deepEqual(editor.getConfig().layout.order, ["power_source", "outage_status", "battery_runtime", "history", "statistics", "availability"], "boundary positions remain stable");
+
+  // Re-show hidden tile at remembered position.
+  editor._onLayoutVisibilityToggle({ currentTarget: { dataset: { layoutVisible: "availability", focusKey: "layout-visible-availability" } } });
+  deepEqual(editorEvents.at(-1).layout.hidden, [], "show restores visibility");
+  deepEqual(editorEvents.at(-1).layout.order, ["power_source", "outage_status", "battery_runtime", "history", "statistics", "availability"], "show keeps remembered order");
+  row = rowHtml(editor, "availability");
+  ok(row.includes('data-layout-visible-state="visible"') && row.includes('aria-label="Ukryj: Dostępność zasilania"') && row.includes(">Ukryj</button>"), "shown tile has Hide button again");
+
+  // Hidden rows still reorder independently; history visibility stays synchronized with legacy flag.
+  editor._onLayoutVisibilityToggle({ currentTarget: { dataset: { layoutVisible: "history" } } });
+  editor._onLayoutVisibilityToggle({ currentTarget: { dataset: { layoutVisible: "battery_runtime" } } });
+  deepEqual(editorEvents.at(-1).layout.hidden, ["battery_runtime", "history"], "multiple hidden tiles kept in order");
+  ok(editorEvents.at(-1).show_history === false, "hiding history syncs legacy flag");
+  editor._onLayoutMoveClick({ currentTarget: { dataset: { layoutMoveUp: "battery_runtime" } } }, "up");
+  deepEqual(editorEvents.at(-1).layout.order, ["power_source", "battery_runtime", "outage_status", "history", "statistics", "availability"], "hidden tile can move up one position");
+  deepEqual(editorEvents.at(-1).layout.hidden, ["battery_runtime", "history"], "moving hidden tile keeps it hidden");
+  ok(editorEvents.at(-1).show_history === false, "moving hidden history keeps show_history false");
+  editor._onLayoutVisibilityToggle({ currentTarget: { dataset: { layoutVisible: "history" } } });
+  ok(editorEvents.at(-1).show_history === true && editorEvents.at(-1).layout.hidden.includes("battery_runtime") && !editorEvents.at(-1).layout.hidden.includes("history"), "showing history updates only its visibility");
+  editor._onLayoutMoveClick({ currentTarget: { dataset: { layoutMoveDown: "history" } } }, "down");
+  deepEqual(editorEvents.at(-1).layout.order, ["power_source", "battery_runtime", "outage_status", "statistics", "history", "availability"], "visible history moves down one position");
+  deepEqual(editorEvents.at(-1).layout.hidden, ["battery_runtime"], "moving visible tile preserves hidden tile state");
+  ok(rowHtml(editor, "battery_runtime").includes('aria-label="Pokaż: Czas podtrzymania"') && rowHtml(editor, "history").includes('aria-label="Ukryj: Ostatnie awarie"'), "mixed hidden/visible rows show correct dynamic labels");
+
+  // Reopen editor and render the real card from the same exported configuration.
+  const savedConfig = editor.getConfig();
+  const reopenedEditor = makeEditor(savedConfig);
+  deepEqual(reopenedEditor.getConfig().layout, savedConfig.layout, "layout round-trips through editor reopen");
+  equal(reopenedEditor.shadowRoot.innerHTML.indexOf('data-layout-row="power_source"') < reopenedEditor.shadowRoot.innerHTML.indexOf('data-layout-row="battery_runtime"'), true, "editor row order restored after reopen");
+  ok(rowHtml(reopenedEditor, "battery_runtime").includes('aria-label="Pokaż: Czas podtrzymania"') && rowHtml(reopenedEditor, "history").includes(">Ukryj</button>"), "visibility restored after editor reopen");
+  const rendered = viewFor(makeHass(), savedConfig);
+  const visibleRoles = ["power-source", "outage-status", "statistics", "history", "availability"];
+  const visiblePositions = visibleRoles.map((role) => rendered.html.indexOf(`data-role="${role}"`));
+  ok(visiblePositions.every((value) => value > 0) && visiblePositions.every((value, i) => i === 0 || value > visiblePositions[i - 1]), "real card renders visible tiles in saved order");
+  ok(!rendered.html.includes('data-role="battery-runtime"'), "hidden tile is not rendered in real card after reopen");
+  ok(rendered.html.includes('data-layout-order="power_source outage_status statistics history availability"'), "card layout order excludes hidden tile but preserves visible sequence");
+  ok(JSON.stringify(I.normalizeConfig(JSON.parse(JSON.stringify(savedConfig))).layout) === JSON.stringify(savedConfig.layout), "YAML-serialized layout config round-trips unchanged");
+
+  // Legacy show_history handler still synchronizes the independent layout model.
+  const legacyEditor = makeEditor({ language: "pl" });
+  legacyEditor._onBaseChange({ currentTarget: { dataset: { key: "show_history" }, type: "checkbox", checked: false } });
+  equal(legacyEditor.lastEvent.detail.config.show_history, false, "legacy show_history=false still fills hidden list");
+  deepEqual(legacyEditor.lastEvent.detail.config.layout.hidden, ["history"], "legacy handler keeps hidden history in layout");
+  legacyEditor._onBaseChange({ currentTarget: { dataset: { key: "show_history" }, type: "checkbox", checked: true } });
+  equal(legacyEditor.lastEvent.detail.config.show_history, true, "legacy show_history=true still restores history");
+  deepEqual(legacyEditor.lastEvent.detail.config.layout.hidden, [], "legacy handler removes hidden history");
+
+  // Drag event handlers: dragging visible tile to list end reorders without touching visibility.
+  const dragEditor = makeEditor({ language: "pl" });
+  dragEditor.setConfig(dragEditor.getConfig());
+  dragEditor.hass = null;
+  const rows = ["power_source", "outage_status", "battery_runtime", "history", "availability", "statistics"].map((id, index) => ({
+    attrs: { "data-layout-row": id },
+    classes: new Set(),
+    getAttribute(name) { return this.attrs[name] || ""; },
+    setAttribute(name, value) { this.attrs[name] = String(value); },
+    removeAttribute(name) { delete this.attrs[name]; },
+    getBoundingClientRect() { return { top: index * 100, bottom: index * 100 + 100, height: 100 }; },
+    classList: {
+      toggle(name, enabled) { if (enabled) this.owner.classes.add(name); else this.owner.classes.delete(name); },
+      add(name) { this.owner.classes.add(name); },
+      remove(name) { this.owner.classes.delete(name); },
+    },
+  }));
+  for (const item of rows) item.classList.owner = item;
+  const list = { querySelectorAll(selector) { return selector === "[data-layout-row]" ? rows : []; } };
+  dragEditor._layoutList = () => list;
+  const handle = { parentNode: rows[0] };
+  const dataTransfer = { effectAllowed: "", dropEffect: "", data: {}, setData(type, value) { this.data[type] = value; } };
+  dragEditor._onLayoutDragStart({ currentTarget: handle, dataTransfer });
+  equal(dragEditor._layoutDraggingId, "power_source", "dragstart records dragged row");
+  equal(dataTransfer.data["text/plain"], "power_source", "dragstart stores dragged identifier");
+  ok(rows[0].classes.has("po-layout-editor-row--dragging"), "dragged row gets visual dragging class");
+  const targetRow = rows[5];
+  let prevented = false;
+  dragEditor._onLayoutDragOver({ target: targetRow, clientY: 550, dataTransfer, preventDefault() { prevented = true; } });
+  ok(prevented && dragEditor._layoutDropTarget && dragEditor._layoutDropTarget.id === "statistics" && dragEditor._layoutDropTarget.position === "after", "dragover resolves drop position after target midpoint");
+  ok(rows[5].classes.has("po-layout-editor-row--drop-after") && rows[5].getAttribute("data-drop-position") === "after", "drop destination marked clearly");
+  dragEditor._onLayoutDrop({ target: targetRow, clientY: 550, preventDefault() {} });
+  deepEqual(dragEditor.getConfig().layout.order, ["outage_status", "battery_runtime", "history", "availability", "statistics", "power_source"], "drop at end moves dragged row to new position");
+  deepEqual(dragEditor.getConfig().layout.hidden, [], "drag drop does not change visibility");
+  equal(dragEditor._layoutDraggingId, "", "drop clears drag state");
+  ok(!rows[0].classes.has("po-layout-editor-row--dragging") && !rows[5].classes.has("po-layout-editor-row--drop-after"), "drop clears visual drag indicators");
+  ok(!dragEditor.lastEvent.detail.config.layout.hidden.includes("power_source"), "drag drop does not activate visibility button");
 
   // Layout editor is responsive without horizontal scrolling.
-  ok(/\.po-layout-editor-row\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto\s+72px/.test(css), "editor layout row fits name, checkbox and select in one row");
+  ok(/\.po-layout-editor-row\s*\{[^}]*grid-template-columns:\s*36px\s+minmax\(0,\s*1fr\)\s+auto\s+36px\s+36px/.test(css), "editor layout row fits handle, name, visibility and move buttons in one row");
+  ok(/\.po-layout-drag-handle\s*\{[^}]*cursor:\s*grab[^}]*user-select:\s*none/.test(css) && /\.po-layout-editor-row--dragging\s*\{[^}]*background:\s*var\(--po-surface-raised\)/.test(css), "drag handle and dragging row use shared tokens");
+  ok(/\.po-layout-editor-row--drop-before\s*\{[^}]*box-shadow:\s*inset 0 2px 0 var\(--po-accent\)/.test(css) && /\.po-layout-editor-row--drop-after\s*\{[^}]*box-shadow:\s*inset 0 -2px 0 var\(--po-accent\)/.test(css), "drop destination is marked with the shared accent token without layout shift");
+  ok(/\.po-layout-move-btn:hover:not\(:disabled\)[\s\S]*?\.po-layout-move-btn:active:not\(:disabled\)[\s\S]*?\.po-layout-move-btn:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--po-focus\)[\s\S]*?\.po-layout-move-btn:disabled\s*\{[^}]*color:\s*var\(--po-disabled-ink\)/.test(css), "layout action buttons use tokenised hover, active, focus-visible and disabled states");
   ok(/@container po-editor \(max-width: 380px\)[\s\S]*?\.po-layout-editor-row/.test(css), "editor layout row tightens on mobile widths");
+  ok(!css.includes("po-layout-visible-input") && !css.includes("po-layout-position-select"), "obsolete checkbox and position select styles removed");
   ok(/@container po-card \(max-width: 340px\)[\s\S]*?\.po-runtime-details\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/.test(css), "runtime parameters can stack on very narrow cards while keeping two columns on mobile 390px");
 }
 
