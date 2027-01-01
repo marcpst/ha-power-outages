@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.util import dt as dt_util
 
 from custom_components.power_outages.const import (
@@ -61,15 +61,21 @@ async def test_full_outage_lifecycle_and_legacy_notifications(hass: HomeAssistan
     freezer.move_to(FROZEN_UTC)
     hass.config.language = "pl"
     bus_events: list[tuple[str, dict]] = []
+
+    def _record_event(event_name: str):
+        @callback
+        def _record(event) -> None:
+            bus_events.append((event_name, dict(event.data)))
+
+        return _record
+
     for name in (
         EVENT_POWER_LOST,
         EVENT_POWER_RESTORED,
         EVENT_OUTAGE_STARTED,
         EVENT_OUTAGE_FINISHED,
     ):
-        hass.bus.async_listen(
-            name, lambda event, _name=name: bus_events.append((_name, dict(event.data)))
-        )
+        hass.bus.async_listen(name, _record_event(name))
 
     entry, calls = await setup_monitor(hass)
     assert _state(hass, "sensor.power_outages_power_source").state == "grid"

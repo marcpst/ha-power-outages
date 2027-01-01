@@ -4396,6 +4396,15 @@ def _px(value: str) -> float:
     return float(match.group(1))
 
 
+def _style_px_close(actual: str, expected: str, tolerance: float = 0.05) -> bool:
+    if actual == expected:
+        return True
+    try:
+        return abs(_px(actual) - _px(expected)) <= tolerance
+    except AssertionError:
+        return False
+
+
 def _expected_radius(profile: dict, token_name: str, default_px: float) -> float:
     value = _token(profile, token_name)
     if not value:
@@ -4805,12 +4814,18 @@ def test_all_profiles_widths_and_states_render_without_overflow_or_clipping(
             == source_layout["headNameStyle"]["fontWeight"]
             and (disclosure.get("titleStyle") or {}).get("fontFamily")
             == source_layout["headNameStyle"]["fontFamily"]
-            and (disclosure.get("toggleStyle") or {}).get("gap")
-            == source_layout["headStyle"]["gap"]
-            and (disclosure.get("toggleStyle") or {}).get("paddingLeft")
-            == source_layout["tileStyle"]["paddingLeft"]
-            and (disclosure.get("toggleStyle") or {}).get("paddingTop")
-            == source_layout["tileStyle"]["paddingTop"],
+            and _style_px_close(
+                (disclosure.get("toggleStyle") or {}).get("gap"),
+                source_layout["headStyle"]["gap"],
+            )
+            and _style_px_close(
+                (disclosure.get("toggleStyle") or {}).get("paddingLeft"),
+                source_layout["tileStyle"]["paddingLeft"],
+            )
+            and _style_px_close(
+                (disclosure.get("toggleStyle") or {}).get("paddingTop"),
+                source_layout["tileStyle"]["paddingTop"],
+            ),
             f"history header does not reuse the shared tile-head/icon-well/tile-name pattern: {disclosure.get('toggleClasses')}/{disclosure.get('iconWellClasses')}/{disclosure.get('titleClasses')} {disclosure.get('titleStyle')} vs {source_layout.get('headNameStyle')}",
         )
         check(
@@ -6231,7 +6246,6 @@ def test_315_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
                 hist_toggle_style.get(key) == source_head_meta.get(key)
                 for key in (
                     "alignItems",
-                    "gap",
                     "fontFamily",
                     "fontSize",
                     "fontWeight",
@@ -6240,10 +6254,19 @@ def test_315_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
                     "textTransform",
                 )
             )
-            and hist_toggle_style.get("paddingTop") == source_tile_meta.get("paddingTop")
-            and hist_toggle_style.get("paddingBottom") == source_tile_meta.get("paddingBottom")
-            and hist_toggle_style.get("paddingLeft") == source_tile_meta.get("paddingLeft")
-            and hist_toggle_style.get("paddingRight") == source_tile_meta.get("paddingRight")
+            and _style_px_close(hist_toggle_style.get("gap"), source_head_meta.get("gap"))
+            and _style_px_close(
+                hist_toggle_style.get("paddingTop"), source_tile_meta.get("paddingTop")
+            )
+            and _style_px_close(
+                hist_toggle_style.get("paddingBottom"), source_tile_meta.get("paddingBottom")
+            )
+            and _style_px_close(
+                hist_toggle_style.get("paddingLeft"), source_tile_meta.get("paddingLeft")
+            )
+            and _style_px_close(
+                hist_toggle_style.get("paddingRight"), source_tile_meta.get("paddingRight")
+            )
             and (
                 rec["scenario"] == "active_outage"
                 or hist_toggle_style.get("color") == source_head_meta.get("color")

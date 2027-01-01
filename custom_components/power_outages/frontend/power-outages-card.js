@@ -813,24 +813,24 @@ ha-card.po-card {
   --po-ring-arc-mix: 92%;
   --po-ring-track-mix: 18%;
   --po-ring-glow-mix: 28%;
-  --po-ring-ink: color-mix(in srgb, var(--po-ring-color) 68%, var(--po-ink-strong));
-  --po-ring-ink-active: color-mix(in srgb, var(--po-ring-color) 84%, var(--po-ink-strong));
+  --po-ring-ink: color-mix(in srgb, var(--po-ring-color) 56%, var(--po-ink-strong));
+  --po-ring-ink-active: color-mix(in srgb, var(--po-ring-color) 59%, var(--po-ink-strong));
 }
 .po-ring--month,
 .po-availability-item--month {
   --po-ring-arc-mix: 72%;
   --po-ring-track-mix: 13%;
   --po-ring-glow-mix: 22%;
-  --po-ring-ink: color-mix(in srgb, var(--po-ring-color) 60%, var(--po-ink-strong));
-  --po-ring-ink-active: color-mix(in srgb, var(--po-ring-color) 78%, var(--po-ink-strong));
+  --po-ring-ink: color-mix(in srgb, var(--po-ring-color) 52%, var(--po-ink-strong));
+  --po-ring-ink-active: color-mix(in srgb, var(--po-ring-color) 55%, var(--po-ink-strong));
 }
 .po-ring--year,
 .po-availability-item--year {
   --po-ring-arc-mix: 52%;
   --po-ring-track-mix: 9%;
   --po-ring-glow-mix: 16%;
-  --po-ring-ink: color-mix(in srgb, var(--po-ring-color) 52%, var(--po-ink-strong));
-  --po-ring-ink-active: color-mix(in srgb, var(--po-ring-color) 72%, var(--po-ink-strong));
+  --po-ring-ink: color-mix(in srgb, var(--po-ring-color) 48%, var(--po-ink-strong));
+  --po-ring-ink-active: color-mix(in srgb, var(--po-ring-color) 51%, var(--po-ink-strong));
 }
 .po-ring-track {
   fill: none;
