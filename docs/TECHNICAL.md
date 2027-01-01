@@ -189,8 +189,10 @@ vertical flex construction: `.po-availability-head` (the shared `.po-icon-well` 
 Halcyon-density-scaled padding, 10 px gap, minimum 56 px height and 40 px/18 px icon-well geometry
 as the history header. The body is a `minmax(0, 1fr) var(--po-border-width) minmax(0, 1fr)` grid:
 equal chart and legend halves separated by a decorative `.po-availability-divider` (`--po-line-soft`,
-1 px border token, inset vertically by a 6 px Halcyon-pad-scaled margin, body padding 4 px top and
-10 px bottom plus 12 px inline or 8 px at ≤390 px). The decorative `.po-availability-chart` SVG is
+`--po-availability-divider-width: max(1px, var(--po-border-width))` so themes such as Halcyon
+Porcelain with zero `--halcyon-line-width` still show a 1 px hairline, inset vertically by a 6 px
+Halcyon-pad-scaled margin, body padding 4 px top and 10 px bottom plus 12 px inline or 8 px at
+≤390 px). The decorative `.po-availability-chart` SVG is
 centered in its half at `clamp(108px, 28cqw, 160px)` square (`viewBox="0 0 120 120"`, center 60,60,
 `aria-hidden="true"`, `focusable="false"`) with three independent `<g>` rings using radii **22**
 (today, inner), **36** (month, middle) and **50** (year, outer), 8-unit stroke width and balanced

@@ -15,8 +15,10 @@ formula, service, event, notification, migration or configuration contract chang
 - **Availability heading and 50:50 tile.** Added a visible localized header ("Dostępność" /
   "Availability") with `mdi:chart-donut` in the shared 40 px round `.po-icon-well` and the same
   header padding/gap/typography as the other sections. The body uses equal `minmax(0, 1fr)` chart
-  and legend columns separated by a subtle inset `--po-line-soft` divider; the chart is centered
-  with token-scaled margins and width `clamp(108px, 28cqw, 160px)`.
+  and legend columns separated by a subtle inset `--po-line-soft` divider with a guaranteed
+  `max(1px, var(--po-border-width))` hairline (visible also in zero-line-width themes such as
+  Halcyon Porcelain); the chart is centered with token-scaled margins and width
+  `clamp(108px, 28cqw, 160px)`.
 - **Ring order and legend counts.** Ring radii now map today to the inner ring (22), current month
   to the middle ring (36) and current year to the outer ring (50); the period color tokens stay
   attached to each period and match the legend. Legend rows stack a smaller proportional tabular

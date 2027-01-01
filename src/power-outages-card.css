@@ -776,8 +776,9 @@ ha-card.po-card {
   min-width: 0;
 }
 .po-availability-body {
+  --po-availability-divider-width: max(1px, var(--po-border-width));
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--po-border-width) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) var(--po-availability-divider-width) minmax(0, 1fr);
   align-items: center;
   column-gap: calc(clamp(8px, 2.4cqw, 16px) * var(--halcyon-gap, 1));
   min-width: 0;
@@ -802,8 +803,8 @@ ha-card.po-card {
 }
 .po-availability-divider {
   align-self: stretch;
-  width: var(--po-border-width);
-  min-width: var(--po-border-width);
+  width: var(--po-availability-divider-width);
+  min-width: var(--po-availability-divider-width);
   margin-block: calc(6px * var(--halcyon-pad, 1));
   border-radius: var(--po-radius-pill);
   background: var(--po-line-soft);
