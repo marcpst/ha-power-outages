@@ -69,54 +69,90 @@ def test_local_brand_icons_have_required_names_dimensions_and_png_structure() ->
             assert not image.info.get("interlace"), "non-interlaced PNG supported everywhere"
 
 
-def test_icon_is_transparent_squircle_with_opaque_symbol_and_trimmed_bounds() -> None:
+def test_icon_has_transparent_background_and_centered_blueprint_frame() -> None:
     for path in (BRAND / "icon.png", BRAND / "icon@2x.png"):
         with Image.open(path) as image:
             rgba = image.convert("RGBA")
             width, height = rgba.size
-            # rounded corners are transparent, the icon occupies the full square
-            for corner in ((0, 0), (width - 1, 0), (0, height - 1), (width - 1, height - 1)):
+            for corner in (
+                (0, 0),
+                (width - 1, 0),
+                (0, height - 1),
+                (width - 1, height - 1),
+            ):
                 assert rgba.getpixel(corner)[3] == 0, (
                     f"{path.name}: corner {corner} not transparent"
                 )
-            assert rgba.getpixel((width // 2, height // 2))[3] == 255
             alpha = rgba.getchannel("A")
             bbox = alpha.getbbox()
             assert bbox is not None
-            assert bbox[2] - bbox[0] >= width * 0.98
-            assert bbox[3] - bbox[1] >= height * 0.98
-            # no stray fully transparent border rows/columns beyond antialiasing
-            assert rgba.getpixel((width // 2, 0))[3] == 255
-            assert rgba.getpixel((width // 2, height - 1))[3] == 255
+            left, top, right, bottom = bbox
+            assert right - left >= width * 0.88
+            assert bottom - top >= height * 0.88
+            assert abs((left + right) / 2 - width / 2) <= width * 0.01
+            assert abs((top + bottom) / 2 - height / 2) <= height * 0.01
+            assert rgba.getpixel((width // 2, height // 2))[3] == 255
+            # The transparent margin is intentional; the frame is not a filled tile.
+            assert rgba.getpixel((width // 2, 0))[3] == 0
+            assert rgba.getpixel((width // 2, height - 1))[3] == 0
 
 
-def test_icon_colour_design_remains_readable_on_light_dark_and_small_sizes() -> None:
+def test_icon_palette_and_small_size_remain_readable_on_light_and_dark() -> None:
     with Image.open(BRAND / "icon@2x.png") as image:
         rgba = image.convert("RGBA")
         width, height = rgba.size
-        # Deep navy background and blue house badge are distinct from the bright bolt.
-        bg = rgba.getpixel((int(width * 0.12), int(height * 0.5)))[:3]
-        house = rgba.getpixel((int(width * 0.5), int(height * 0.74)))[:3]
-        bolt = rgba.getpixel((int(width * 0.5), int(height * 0.47)))[:3]
-        bg_lum, house_lum, bolt_lum = _luminance(bg), _luminance(house), _luminance(bolt)
-        # background is dark: strong contrast against a light UI background
-        light_bg = (244, 246, 249)
-        dark_bg = (17, 22, 31)
+        assert width == 512 and height == 512
+        pixels = list(rgba.getdata())
+        opaque = [pixel for pixel in pixels if pixel[3] == 255]
+
+        def family(predicate) -> list[tuple[int, int, int, int]]:
+            return [pixel for pixel in opaque if predicate(pixel)]
+
+        indigo = family(lambda p: p[2] > 220 and 100 < p[0] < 180 and 120 < p[1] < 200)
+        cyan = family(lambda p: p[2] > 230 and p[1] > 170 and p[0] < 160)
+        light = family(lambda p: min(p[:3]) > 180)
+        dark = family(lambda p: max(p[:3]) < 60)
+        assert len(indigo) >= 10_000, "Halcyon indigo frame and power ring are present"
+        assert len(cyan) >= 500, "cyan terminals are present"
+        assert len(light) >= 500, "lightning bolt highlight is present"
+        assert len(dark) >= 5_000, "dark contrast outline is present"
+
+        def average_luminance(group) -> float:
+            average = tuple(sum(pixel[i] for pixel in group) / len(group) for i in range(3))
+            return _luminance(average)  # type: ignore[arg-type]
+
         contrast = lambda a, b: (max(a, b) + 0.05) / (min(a, b) + 0.05)  # noqa: E731
-        assert contrast(bg_lum, _luminance(light_bg)) >= 7.0
-        # symbol and badge are bright enough to stand out on a dark UI background
-        assert contrast(bolt_lum, _luminance(dark_bg)) >= 7.0
-        assert contrast(house_lum, _luminance(dark_bg)) >= 3.0
-        assert bolt_lum > house_lum > bg_lum
-        assert bolt[0] > bolt[2], "energy bolt uses warm amber accent"
-        assert house[2] > house[0], "house badge uses cool blue gradient"
-        # Warm bolt pixels remain present in the 32 px rendering.
+        dark_bg = _luminance((17, 22, 31))
+        light_bg = _luminance((244, 246, 249))
+        # Bright blueprint colours read on dark UI; dark outline reads on light UI.
+        assert contrast(average_luminance(indigo), dark_bg) >= 4.5
+        assert contrast(average_luminance(cyan), dark_bg) >= 7.0
+        assert contrast(average_luminance(light), dark_bg) >= 10.0
+        assert contrast(average_luminance(dark), light_bg) >= 10.0
+
         small = rgba.resize((32, 32), Image.Resampling.LANCZOS)
-        pixels = [small.getpixel((x, y)) for y in range(32) for x in range(32)]
-        opaque = [p for p in pixels if p[3] > 128]
-        assert len(opaque) >= 600, "icon silhouette survives 32px downsampling"
-        warm = [p for p in opaque if p[0] > 180 and p[1] > 110 and p[2] < 150]
-        assert len(warm) >= 12, "amber bolt still readable at 32px"
+        small_pixels = list(small.getdata())
+        opaque_small = [pixel for pixel in small_pixels if pixel[3] > 128]
+        assert len(opaque_small) >= 280, "icon silhouette survives 32px downsampling"
+        assert sum(1 for p in opaque_small if max(p[:3]) < 90) >= 30
+        assert sum(1 for p in opaque_small if max(p[:3]) > 180) >= 120
+
+        def composite(pixel, background) -> tuple[int, int, int]:
+            alpha = pixel[3] / 255.0
+            return tuple(round(pixel[i] * alpha + background[i] * (1.0 - alpha)) for i in range(3))
+
+        dark_small = [
+            contrast(_luminance(composite(pixel, (17, 22, 31))), dark_bg)
+            for pixel in small_pixels
+            if pixel[3] > 40
+        ]
+        light_small = [
+            contrast(_luminance(composite(pixel, (244, 246, 249))), light_bg)
+            for pixel in small_pixels
+            if pixel[3] > 40
+        ]
+        assert sum(value >= 3.0 for value in dark_small) >= 100
+        assert sum(value >= 3.0 for value in light_small) >= 80
 
 
 def test_icon_source_svg_and_documentation_preview_exist() -> None:
