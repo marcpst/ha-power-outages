@@ -1,7 +1,7 @@
 # Migrating from the legacy outage archive
 
 This short guide is for installations that used the earlier YAML/script outage solution. It
-maps that solution to the `power_outages` integration (current version **3.1.3**) and shows how
+maps that solution to the `power_outages` integration (current version **3.1.4**) and shows how
 to migrate without losing history or sending duplicate notifications. Examples use synthetic
 entity names; use your own entities in Home Assistant.
 
@@ -425,3 +425,45 @@ Home Assistant Companion `mobile_app_*` services; all other messages remain non-
   390/1440 px (ring hover, legend hover both directions, focus-visible, reduced motion), contrast,
   overflow and interaction checks, plus eleven new synthetic screenshots. The preserved 23-profile
   extended matrix (1,740 card renders, 24 editor layouts) and backend pytest suite run in CI.
+
+## Changes in 3.1.4
+
+- **Frontend-only visual refinement.** No Python backend module, entity, service, event, archive
+  format, outage detection/return handling, `OutageManager`, uptime/downtime definition, statistics
+  calculation, runtime/SOC formula, notification mechanism, migration, config entry version or
+  stored user data changed; all 23 entities, `entity_id`/`unique_id` values, units, services,
+  events and configuration compatibility are untouched. Nothing is deployed to production Home
+  Assistant.
+- **Availability header matches the source tile.** The Availability heading now uses the same
+  shared `.po-tile-head` construction, 40 px `.po-icon-well`, 18 px `mdi:chart-donut` icon,
+  `.po-tile-name` typography, muted label ink, 10/12 px scaled padding, 10 px icon-to-title gap and
+  vertical alignment as the Power source tile. Bespoke availability title/icon colours, font weight
+  and 14 px padding overrides were removed.
+- **Merged, localized availability captions.** The separate period-label and count rows are replaced
+  by one muted caption per value: `Dzisiaj (0 awarii)`, `Styczeń (2 awarie)`, `2027 (6 awarii)`;
+  English uses `Today (0 outages)` with the existing singular/plural forms. The period name appears
+  once, and the count still comes from the exact same period data as the uptime percentage (never a
+  rolling 30-day or recomputed value). Availability percentages, ring order (today inner, month
+  middle, year outer), colours, 50:50 split, inset vertical divider, hover/keyboard highlighting,
+  reduced-motion, forced-colors and high-contrast rules are preserved.
+- **Availability spacing.** The body now uses symmetric `--po-panel-pad-block` (10 px scaled)
+  top/bottom padding and a `clamp(10px, 2.8cqw, 16px)` × `--halcyon-gap` legend group gap. Values
+  stay clear of the header/body boundary and bottom edge, the three groups have equal gaps and the
+  legend is optically centred in the right column without per-row offsets or chart changes.
+- **Three independent statistics tiles in a 2 + 1 grid.** The shared statistics panel and its
+  separators were replaced by one `.po-stat` base component rendered as three independent articles,
+  each with its own `--po-surface-tile` background, `--po-radius-tile` radius, tile shadow, shared
+  10/12 px scaled padding and shared icon-well header (`mdi:history`, `mdi:timer-outline`,
+  `mdi:counter`). An explicit two-column grid puts Last and Average side by side in row one and
+  Total full-width in row two; at ≤340 px card width the same tiles stack into one column. Header
+  typography/gap/icon geometry now exactly matches the source tile; mobile font shrinking was
+  removed. Data, calculations, HH:MM:SS formatting, duration-only Last caption and empty states are
+  unchanged.
+- **Halcyon and fallback themes.** All new styling uses the existing Halcyon → Home Assistant →
+  local fallback token layer with no second theme variant or hard-coded colours. Halcyon Modern
+  Dark/Light, HA Default Dark/Light and Halcyon Porcelain Dark/Light are covered.
+- **Tests and screenshots.** Node tests cover 894 functional + 303 runtime assertions; the minimal
+  targeted Firefox 3.1.4 matrix covers four themes × widths 390/1440 px × normal/outage =
+  16 card renders, a real pointer/keyboard availability interaction probe, overflow/contrast checks
+  and ten new synthetic screenshots. The preserved full browser matrix (1,740 card renders,
+  24 editor layouts) and backend pytest suite run in CI; no backend file changed.

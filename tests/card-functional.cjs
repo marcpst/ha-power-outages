@@ -157,7 +157,7 @@ equal(I.periodLabel("year", "en", { year: 2027, month: 1 }), "2027", "EN year la
 equal(I.calendarFor("2026-12-31T23:30:00Z", "Europe/Warsaw"), { year: 2027, month: 1 }, "calendar honours time zone");
 ok(I.escapeHtml('<a href="x">&\'') === "&lt;a href=&quot;x&quot;&gt;&amp;&#39;", "HTML escaping");
 ok(I.t("pl", "period_summary", { count: 2, duration: "1 min" }) === "Awarie: 2 · 1 min", "translation interpolation");
-ok(I.t("pl", "period_outages", { period: "Dzisiaj", count: "0 awarii" }) === "Dzisiaj: 0 awarii" && I.t("en", "period_outages", { period: "Today", count: "1 outage" }) === "Today: 1 outage", "period outage-count line is localized");
+ok(I.t("pl", "period_outages", { period: "Dzisiaj", count: "0 awarii" }) === "Dzisiaj (0 awarii)" && I.t("en", "period_outages", { period: "Today", count: "1 outage" }) === "Today (1 outage)", "period outage-count caption is localized");
 ok(I.t("pl", "missing_key") === "missing_key", "missing translation falls back to key");
 ok(I.clampInt("999", 1, 25, 5) === 25 && I.clampInt("x", 1, 25, 5) === 5 && I.clampInt(0, 1, 25, 5) === 1, "integer clamping");
 
@@ -365,7 +365,7 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
   equal(model.availability.periods[0].summary, "1 awaria (00:00:15)", "today compact summary");
   equal(model.availability.periods[1].summary, "3 awarie (00:06:40)", "month compact summary");
   equal(model.availability.periods[2].summary, "6 awarii (01:07:52)", "year compact summary");
-  equal(model.availability.periods.map((p) => p.countText), ["Dzisiaj: 1 awaria", "Grudzień: 3 awarie", "2026: 6 awarii"], "each legend row names its own period and outage count");
+  equal(model.availability.periods.map((p) => p.captionText), ["Dzisiaj (1 awaria)", "Grudzień (3 awarie)", "2026 (6 awarii)"], "each availability caption names its period once with the outage count for that period");
   equal(model.availability.periods.map((p) => p.count), [1, 3, 6], "period count data stays aligned with the uptime period");
   ok(!("meterWidth" in model.availability.periods[0]), "progress bar width removed from view model");
   equal(model.availability.notes, [], "no warnings in healthy state");
@@ -426,8 +426,8 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
   ok(html.includes('role="list"') && html.includes('role="listitem"'), "history exposes list semantics");
 
   // Availability: headed shared tile with 50:50 chart/legend body and period-keyed values.
-  ok(html.includes('class="po-availability-head"') && html.includes('<h3 class="po-panel-title" id="po-availability-title">Dostępność</h3>'), "availability has a visible localized section header");
-  ok(html.includes('class="po-availability-icon po-icon-well"><svg class="po-tile-icon" data-icon="mdi:chart-donut"'), "availability header icon uses the shared round icon well and MDI");
+  ok(html.includes('class="po-tile-head po-availability-head"') && html.includes('<h3 class="po-tile-name" id="po-availability-title">Dostępność</h3>'), "availability header reuses the shared tile-head/tile-name construction with a localized title");
+  ok(html.includes('<div class="po-tile-head po-availability-head"><span class="po-icon-well"><svg class="po-tile-icon" data-icon="mdi:chart-donut"'), "availability header icon uses the same icon well, classes and MDI icon as the source tile");
   ok(html.includes('class="po-availability-body"') && html.includes('class="po-availability-divider" aria-hidden="true"'), "availability body has chart/legend columns and a decorative vertical divider");
   equal(count(html, 'class="po-availability-item '), 3, "three availability legend rows rendered");
   equal(count(html, 'class="po-ring '), 3, "three concentric availability rings rendered");
@@ -436,16 +436,20 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
   ok(html.includes('class="po-availability-chart" aria-hidden="true"><svg class="po-availability-rings" viewBox="0 0 120 120" aria-hidden="true" focusable="false">'), "availability SVG chart is decorative and hidden from assistive technology");
   ok(html.includes('class="po-availability-legend" role="list"'), "availability legend exposes text rows as a list");
   ok(html.includes('data-period="today"') && html.includes('data-period="month"') && html.includes('data-period="year"'), "all availability periods rendered");
-  ok(html.includes(">Dzisiaj<") && html.includes(">Grudzień<") && html.includes(">2026<"), "dynamic period names rendered");
+  ok(html.includes(">Dzisiaj (") && html.includes(">Grudzień (") && html.includes(">2026 ("), "dynamic period names rendered once inside the merged captions");
   equal(count(html, 'tabindex="0"'), 3, "legend rows are focusable for keyboard period highlighting");
-  ok(html.includes('<span class="po-availability-count">Dzisiaj: 1 awaria</span>') && html.includes('<span class="po-availability-count">Grudzień: 3 awarie</span>') && html.includes('<span class="po-availability-count">2026: 6 awarii</span>'), "each legend row renders its localized count under the period label");
+  ok(html.includes('<span class="po-availability-caption">Dzisiaj (1 awaria)</span>') && html.includes('<span class="po-availability-caption">Grudzień (3 awarie)</span>') && html.includes('<span class="po-availability-caption">2026 (6 awarii)</span>'), "each availability row renders one localized period-and-count caption");
+  ok(!html.includes("po-availability-count") && !html.includes("po-availability-label"), "availability captions render no separate period label or count line");
   ok(!html.includes(">Ten miesiąc<") && !html.includes(">Ten rok<"), "old month/year captions removed");
   ok(!html.includes("po-period-summary") && !html.includes("po-status-dot"), "availability panel renders no extra captions or status dots");
 
   // Statistics: three tiles with icon-well headers and duration-only last caption.
   equal(count(html, 'class="po-stat po-stat--'), 3, "three statistics tiles rendered");
-  equal(count(html, 'class="po-stat-icon po-icon-well"'), 3, "each statistics header uses the shared round icon well");
-  equal([...html.matchAll(/class="po-stat-icon po-icon-well"><svg[^>]*data-icon="([^"]+)"/g)].map((m) => m[1]), ["mdi:history", "mdi:timer-outline", "mdi:counter"], "statistics headers use three distinct semantic MDI icons");
+  const statArticles = html.match(/<article class="po-stat po-stat--[^"]+"[\s\S]*?<\/article>/g) || [];
+  equal(statArticles.length, 3, "three independent statistics articles rendered");
+  ok(statArticles.every((article) => /class="po-tile-head"><span class="po-icon-well"><svg class="po-tile-icon" data-icon="[^"]+"/.test(article)), "each statistics header reuses the shared tile-head and round icon well without a statistics variant");
+  equal(statArticles.map((article) => (article.match(/class="po-icon-well"><svg[^>]*data-icon="([^"]+)"/) || [])[1]), ["mdi:history", "mdi:timer-outline", "mdi:counter"], "statistics tiles use three distinct semantic MDI icons in shared headers");
+  ok(!html.includes("po-stat-icon"), "statistics headers have no separate icon-well variant");
   ok(!html.includes("Ostatnia awaria") && !html.includes("Średni czas awarii") && !html.includes("Łącznie awarii"), "old statistics labels removed");
   ok(!html.includes("Na podstawie 5 zakończonych awarii"), "finished outage basis text removed");
   ok(!html.includes("Łączny czas"), "total time label removed");
@@ -519,7 +523,7 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
   equal(pl.vm.stats[2].sub, "(01:09:57)", "active outage total caption in HH:MM:SS");
   equal(pl.vm.availability.periods[0].tone, "warn", "uptime below 99% uses warning tone");
   equal(pl.vm.availability.periods[0].summary, "2 awarie (00:02:20)", "uses outage seconds attribute in compact caption");
-  equal(pl.vm.availability.periods[0].countText, "Dzisiaj: 2 awarie", "active outage period count matches uptime attributes");
+  equal(pl.vm.availability.periods[0].captionText, "Dzisiaj (2 awarie)", "active outage period caption matches uptime attributes");
   equal(pl.vm.history.rows[0].statusLabel, "Trwa", "ongoing badge PL");
   equal(pl.vm.history.rows[0].stop, "Trwa", "ongoing stop value");
   equal(pl.vm.history.rows[0].duration, "00:02:05", "ongoing duration HH:MM:SS");
@@ -542,7 +546,7 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
   equal(en.vm.history.rows[0].start, "31/12/2026, 10:22:55", "English date and time format");
   equal(en.vm.stats[2].count, { number: "7", unit: "outages" }, "EN total count form");
   equal(en.vm.availability.periods.map((p) => p.label), ["Today", "December", "2026"], "dynamic period names EN");
-  equal(en.vm.availability.periods[0].countText, "Today: 2 outages", "EN outage count line uses plural form");
+  equal(en.vm.availability.periods[0].captionText, "Today (2 outages)", "EN availability caption uses plural form");
   equal(en.vm.stats[0].sub, "00:02:05", "EN last outage caption shows only duration");
   const forcedPl = viewFor(makeHass(states, { language: "en" }), { language: "pl" });
   equal(forcedPl.vm.language, "pl", "explicit card language overrides hass");
@@ -602,7 +606,7 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
   equal(model.availability.periods[0].pctText, "—", "no invented uptime");
   equal(model.availability.periods[0].tone, "neutral", "unavailable availability tone");
   equal(model.availability.periods[0].summary, "2 awarie", "unavailable period keeps compact count without invented duration");
-  equal(model.availability.periods[0].countText, "Dzisiaj: 2 awarie", "unavailable period still labels its known outage count");
+  equal(model.availability.periods[0].captionText, "Dzisiaj (2 awarie)", "unavailable period still labels its known outage count");
   ok(model.availability.notes.some((note) => note.includes("Dane dostępności niedostępne: No valid events")), "error surfaced");
   ok(model.availability.notes.some((note) => note.includes("Pominięto 2 błędnych rekordów")), "warning surfaced once");
   equal(model.history.emptyText, "Brak danych", "history unavailable message");
@@ -651,7 +655,7 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
   equal(model.stats[2].sub, "", "zero total caption hides the duration");
   equal(model.stats[2].empty, false, "zero outages is real data");
   equal(model.availability.periods.map((p) => p.summary), ["0 awarii", "0 awarii", "0 awarii"], "zero-outage availability captions omit durations");
-  equal(model.availability.periods.map((p) => p.countText), ["Dzisiaj: 0 awarii", "Grudzień: 0 awarii", "2026: 0 awarii"], "zero-outage legend rows show localized zero counts");
+  equal(model.availability.periods.map((p) => p.captionText), ["Dzisiaj (0 awarii)", "Grudzień (0 awarii)", "2026 (0 awarii)"], "zero-outage availability captions show localized zero counts");
   ok(!html.includes("po-stat-total-time") && !html.includes("00:00:00"), "zero outages render no total duration caption");
   equal(model.availability.periods.map((p) => p.pctText), ["100,00%", "100,00%", "100,00%"], "full availability values");
   equal(model.history.rows.length, 0, "no history rows");
@@ -834,16 +838,17 @@ ok(css.includes(".po-layout") && !css.includes(".po-col"), "configurable layout 
 ok(/\.po-layout\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/.test(css), "layout grid pairs the source and outage tiles");
 ok(!css.includes(".po-hero") && !css.includes(".po-runtime-tag"), "legacy fixed hero wrapper and estimate tag styles removed");
 ok(/\.po-availability-body\s*\{[^}]*--po-availability-divider-width:\s*max\(1px,\s*var\(--po-border-width\)\)[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+var\(--po-availability-divider-width\)\s+minmax\(0,\s*1fr\)/.test(css) && /\.po-availability-divider\s*\{[^}]*width:\s*var\(--po-availability-divider-width\)[^}]*background:\s*var\(--po-line-soft\)/.test(css), "availability body splits chart and legend 50:50 with a subtle always-visible vertical divider token");
-ok(/\.po-availability-head\s*\{[^}]*padding:\s*calc\(10px \* var\(--halcyon-pad,\s*1\)\) calc\(14px \* var\(--halcyon-pad,\s*1\)\)/.test(css) && /\.po-availability-head\s*\{[^}]*gap:\s*calc\(10px \* var\(--halcyon-gap,\s*1\)\)/.test(css), "availability header follows the shared Halcyon/icon-well header spacing");
-ok(/\.po-stats\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/.test(css), "statistics panel keeps three equal columns");
+ok(/\.po-tile--source \.po-tile-head,[\s\S]*?\.po-tile--status \.po-tile-head,[\s\S]*?\.po-stat \.po-tile-head,[\s\S]*?\.po-availability-head\s*\{[^}]*gap:\s*calc\(10px \* var\(--halcyon-gap,\s*1\)\)[^}]*align-items:\s*center/.test(css) && /\.po-availability-head\s*\{[^}]*padding:\s*calc\(10px \* var\(--halcyon-pad,\s*1\)\) calc\(12px \* var\(--halcyon-pad,\s*1\)\)/.test(css) && !css.includes(".po-availability-head .po-panel-title"), "availability header reuses the shared tile-head/icon-well typography, gap and source-tile padding with no bespoke title override");
+ok(/\.po-stats\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/.test(css) && /\.po-stat--total\s*\{[^}]*grid-column:\s*1 \/ -1/.test(css) && !/\.po-stats\s*\{[^}]*repeat\(3/.test(css) && !css.includes("grid-template-columns: repeat(3, 1fr)"), "statistics uses an explicit two-column grid with the total tile spanning both columns");
+ok(/\.po-stat\s*\{[^}]*border-radius:\s*var\(--po-radius-tile\)[^}]*background-color:\s*var\(--po-surface-tile\)[^}]*box-shadow:\s*var\(--po-tile-shadow\)/.test(css) && !css.includes(".po-stat + .po-stat") && !/\.po-stat--total\s*\{[^}]*border/.test(css), "each statistics tile owns its surface, radius and shadow without shared separators");
 ok(/\.po-ring-track\s*\{[^}]*fill:\s*none[^}]*stroke:\s*color-mix\([^}]*14%[^}]*\)[^}]*stroke-width:\s*8/.test(css) && /\.po-ring-arc\s*\{[^}]*fill:\s*none[^}]*stroke:\s*color-mix\(in srgb,\s*var\(--po-ring-color\) 82%,\s*transparent\)[^}]*stroke-width:\s*8[^}]*stroke-linecap:\s*round/.test(css), "concentric rings use token colours, equal stroke width, rounded caps and a gently muted default arc");
 ok(/\.po-ring-arc--full\s*\{[^}]*stroke-linecap:\s*butt/.test(css), "full 100% ring closes cleanly without round-cap overlap");
 ok(/\.po-ring--today,[\s\S]*?\.po-availability-item--today\s*\{[^}]*--po-ring-color:\s*var\(--po-ring-today\)/.test(css) && /\.po-ring--month,[\s\S]*?\.po-availability-item--month\s*\{[^}]*--po-ring-color:\s*var\(--po-ring-month\)/.test(css) && /\.po-ring--year,[\s\S]*?\.po-availability-item--year\s*\{[^}]*--po-ring-color:\s*var\(--po-ring-year\)/.test(css), "each ring and its legend row share its own period colour token");
 ok(/--po-ring-today:\s*var\(--halcyon-chart-orange,\s*var\(--halcyon-orange,\s*var\(--accent-color,\s*var\(--po-tone-battery\)\)\)\)/.test(css) && /--po-ring-month:\s*var\(--halcyon-chart-green,\s*var\(--halcyon-green,\s*var\(--success-color,\s*var\(--po-tone-ok\)\)\)\)/.test(css) && /--po-ring-year:\s*var\(--halcyon-chart-blue,\s*var\(--halcyon-blue,\s*var\(--primary-color,\s*var\(--po-tone-grid\)\)\)\)/.test(css), "ring colours follow Halcyon chart/semantic, Home Assistant and local token priority");
-ok(/\.po-availability-value\s*\{[^}]*font-size:\s*clamp\(var\(--po-fs-l\),\s*2\.8cqw,\s*var\(--po-fs-xl\)\)[^}]*font-variant-numeric:\s*tabular-nums/.test(css) && /\.po-availability-label\s*\{[^}]*color:\s*var\(--po-ink-muted\)[^}]*font-size:\s*var\(--po-fs-m\)/.test(css) && /\.po-availability-count\s*\{[^}]*color:\s*var\(--po-ink-muted\)[^}]*font-size:\s*var\(--po-fs-s\)/.test(css), "legend values use smaller Halcyon scale/tabular numerals with muted label and count lines");
+ok(/\.po-availability-value\s*\{[^}]*font-size:\s*clamp\(var\(--po-fs-l\),\s*2\.8cqw,\s*var\(--po-fs-xl\)\)[^}]*font-variant-numeric:\s*tabular-nums/.test(css) && /\.po-availability-caption\s*\{[^}]*color:\s*var\(--po-ink-muted\)[^}]*font-size:\s*var\(--po-fs-m\)/.test(css) && !css.includes(".po-availability-label") && !css.includes(".po-availability-count"), "availability values keep tabular numerals with one merged muted period/count caption");
 ok(/\.po-availability:has\(\.po-ring--today:hover,[\s\S]*?\.po-availability-item--year:focus-visible\) \.po-ring--year \.po-ring-arc\s*\{[^}]*stroke:\s*var\(--po-ring-color\)/.test(css) && /\.po-availability:has\(\.po-ring--today:hover,[\s\S]*?\.po-availability-item--year:focus-visible\) \.po-availability-item--year \.po-availability-value\s*\{[^}]*color:\s*var\(--po-ring-ink-active\)/.test(css), "ring and legend rows highlight bidirectionally through stable period keys and CSS :has");
-ok(/\.po-availability-item:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--po-focus\)/.test(css) && /prefers-reduced-motion:\s*reduce[\s\S]*?\.po-availability-count\s*\{[^}]*transition:\s*none !important/.test(css) && /forced-colors:\s*active[\s\S]*?\.po-availability-divider\s*\{[^}]*background:\s*CanvasText !important/.test(css) && /prefers-contrast:\s*more[\s\S]*?\.po-ring-arc\s*\{[^}]*stroke:\s*var\(--po-ring-color\)/.test(css), "availability hover/focus respects focus-visible, reduced motion, high contrast and forced colors");
-ok(/@container po-card \(max-width: 390px\)[\s\S]*?\.po-availability\s*\{[^}]*--po-panel-pad-inline/.test(css), "availability keeps its responsive padding token at mobile width");
+ok(/\.po-availability-item:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--po-focus\)/.test(css) && /prefers-reduced-motion:\s*reduce[\s\S]*?\.po-availability-caption\s*\{[^}]*transition:\s*none !important/.test(css) && /forced-colors:\s*active[\s\S]*?\.po-availability-divider\s*\{[^}]*background:\s*CanvasText !important/.test(css) && /prefers-contrast:\s*more[\s\S]*?\.po-ring-arc\s*\{[^}]*stroke:\s*var\(--po-ring-color\)/.test(css), "availability hover/focus respects focus-visible, reduced motion, high contrast and forced colors");
+ok(/@container po-card \(max-width: 390px\)[\s\S]*?\.po-availability,\s*\.po-stats\s*\{[^}]*--po-panel-pad-inline:\s*calc\(8px/.test(css) && !/\.po-stat-clock\s*\{[^}]*--po-clock-size/.test(css.match(/@container po-card \(max-width: 390px\)[\s\S]*?\n\}/)?.[0] || ""), "availability and statistics share responsive 8px inline padding without shrinking fonts to force two columns");
 ok(/\.po-runtime-tile\s*\{[^}]*min-height:\s*96px/.test(css), "runtime tile keeps the PowerWalker-like proportions");
 ok(/\.po-tile--source,\s*\.po-tile--status\s*\{[^}]*gap:\s*calc\(8px \* var\(--halcyon-gap,\s*1\)\)[^}]*min-height:\s*84px[^}]*padding:\s*calc\(10px \* var\(--halcyon-pad,\s*1\)\) calc\(12px \* var\(--halcyon-pad,\s*1\)\)/.test(css), "source/status tiles use the PowerWalker metric-tile gap, min-height and padding");
 ok(/\.po-runtime-tile\s*\{[^}]*gap:\s*calc\(5px \* var\(--halcyon-gap,\s*1\)\)[^}]*min-height:\s*96px/.test(css), "runtime tile mirrors the PowerWalker 5px flex gap and 96px minimum height");
@@ -860,6 +865,8 @@ ok(/\.po-stat\s*\{[^}]*min-height:\s*132px/.test(css), "statistics tiles keep th
 ok(/\.po-tile--active\s*\{[^}]*background-color:\s*var\(--po-on\)[^}]*background-image:\s*var\(--po-active-gradient\)[^}]*box-shadow:\s*var\(--po-active-shadow\)[^}]*color:\s*var\(--po-on-ink\)/.test(css), "active role uses Halcyon on/gradient/shadow/ink tokens");
 ok(/\.po-tile--active \.po-tile-head,\s*\.po-tile--active \.po-tile-value,\s*\.po-tile--active \.po-tile-sub\s*\{\s*color:\s*var\(--po-on-ink\)/.test(css), "active role recolours tile text");
 ok(!/\.po-tile\s*\{[^}]*background-image:\s*var\(--po-active-gradient\)/.test(css), "standard tiles have no decorative gradient");
+ok(/\.po-tile--source \.po-tile-head,[\s\S]*?\.po-stat \.po-tile-head,[\s\S]*?\.po-availability-head\s*\{[^}]*gap:\s*calc\(10px \* var\(--halcyon-gap,\s*1\)\)/.test(css) && !/\.po-stat \.po-tile-head\s*\{[^}]*font-size/.test(css) && !/@container po-tile[^}]*\.po-stat \.po-tile-head\s*\{[^}]*font-size/s.test(css), "source, statistics and availability headers share the same 10px Halcyon gap and typography without font shrinking");
+ok(/\.po-stat:hover/.test(css) && !/\.po-stats:hover/.test(css), "statistics hover feedback applies to each independent tile, not one shared panel");
 ok(/--po-on:\s*var\(--halcyon-on,\s*var\(--primary-color,\s*var\(--po-accent\)\)\)/.test(css), "active background reads Halcyon on with HA fallback");
 ok(/--po-on-ink:\s*var\(--halcyon-on-ink,\s*var\(--halcyon-ink,\s*var\(--text-primary-color,\s*var\(--po-ink\)\)\)\)/.test(css), "active ink reads Halcyon on-ink with HA fallback");
 ok(/--po-live-dot:\s*var\(--halcyon-green,\s*var\(--success-color,\s*#2b8a5f\)\)/.test(css), "green pill dot uses Halcyon green with HA success fallback");
@@ -1206,27 +1213,29 @@ ok(!/^\s*(?:import|export)\s/m.test(source) && !/\brequire\s*\(/.test(source), "
   ok(I.clampPercent(0) === 0 && I.clampPercent(50) === 50 && I.clampPercent(99.85) === 99.85 && I.clampPercent(100) === 100 && I.clampPercent(100.5) === 100 && I.clampPercent(-3) === 0 && I.clampPercent("bad") === null, "ring percent clamping handles 0, partial, 100, over-range and invalid inputs");
   ok(I.AVAILABILITY_RING_RADII.today === 22 && I.AVAILABILITY_RING_RADII.month === 36 && I.AVAILABILITY_RING_RADII.year === 50 && I.AVAILABILITY_RING_RADII.today < I.AVAILABILITY_RING_RADII.month && I.AVAILABILITY_RING_RADII.month < I.AVAILABILITY_RING_RADII.year, "today/month/year rings map to inner/middle/outer radii");
   const availabilityCss = (css.match(/\.po-availability,\s*\.po-stats\s*\{([^}]*)\}/) || [])[1] || "";
-  const availabilityPanelCss = (css.match(/\.po-availability\s*\{([^}]*)\}/) || [])[1] || "";
-  const statCss = (css.match(/\.po-stat\s*\{([^}]*)\}/) || [])[1] || "";
+  const availabilityPanelCss = (css.match(/(?:^|\n)\.po-availability\s*\{([^}]*)\}/) || [])[1] || "";
+  const statCss = (css.match(/(?:^|\n)\.po-stat\s*\{([^}]*)\}/) || [])[1] || "";
+  const statsGridCss = (css.match(/(?:^|\n)\.po-stats\s*\{([^}]*)\}/) || [])[1] || "";
   const availabilityValueCss = (css.match(/(?:^|\n)\.po-availability-value\s*\{([^}]*)\}/) || [])[1] || "";
   const availabilityUnitCss = (css.match(/(?:^|\n)\.po-availability-unit\s*\{([^}]*)\}/) || [])[1] || "";
-  ok(/background:\s*var\(--po-surface-tile\)/.test(availabilityCss) && /box-shadow:\s*var\(--po-tile-shadow\)/.test(availabilityCss), "availability uses one shared Halcyon tile surface");
-  ok(/background:\s*transparent/.test(statCss) && /box-shadow:\s*none/.test(statCss), "statistics cells do not paint separate tiles");
-  ok(/border-left:\s*var\(--po-border-width\) solid var\(--po-line-soft\)/.test(css), "statistics cells use Halcyon border tokens as subtle separators");
+  const availabilityLegendCss = (css.match(/(?:^|\n)\.po-availability-legend\s*\{([^}]*)\}/) || [])[1] || "";
+  ok(/background:\s*var\(--po-surface-tile\)/.test(availabilityPanelCss) && /box-shadow:\s*var\(--po-tile-shadow\)/.test(availabilityPanelCss) && /border-radius:\s*var\(--po-radius-tile\)/.test(availabilityPanelCss), "availability uses one shared Halcyon tile surface");
+  ok(/background-color:\s*var\(--po-surface-tile\)/.test(statCss) && /box-shadow:\s*var\(--po-tile-shadow\)/.test(statCss) && /border-radius:\s*var\(--po-radius-tile\)/.test(statCss), "each statistics tile paints its own independent Halcyon surface, radius and shadow");
+  ok(!/background|box-shadow|border-radius/.test(statsGridCss) && !css.includes(".po-stat + .po-stat"), "statistics grid paints no shared background and tiles have no separators");
   ok(/--po-panel-pad-block:\s*calc\(10px \* var\(--halcyon-pad,\s*1\)\)/.test(availabilityCss) && /--po-panel-pad-inline:\s*calc\(12px \* var\(--halcyon-pad,\s*1\)\)/.test(availabilityCss), "shared panel padding tokens use the PowerWalker 10px/12px geometry");
-  ok(/\.po-stat\s*\{[^}]*padding:\s*var\(--po-panel-pad-block\) var\(--po-panel-pad-inline\)/.test(css), "statistics cells use shared padding variables");
-  ok(/\.po-availability-body\s*\{[^}]*padding:\s*calc\(4px \* var\(--halcyon-pad,\s*1\)\) var\(--po-panel-pad-inline\) var\(--po-panel-pad-block\)/.test(css), "availability body uses the shared padding variables with header-to-chart spacing");
+  ok(/\.po-stat\s*\{[^}]*padding:\s*var\(--po-panel-pad-block\) var\(--po-panel-pad-inline\)/.test(css), "statistics tiles use shared padding variables");
+  ok(/\.po-availability-body\s*\{[^}]*align-items:\s*center[^}]*padding:\s*var\(--po-panel-pad-block\) var\(--po-panel-pad-inline\)/.test(css), "availability body uses symmetric Halcyon block padding so values stay clear of the header/body boundary");
+  ok(/gap:\s*calc\(clamp\(10px,\s*2\.8cqw,\s*16px\) \* var\(--halcyon-gap,\s*1\)\)/.test(availabilityLegendCss), "availability legend groups use an even Halcyon gap token");
   ok(/--po-panel-row-head:\s*40px/.test(availabilityCss) && /--po-panel-row-reading:\s*calc\(var\(--po-fs-xl\) \* 2\.25\)/.test(availabilityCss) && /--po-panel-row-caption:\s*calc\(var\(--po-fs-s\) \* 2\.6\)/.test(availabilityCss) && /\.po-stat\s*\{[^}]*grid-template-rows:\s*var\(--po-panel-row-head\)\s+minmax\(var\(--po-panel-row-reading\),\s*1fr\)\s+var\(--po-panel-row-caption\)/.test(css), "statistics rows reserve a 40px icon-header track and shared reading/caption tracks");
   ok(/font-family:\s*var\(--po-label-font\)/.test(availabilityUnitCss) && /font-size:\s*var\(--po-fs-s\)/.test(availabilityUnitCss) && /color:\s*var\(--po-ink-muted\)/.test(availabilityUnitCss), "percent sign uses smaller muted Halcyon unit typography");
   ok(/font-family:\s*var\(--po-font-number-role\)/.test(availabilityValueCss) && /font-weight:\s*var\(--po-fw-number\)/.test(availabilityValueCss) && /color:\s*var\(--po-ring-ink\)/.test(availabilityValueCss), "availability values use the shared numeric typography with per-period colour");
   ok(/\.po-stat-total-time,\s*\n?\.po-stat-sub\s*\{[^}]*font-size:\s*var\(--po-fs-s\)/.test(css) || /\.po-stat-total-time,\s*[\s\S]*?\.po-stat-sub[^{]*\{[^}]*font-size:\s*var\(--po-fs-s\)/.test(css), "statistics captions keep compact caption typography");
   ok(!css.includes(".po-period") && !css.includes("po-period-summary") && !css.includes("po-status-dot"), "obsolete three-tile availability styles removed");
   const statReadingCss = (css.match(/\.po-stat-reading\s*\{([^}]*)\}/) || [])[1] || "";
-  ok(/background:\s*var\(--po-surface-tile\)/.test(availabilityCss) && /box-shadow:\s*var\(--po-tile-shadow\)/.test(availabilityCss), "statistics uses one shared Halcyon tile surface");
   ok(/align-self:\s*center/.test(statReadingCss), "statistics readings are vertically centered");
   ok(/\.po-stat-unit\s*\{[^}]*color:\s*var\(--po-ink-muted\)[^}]*font-family:\s*var\(--po-label-font\)[^}]*font-size:\s*var\(--po-fs-m\)/.test(css), "statistics units follow smaller unit typography");
   ok(/\.po-icon-well\s*\{[^}]*width:\s*40px[^}]*height:\s*40px[^}]*border-radius:\s*var\(--po-radius-circle\)[^}]*background:\s*var\(--po-surface-well\)[^}]*color:\s*var\(--po-ink-secondary\)[^}]*box-shadow:\s*var\(--po-well-shadow\)/.test(css), "icon wells follow PowerWalker geometry and Halcyon/HA tokens");
-  ok(/\.po-stat \.po-tile-head\s*\{[^}]*align-self:\s*center[^}]*gap:\s*calc\(8px \* var\(--halcyon-gap,\s*1\)\)[^}]*min-height:\s*40px/.test(css), "statistics headers align the shared icon well and label with equal spacing");
+  ok(/\.po-tile--source \.po-tile-head,[\s\S]*?\.po-stat \.po-tile-head,[\s\S]*?\.po-availability-head\s*\{[^}]*gap:\s*calc\(10px \* var\(--halcyon-gap,\s*1\)\)/.test(css) && !/\.po-stat \.po-tile-head\s*\{[^}]*min-height/.test(css), "statistics headers reuse the shared .po-tile-head base, icon well geometry and 10px gap without a bespoke size variant");
 
   // Editor visibility & order section: six rows, persisted per card, no drag-and-drop.
   const pickerI = I;
@@ -1496,7 +1505,7 @@ ok(!/^\s*(?:import|export)\s/m.test(source) && !/\brequire\s*\(/.test(source), "
     "sensor.power_outages_uptime_today": state("unavailable", { warnings: [] }),
   }), {});
   ok(unavailable.html.includes('class="po-ring po-ring--today" data-period="today" data-state="unavailable"><circle class="po-ring-track" cx="60" cy="60" r="22"/></g>'), "unavailable period renders only its inner empty track");
-  ok(unavailable.html.includes('<span class="po-availability-number">—</span></span><span class="po-availability-label">Dzisiaj</span>'), "unavailable period text remains an em dash with its label");
+  ok(unavailable.html.includes('<span class="po-availability-number">—</span></span><span class="po-availability-caption">Dzisiaj (1 awaria)</span>'), "unavailable period text remains an em dash with its merged period-and-count caption");
 }
 
 console.log(`OK Power Outages Card ${I.VERSION}: ${assertions} functional assertions passed`);

@@ -1,16 +1,18 @@
 # Power Outages — technical reference
 
-This reference describes Power Outages **3.1.3** for maintainers and advanced users. It covers the
+This reference describes Power Outages **3.1.4** for maintainers and advanced users. It covers the
 integration backend, the schema-3 battery runtime model, the 3.1 visual card/editor rebuild,
 per-card visibility and order configuration, notifications, Halcyon token integration,
-compatibility contracts and validation. Version 3.1.3 is a frontend-only visual refinement of
-3.1.2: supply availability gains a headed tile with a 50:50 chart/legend body, inner-to-outer
-today/month/year rings, localized outage counts and bidirectional ring/legend hover and keyboard
-focus; statistics headers gain distinct MDI icons in shared round wells; and the Last caption
-shows only the last outage duration. The persistent history header state, shared history icon
-well, local runtime countdown and all backend behavior remain unchanged. Backend modules, all 23
-entities, detection/state machine, archive/history, uptime/downtime, statistics, services, events,
-notifications, migrations and runtime formulas are unchanged from 3.1.2 (and 3.0.0). The minimum
+compatibility contracts and validation. Version 3.1.4 is a frontend-only visual refinement of
+3.1.3: the supply-availability header reuses the exact Power-source tile-head construction,
+geometry, typography and colours; availability rows merge the period label and localized outage
+count into one caption (`Dzisiaj (0 awarii)`) with symmetric Halcyon padding and even vertical group
+spacing; and statistics are rebuilt as three independent tiles in a 2 + 1 grid (Last and Average in
+row one, Total spanning both columns in row two) without shared backgrounds or separators. The
+persistent history header state, history icon well, local runtime countdown, runtime/SOC formulas
+and all backend behavior remain unchanged. Backend modules, all 23 entities, detection/state
+machine, archive/history, uptime/downtime, statistics calculations, services, events, notifications,
+migrations and configuration compatibility are unchanged from 3.1.3 (and 3.0.0). The minimum
 supported Home Assistant version is **2026.3** for local brand assets and the repository targets
 **2026.10+** in HACS metadata.
 
@@ -183,17 +185,24 @@ the exact PowerWalker metric-tile geometry: `justify-content: space-between`, an
 circular `.po-icon-well` using `--po-surface-well`, `--po-ink-secondary` and `--po-well-shadow`,
 label to its right and value below aligned with the icon well's left edge; helper descriptions are
 removed. **Supply availability** is a single `.po-availability` shared-surface tile with a
-vertical flex construction: `.po-availability-head` (the shared `.po-icon-well` with
-`mdi:chart-donut` and an `<h3 class="po-panel-title" id="po-availability-title">` labelled
-"Dostępność" / "Availability") followed by `.po-availability-body`. The head uses the same 10/14 px
-Halcyon-density-scaled padding, 10 px gap, minimum 56 px height and 40 px/18 px icon-well geometry
-as the history header. The body is a `minmax(0, 1fr) var(--po-border-width) minmax(0, 1fr)` grid:
-equal chart and legend halves separated by a decorative `.po-availability-divider` (`--po-line-soft`,
-`--po-availability-divider-width: max(1px, var(--po-border-width))` so themes such as Halcyon
-Porcelain with zero `--halcyon-line-width` still show a 1 px hairline, inset vertically by a 6 px
-Halcyon-pad-scaled margin, body padding 4 px top and 10 px bottom plus 12 px inline or 8 px at
-≤390 px). The decorative `.po-availability-chart` SVG is
-centered in its half at `clamp(108px, 28cqw, 160px)` square (`viewBox="0 0 120 120"`, center 60,60,
+vertical flex construction. Its heading is the same shared `.po-tile-head` pattern as **Power
+source** and **Outage status**: `<div class="po-tile-head po-availability-head">` containing a
+40 px circular `.po-icon-well` with an 18 px `mdi:chart-donut` icon and an
+`<h3 class="po-tile-name" id="po-availability-title">` labelled "Dostępność" / "Availability". No
+availability-specific title, font, icon or colour override exists: `.po-availability-head` adds
+only the full width, the source-tile 10/12 px Halcyon-density-scaled padding and joins the shared
+metric-header rule for the same 10 px scaled icon-to-title gap and vertical centring. The header
+therefore has identical `.po-tile-head` muted label ink, label-font family, 14 px font size, medium
+weight, 1.25 line height, letter spacing, text transform, 40 px/18 px icon-well geometry, background,
+icon colour, shadow and alignment as the Power source tile; only the icon glyph and text differ.
+It is followed by `.po-availability-body`, a `minmax(0, 1fr) var(--po-availability-divider-width) minmax(0, 1fr)`
+grid of equal chart and legend halves. The decorative `.po-availability-divider` uses
+`--po-line-soft`, width `--po-availability-divider-width: max(1px, var(--po-border-width))` (so
+themes such as Halcyon Porcelain with zero `--halcyon-line-width` still show a 1 px hairline), an
+inset 6 px Halcyon-pad-scaled block margin and pill radius. The body has symmetric block padding
+(`--po-panel-pad-block`, 10 px at default Halcyon pad) and inline padding `--po-panel-pad-inline`
+(12 px, or 8 px at ≤390 px card width). The decorative `.po-availability-chart` SVG is centered in
+its half at `clamp(108px, 28cqw, 160px)` square (`viewBox="0 0 120 120"`, center 60,60,
 `aria-hidden="true"`, `focusable="false"`) with three independent `<g>` rings using radii **22**
 (today, inner), **36** (month, middle) and **50** (year, outer), 8-unit stroke width and balanced
 6-unit gaps. Each ring has a tinted track and a progress arc with `pathLength="100"`,
@@ -205,28 +214,46 @@ period colour token chains stay attached to the period, not the radius:
 `--halcyon-chart-orange → --halcyon-orange → --accent-color → --po-tone-battery` for today,
 chart-green → green → `--success-color` → `--po-tone-ok` for month and chart-blue → blue →
 `--primary-color` → `--po-tone-grid` for year. Legend rows are a `role="list"` of three
-`.po-availability-item` entries (`role="listitem"`, `tabindex="0"`), each stacking a smaller
-proportional tabular value (`clamp(var(--po-fs-l), 2.8cqw, var(--po-fs-xl))`), a 14 px muted period
-label and a 12 px muted localized count line (`Dzisiaj: 0 awarii`, `Styczeń: 2 awarie`,
-`2027: 6 awarii`; English plural follows the same `formatOutageCount` forms) built from the same
-period data as the uptime percentage. Ring → legend and legend → ring highlighting is pure CSS via
+`.po-availability-item` entries (`role="listitem"`, `tabindex="0"`), each stacking only a smaller
+proportional tabular value (`clamp(var(--po-fs-l), 2.8cqw, var(--po-fs-xl))`) with its `%` unit
+above one `.po-availability-caption` line (`--po-fs-m`, muted `--po-ink-muted`). The caption merges
+the period label and localized outage count from the exact same period data as the uptime
+percentage via `period_outages: "{period} ({count})"`: `Dzisiaj (0 awarii)`, `Styczeń (2 awarie)`,
+`2027 (6 awarii)`; English uses `Today (0 outages)`, `January (2 outages)` and the existing
+`outage_forms` singular/plural rules. The old separate period-label and count rows
+(`.po-availability-label`/`.po-availability-count`) are removed, so the period name appears exactly
+once. The legend is a flex column with a `clamp(10px, 2.8cqw, 16px)` × `--halcyon-gap` group gap;
+the body centres both columns vertically, symmetric block padding keeps the first value clear of the
+header/body boundary and the last row clear of the bottom edge, and the three groups receive equal
+spacing without per-row offsets. Ring → legend and legend → ring highlighting is pure CSS via
 `:has()` on stable `.po-ring--<period>` / `.po-availability-item--<period>` classes and
 `data-period` keys: active arcs become full-opacity `--po-ring-color` with a stronger glow, active
-values use `--po-ring-ink-active`, labels/counts switch to `--po-ink-strong`, while inactive rings
-stay gently muted. Legend rows expose `:focus-visible` 2 px `--po-focus` outlines and the same
-ring/value highlight from the keyboard; no extra buttons or JavaScript interaction handlers are
-added. The old summaries, status dots and `.po-period` cells remain removed while the availability
-values, periods, warning/error notes and data sources are unchanged.
-**Outage statistics** keeps `.po-stats` with three equal columns, unified padding variables
-(`--po-panel-pad-block`/`--po-panel-pad-inline`), subtle `--po-line-soft` vertical separators and
-fixed aligned row tracks (`--po-panel-row-head: 40px`,
-`--po-panel-row-reading`, `--po-panel-row-caption`). Each `.po-stat .po-tile-head` now reserves the
-same 40 px icon-well track and renders `[40 px .po-icon-well with 18 px MDI icon] [label]` with an
-8 px Halcyon-gap-scaled gap: `mdi:history` for Last/Ostatnio, `mdi:timer-outline` for
-Average/Średnio and `mdi:counter` for Total/Łącznie. Combined numeric/unit typography and compact
+values use `--po-ring-ink-active`, active captions switch to `--po-ink-strong`, while inactive
+rings stay gently muted. Legend rows expose `:focus-visible` 2 px `--po-focus` outlines and the same
+ring/value/caption highlight from the keyboard; no extra buttons or JavaScript interaction handlers
+are added. The old summaries, status dots and `.po-period` cells remain removed while the
+availability values, periods, warning/error notes and data sources are unchanged.
+**Outage statistics** renders three independent tiles in an explicit CSS Grid:
+`.po-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }` with the shared
+layout column/row gaps (`clamp(8px, 2.2cqw, 12px)` and `clamp(10px, 4.1cqw, 16px)` ×
+`--halcyon-gap`). Last/Ostatnio and Average/Średnio occupy the two columns of row one; Total/Łącznie
+has `.po-stat--total { grid-column: 1 / -1; }` and spans both columns plus their gap in row two. At
+very narrow card widths (≤340 px) the same grid switches to one column and the total resets to
+`grid-column: auto`. All three articles share the single `.po-stat` base component: independent
+`--po-surface-tile` background, `--po-radius-tile` radius, `--po-tile-shadow`, overflow clip,
+`--po-panel-pad-block`/`--po-panel-pad-inline` padding (10/12 px, shared 8 px inline at ≤390 px),
+`--po-panel-row-head: 40px`, `--po-panel-row-reading` and `--po-panel-row-caption` tracks. No
+`.po-stat + .po-stat` borders, separator lines or shared `.po-stats` background exist; hover
+feedback applies per `.po-stat`. Each tile's header is the exact shared `.po-tile-head` /
+40 px `.po-icon-well` / 18 px `.po-tile-icon` / `.po-tile-name` construction from the source tile,
+with the same 10 px scaled gap, muted label ink, label font, 14 px size, medium weight and line
+height: `mdi:history` for Last/Ostatnio, `mdi:timer-outline` for Average/Średnio and `mdi:counter`
+for Total/Łącznie. No statistics-only font shrinking or header override exists; the narrow
+`@container po-tile` rule only allows header wrapping. Combined numeric/unit typography and compact
 captions remain; **Last/Ostatnio shows only the last outage duration (`HH:MM:SS`) below date/time**
 (no "1 awaria" text), while the empty archive retains its empty placeholder (`0 awarii` or
-`Brak danych`) with no invented date or duration. Average and total captions remain unchanged.
+`Brak danych`) with no invented date or duration. Average and total captions remain unchanged, and
+no statistics value or calculation was changed.
 **Recent outages** uses one unified `--po-surface-tile` surface for header, toggle and body, the
 same 40 px circular `.po-icon-well` / `.po-tile-icon` pattern as the metric tiles for `mdi:history`
 (`<span class="po-history-icon po-icon-well">`) and an `mdi:chevron-down` chevron. The native button
@@ -377,17 +404,13 @@ text/focus to system colors; focus-visible outlines remain on the shared focus t
 ## Screenshots, testing and validation
 
 Documentation screenshots in `docs/images/` are real Firefox captures with synthetic data (no
-image scaling or editing). Version 3.1.3 adds eleven captures:
-`power-outages-3.1.3-halcyon-dark.png`, `power-outages-3.1.3-ha-default-dark.png`,
-`power-outages-3.1.3-availability-50-50.png`,
-`power-outages-3.1.3-availability-rings-order.png`,
-`power-outages-3.1.3-availability-hover-today.png`,
-`power-outages-3.1.3-availability-hover-month.png`,
-`power-outages-3.1.3-availability-hover-year.png`,
-`power-outages-3.1.3-availability-values-counts.png`,
-`power-outages-3.1.3-statistics-headers.png`,
-`power-outages-3.1.3-last-outage-duration.png` and `power-outages-3.1.3-mobile.png`. The hover
-captures were taken with real Firefox pointer movement over each ring after layout settled. The
+image scaling or editing). Version 3.1.4 adds ten captures:
+`power-outages-3.1.4-halcyon-dark.png`, `power-outages-3.1.4-halcyon-light.png`,
+`power-outages-3.1.4-ha-default-dark.png`, `power-outages-3.1.4-ha-default-light.png`,
+`power-outages-3.1.4-availability.png`, `power-outages-3.1.4-availability-captions.png`,
+`power-outages-3.1.4-statistics-2plus1.png`,
+`power-outages-3.1.4-statistics-2plus1-light.png`, `power-outages-3.1.4-mobile.png` and
+`power-outages-3.1.4-mobile-light.png`. The eleven 3.1.3 captures (`power-outages-3.1.3-*`),
 twelve 3.1.2 captures (`power-outages-3.1.2-*`), eight 3.1.1 captures (`power-outages-3.1.1-*`),
 twelve 3.1.0 captures (`power-outages-3.1-*`) and earlier 3.0 captures remain for historical
 reference.
@@ -395,14 +418,14 @@ reference.
 Test tiers:
 
 - **Quick local:** `npm run check` (build, syntax, card validator, functional Node tests with
-  887 assertions, runtime Node tests with 303 assertions), targeted Firefox 3.1.3 visual test (four key
-  themes × six widths 390/430/768/1024/1440/360 × normal/outage states = 48 card renders, plus
-  desktop 760 px/mobile 390 px editor visibility/order checks, runtime disclosure
+  894 assertions, runtime Node tests with 303 assertions), targeted Firefox 3.1.4 visual test (four
+  key themes — Halcyon Modern Dark/Light and HA Default Dark/Light — × widths 390/1440 px ×
+  normal/outage states = 16 card renders, plus runtime disclosure
   keyboard/focus/animation/re-render checks, disclosure/reduced-motion checks, real interval/DOM
   identity/scroll/visibility/reconnect clock probe, real refresh/view-switch/two-instance history
-  persistence checks, and a real-pointer/keyboard availability interaction probe across four themes
-  × 390/1440 px: ring hover, legend hover in both directions and keyboard focus for each period,
-  including disabled-card isolation and reduced-motion/high-contrast rule checks), and
+  persistence checks, and a real-pointer/keyboard availability interaction probe across the same
+  four themes × 390/1440 px: ring hover, legend hover in both directions and keyboard focus for each
+  period, including disabled-card isolation and reduced-motion/high-contrast rule checks), and
   `python3 scripts/validate_distribution.py`; Python backend tests are required only when backend
   files change. A release still runs the complete CI workflow (which executes the full Firefox
   suite with 1,740 card renders and 24 editor layouts).

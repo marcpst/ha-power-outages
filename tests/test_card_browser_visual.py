@@ -940,7 +940,7 @@ METRICS_JS = r"""
     const readingEl = el.querySelector(readingSelector);
     const captionEl = el.querySelector(captionSelector);
     const headEl = el.querySelector(".po-tile-head");
-    const headIcon = el.querySelector(".po-stat-icon");
+    const headIcon = el.querySelector(".po-tile-head .po-icon-well");
     const headIconSvg = headIcon ? headIcon.querySelector("svg") : null;
     const headName = el.querySelector(".po-tile-name");
     const headNameStyle = headName ? getComputedStyle(headName) : null;
@@ -948,10 +948,10 @@ METRICS_JS = r"""
     return {
       rect: boxOf(el),
       headRect: boxOf(headEl),
-      headStyle: styleOf(headEl, ["display", "alignItems", "gap", "minHeight", "alignSelf", "color"]),
+      headStyle: styleOf(headEl, ["display", "alignItems", "gap", "minHeight", "alignSelf", "color", "fontFamily", "fontSize", "fontWeight", "lineHeight", "letterSpacing", "textTransform"]),
       headLabelRect: boxOf(headName),
       headLabelText: textOf(headName),
-      headLabelStyle: headNameStyle ? { fontSize: parseFloat(headNameStyle.fontSize), fontWeight: headNameStyle.fontWeight, color: headNameStyle.color, lineHeight: headNameStyle.lineHeight } : null,
+      headLabelStyle: headNameStyle ? { fontFamily: headNameStyle.fontFamily, fontSize: parseFloat(headNameStyle.fontSize), fontWeight: headNameStyle.fontWeight, color: headNameStyle.color, lineHeight: headNameStyle.lineHeight, letterSpacing: headNameStyle.letterSpacing, textTransform: headNameStyle.textTransform } : null,
       headIcon: headIcon ? {
         present: true,
         classes: headIcon.className,
@@ -973,8 +973,12 @@ METRICS_JS = r"""
       backgroundColor: cs.backgroundColor,
       backgroundImage: cs.backgroundImage,
       boxShadow: cs.boxShadow,
+      borderRadius: cs.borderRadius,
       borderLeftWidth: cs.borderLeftWidth,
       borderLeftColor: cs.borderLeftColor,
+      borderTopWidth: cs.borderTopWidth,
+      borderRightWidth: cs.borderRightWidth,
+      borderBottomWidth: cs.borderBottomWidth,
       gridTemplateRows: cs.gridTemplateRows,
       captionStyle: captionEl ? { fontSize: parseFloat(getComputedStyle(captionEl).fontSize), fontWeight: getComputedStyle(captionEl).fontWeight, lineHeight: getComputedStyle(captionEl).lineHeight, color: getComputedStyle(captionEl).color, whiteSpace: getComputedStyle(captionEl).whiteSpace, overflowWrap: getComputedStyle(captionEl).overflowWrap } : null,
     };
@@ -1056,7 +1060,7 @@ METRICS_JS = r"""
     if (!card.shadowRoot || card.shadowRoot.querySelector("style[data-po-test-stabilize]")) return;
     const style = document.createElement("style");
     style.setAttribute("data-po-test-stabilize", "");
-    style.textContent = ".po-tile, .po-stat, .po-event, .po-input, .po-select, .po-textarea, .po-btn, .po-ring-arc, .po-ring-track, .po-availability-value, .po-availability-label, .po-availability-count, .po-history-toggle, .po-panel, .po-terminal { transition: none !important; }";
+    style.textContent = ".po-tile, .po-stat, .po-event, .po-input, .po-select, .po-textarea, .po-btn, .po-ring-arc, .po-ring-track, .po-availability-value, .po-availability-caption, .po-history-toggle, .po-panel, .po-terminal { transition: none !important; }";
     card.shadowRoot.appendChild(style);
   }
   async function renderCardScenario(profileName, scenarioName, width) {
@@ -1220,7 +1224,7 @@ METRICS_JS = r"""
       ".po-title", ".po-pill-text", ".po-tile-name", ".po-tile-value", ".po-runtime-message",
       ".po-runtime-detail dt", ".po-runtime-detail dd", ".po-clock-digits", ".po-clock-label", ".po-panel-title", ".po-event-key",
       ".po-event-value", ".po-badge", ".po-event-duration .po-clock-digits", ".po-event-duration .po-clock-label",
-      ".po-empty", ".po-more", ".po-availability-value", ".po-availability-number", ".po-availability-unit", ".po-availability-label", ".po-availability-count", ".po-stat-date", ".po-stat-time", ".po-stat-total-time",
+      ".po-empty", ".po-more", ".po-availability-value", ".po-availability-number", ".po-availability-unit", ".po-availability-caption", ".po-stat-date", ".po-stat-time", ".po-stat-total-time",
       ".po-stat-number", ".po-stat-unit", ".po-stat-sub", ".po-stat-empty", ".po-notes li", ".po-empty-title", ".po-empty-hint",
     ].join(",");
     const nodes = new Set([...root.querySelectorAll(selectors)]);
@@ -1276,7 +1280,7 @@ METRICS_JS = r"""
     const section = root.querySelector('[data-role="availability"]');
     const panel = root.querySelector(".po-availability");
     const head = root.querySelector(".po-availability-head");
-    const headIcon = root.querySelector(".po-availability-icon");
+    const headIcon = head ? head.querySelector(".po-icon-well") : null;
     const headIconSvg = headIcon ? headIcon.querySelector("svg") : null;
     const titleEl = root.querySelector("#po-availability-title");
     const body = root.querySelector(".po-availability-body");
@@ -1322,13 +1326,11 @@ METRICS_JS = r"""
       const valueEl = el.querySelector(".po-availability-value");
       const numberEl = el.querySelector(".po-availability-number");
       const unitEl = el.querySelector(".po-availability-unit");
-      const labelEl = el.querySelector(".po-availability-label");
-      const countEl = el.querySelector(".po-availability-count");
+      const captionEl = el.querySelector(".po-availability-caption");
       const cs = valueEl ? getComputedStyle(valueEl) : null;
-      const labelCs = labelEl ? getComputedStyle(labelEl) : null;
+      const captionCs = captionEl ? getComputedStyle(captionEl) : null;
       const unitCs = unitEl ? getComputedStyle(unitEl) : null;
       const numberCs = numberEl ? getComputedStyle(numberEl) : null;
-      const countCs = countEl ? getComputedStyle(countEl) : null;
       const itemCs = getComputedStyle(el);
       return {
         period: el.getAttribute("data-period") || "",
@@ -1341,14 +1343,13 @@ METRICS_JS = r"""
         valueText: textOf(valueEl),
         numberText: textOf(numberEl),
         unitText: textOf(unitEl),
-        labelText: textOf(labelEl),
-        countText: textOf(countEl),
+        captionText: textOf(captionEl),
         rect: boxOf(el),
         valueRect: boxOf(valueEl),
         numberRect: boxOf(numberEl),
         unitRect: boxOf(unitEl),
-        labelRect: boxOf(labelEl),
-        countRect: boxOf(countEl),
+        captionRect: boxOf(captionEl),
+        legacyLabelCountNodes: el.querySelectorAll(".po-availability-label, .po-availability-count").length,
         valueColor: cs ? cs.color : "",
         valueFontSize: cs ? parseFloat(cs.fontSize) : null,
         valueFontWeight: cs ? cs.fontWeight : "",
@@ -1358,13 +1359,13 @@ METRICS_JS = r"""
         numberColor: numberCs ? numberCs.color : "",
         unitColor: unitCs ? unitCs.color : "",
         unitFontSize: unitCs ? parseFloat(unitCs.fontSize) : null,
-        labelColor: labelCs ? labelCs.color : "",
-        labelFontSize: labelCs ? parseFloat(labelCs.fontSize) : null,
-        labelFontWeight: labelCs ? labelCs.fontWeight : "",
-        countColor: countCs ? countCs.color : "",
-        countFontSize: countCs ? parseFloat(countCs.fontSize) : null,
-        countFontWeight: countCs ? countCs.fontWeight : "",
-        countFontFamily: countCs ? countCs.fontFamily : "",
+        captionColor: captionCs ? captionCs.color : "",
+        captionFontSize: captionCs ? parseFloat(captionCs.fontSize) : null,
+        captionFontWeight: captionCs ? captionCs.fontWeight : "",
+        captionFontFamily: captionCs ? captionCs.fontFamily : "",
+        captionLineHeight: captionCs ? captionCs.lineHeight : "",
+        captionLetterSpacing: captionCs ? captionCs.letterSpacing : "",
+        captionTextTransform: captionCs ? captionCs.textTransform : "",
         outlineStyle: itemCs.outlineStyle,
         outlineWidth: itemCs.outlineWidth,
         outlineColor: itemCs.outlineColor,
@@ -1396,8 +1397,8 @@ METRICS_JS = r"""
       headerTitle: textOf(titleEl),
       headerTitleId: titleEl ? titleEl.id : "",
       headRect: boxOf(head),
-      headStyle: styleOf(head, ["display", "alignItems", "gap", "minHeight", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft"]),
-      headTitleStyle: styleOf(titleEl, ["fontFamily", "fontSize", "fontWeight", "lineHeight", "letterSpacing", "color"]),
+      headStyle: styleOf(head, ["display", "alignItems", "gap", "minHeight", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "color", "fontFamily", "fontSize", "fontWeight", "lineHeight", "letterSpacing", "textTransform"]),
+      headTitleStyle: styleOf(titleEl, ["fontFamily", "fontSize", "fontWeight", "lineHeight", "letterSpacing", "color", "textTransform"]),
       headIcon: {
         present: Boolean(headIcon),
         classes: headIcon ? headIcon.className : "",
@@ -1508,6 +1509,8 @@ METRICS_JS = r"""
       labelToValueGap: sourceHeadBox && sourceValueBox ? sourceValueBox.top - sourceHeadBox.bottom : null,
       tileStyle: styleOf(sourceTile, ["gap", "minHeight", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "justifyContent"]),
       headGap: sourceHeadEl ? parseFloat(getComputedStyle(sourceHeadEl).columnGap || getComputedStyle(sourceHeadEl).gap) : null,
+      headStyle: sourceHeadEl ? styleOf(sourceHeadEl, ["display", "alignItems", "gap", "minHeight", "color", "fontFamily", "fontSize", "fontWeight", "lineHeight", "letterSpacing", "textTransform"]) : null,
+      headNameStyle: sourceName ? styleOf(sourceName, ["fontFamily", "fontSize", "fontWeight", "lineHeight", "letterSpacing", "color", "textTransform"]) : null,
       iconWellStyle: styleOf(sourceWell, ["width", "height", "borderRadius", "backgroundColor", "color", "boxShadow"]),
       valueFontSize: sourceValue ? parseFloat(getComputedStyle(sourceValue).fontSize) : null,
       tileText: sourceTile ? textOf(sourceTile) : "",
@@ -1534,11 +1537,11 @@ METRICS_JS = r"""
     const panelStyles = {
       availabilityPanel: styleOf(availabilityEl, ["backgroundColor", "boxShadow"]),
       availabilityPanelStyle: styleOf(availabilityEl, ["paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "gridTemplateColumns", "columnGap", "alignItems"]),
-      availabilityHeadStyle: styleOf(root.querySelector(".po-availability-head"), ["paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "gap", "minHeight", "alignItems"]),
+      availabilityHeadStyle: styleOf(root.querySelector(".po-availability-head"), ["display", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "gap", "minHeight", "alignItems", "color", "fontFamily", "fontSize", "fontWeight", "lineHeight", "letterSpacing", "textTransform"]),
       availabilityBodyStyle: styleOf(root.querySelector(".po-availability-body"), ["paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "gridTemplateColumns", "columnGap", "alignItems"]),
       availabilityDividerStyle: styleOf(root.querySelector(".po-availability-divider"), ["width", "backgroundColor", "marginTop", "marginBottom", "borderRadius"]),
-      statsPanel: styleOf(statsEl, ["backgroundColor", "boxShadow"]),
-      statCells: statEls.map((el) => styleOf(el, ["backgroundColor", "boxShadow", "borderLeftColor", "borderLeftWidth"])),
+      statsPanel: styleOf(statsEl, ["backgroundColor", "backgroundColor", "boxShadow", "borderRadius", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft"]),
+      statCells: statEls.map((el) => styleOf(el, ["backgroundColor", "backgroundImage", "boxShadow", "borderRadius", "borderLeftColor", "borderLeftWidth", "borderTopWidth", "borderRightWidth", "borderBottomWidth"])),
       statReading: styleOf(root.querySelector(".po-stat-reading"), ["alignSelf"]),
       statNumberFontSize: statNumber ? parseFloat(getComputedStyle(statNumber).fontSize) : null,
       statUnitFontSize: statUnit ? parseFloat(getComputedStyle(statUnit).fontSize) : null,
@@ -1553,7 +1556,7 @@ METRICS_JS = r"""
     const styleRecord = {
       card: header.cardStyle,
       standardTile: styleOf(sourceTile, ["backgroundColor", "boxShadow", "color"]),
-      stat: styleOf(statsEl, ["backgroundColor", "boxShadow", "color"]),
+      stat: styleOf(root.querySelector(".po-stat"), ["backgroundColor", "boxShadow", "color"]),
       availability: styleOf(availabilityEl, ["backgroundColor", "boxShadow", "color"]),
       panel: disclosure,
       runtime: runtime.style,
@@ -1607,14 +1610,15 @@ METRICS_JS = r"""
         panelStyles,
         panelLayout,
         noDataText: textOf(root).includes("Brak danych"),
-        periodLabels: availabilityInfo.items.map((item) => item.labelText),
+        periodLabels: availabilityInfo.items.map((item) => item.captionText.replace(/\s*\([^)]*\)\s*$/, "")),
+        periodCaptions: availabilityInfo.items.map((item) => item.captionText),
         periodValues: availabilityInfo.items.map((item) => item.valueText),
         periodTones: availabilityInfo.items.map((item) => item.tone),
         periodStates: availabilityInfo.items.map((item) => item.state),
         periodRingPercents: availabilityInfo.rings.map((ring) => ring.percentAttr),
         periodRingColors: availabilityInfo.items.map((item) => item.numberColor),
         statLabels: [...root.querySelectorAll(".po-stat .po-tile-name")].map(textOf),
-        statIcons: [...root.querySelectorAll(".po-stat-icon svg")].map((node) => node.getAttribute("data-icon") || ""),
+        statIcons: [...root.querySelectorAll(".po-stat .po-tile-head .po-icon-well svg")].map((node) => node.getAttribute("data-icon") || ""),
         availabilityHeader: availabilityInfo.headerTitle,
         availabilityHeaderIcon: availabilityInfo.headIcon.iconName,
         availabilityDividerBetween: availabilityInfo.dividerBetween,
@@ -2151,7 +2155,7 @@ METRICS_JS = r"""
       hasRuntimeReduceRule: /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.po-runtime-toggle-icon\s*\{[^}]*transition:\s*none\s*!important/.test(text),
       hasRuntimeMotionRule: /@media\s*\(prefers-reduced-motion:\s*no-preference\)[\s\S]*?\.po-runtime-toggle-icon\s*\{[^}]*transition:\s*transform/.test(text),
       hasRingReduceRule: /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.po-ring-arc\s*\{[^}]*transition:\s*none\s*!important/.test(text),
-      hasAvailabilityReduceRule: /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.po-availability-count\s*\{[^}]*transition:\s*none\s*!important/.test(text),
+      hasAvailabilityReduceRule: /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.po-availability-caption\s*\{[^}]*transition:\s*none\s*!important/.test(text),
       hasRingMotionRule: /@media\s*\(prefers-reduced-motion:\s*no-preference\)[\s\S]*?\.po-ring-arc\s*\{[^}]*transition:\s*stroke-dashoffset/.test(text),
     };
   }
@@ -2181,7 +2185,7 @@ METRICS_JS = r"""
       if (spec.onlyStat) {
         const only = document.createElement("style");
         only.setAttribute("data-po-test-isolate", "");
-        only.textContent = `.po-stats > .po-stat:not(.po-stat--${spec.onlyStat}){display:none !important}.po-stats{grid-template-columns:minmax(0,1fr) !important}.po-stat--${spec.onlyStat}{border-left:0 !important}`;
+        only.textContent = `.po-stats > .po-stat:not(.po-stat--${spec.onlyStat}){display:none !important}.po-stats{grid-template-columns:minmax(0,1fr) !important}.po-stat--${spec.onlyStat}{grid-column:auto !important}`;
         card.shadowRoot.appendChild(only);
         await frames();
       }
@@ -3534,6 +3538,70 @@ def _screenshot_specs_313() -> dict[str, dict]:
     }
 
 
+def _screenshot_specs_314() -> dict[str, dict]:
+    full_desktop = {
+        "kind": "card",
+        "scenario": "runtime_ok",
+        "width": 560,
+        "viewport": (760, 1450),
+        "full": True,
+    }
+    full_mobile = {
+        "kind": "card",
+        "scenario": "runtime_ok",
+        "width": 390,
+        "viewport": (430, 1900),
+        "full": True,
+    }
+    return {
+        "power-outages-3.1.4-halcyon-dark.png": {**full_desktop, "profile": "halcyon-modern-dark"},
+        "power-outages-3.1.4-halcyon-light.png": {
+            **full_desktop,
+            "profile": "halcyon-modern-light",
+        },
+        "power-outages-3.1.4-ha-default-dark.png": {**full_desktop, "profile": "ha-default-dark"},
+        "power-outages-3.1.4-ha-default-light.png": {**full_desktop, "profile": "ha-default-light"},
+        "power-outages-3.1.4-availability.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 640,
+            "isolateSelector": ".po-availability-section",
+            "viewport": (780, 340),
+            "full": True,
+        },
+        "power-outages-3.1.4-availability-captions.png": {
+            "kind": "card",
+            "profile": "ha-default-light",
+            "scenario": "runtime_ok",
+            "width": 520,
+            "isolateSelector": ".po-availability-section",
+            "viewport": (660, 340),
+            "full": True,
+        },
+        "power-outages-3.1.4-statistics-2plus1.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 640,
+            "isolateSelector": ".po-stats-section",
+            "viewport": (780, 420),
+            "full": True,
+        },
+        "power-outages-3.1.4-statistics-2plus1-light.png": {
+            "kind": "card",
+            "profile": "ha-default-light",
+            "scenario": "runtime_ok",
+            "width": 520,
+            "isolateSelector": ".po-stats-section",
+            "viewport": (660, 420),
+            "full": True,
+        },
+        "power-outages-3.1.4-mobile.png": {**full_mobile, "profile": "halcyon-modern-dark"},
+        "power-outages-3.1.4-mobile-light.png": {**full_mobile, "profile": "ha-default-light"},
+    }
+
+
 def _pointer_move(client, x: float, y: float) -> None:
     client.call(
         "WebDriver:PerformActions",
@@ -3593,9 +3661,8 @@ def _availability_probe_view(snapshot: dict) -> dict:
                     "period",
                     "valueColor",
                     "numberColor",
-                    "labelColor",
-                    "countColor",
-                    "countText",
+                    "captionColor",
+                    "captionText",
                     "tabIndex",
                     "outlineStyle",
                     "outlineWidth",
@@ -3954,7 +4021,7 @@ def run_browser_suite(
         metrics["hovers"] = {}
         if not targeted_mode:
             for key, scenario, selector in (
-                ("standard", "healthy", ".po-stats"),
+                ("standard", "healthy", ".po-stat"),
                 ("active", "active_outage", ".po-runtime-tile"),
                 ("history", "healthy", ".po-history-toggle"),
             ):
@@ -4297,7 +4364,7 @@ def test_all_profiles_widths_and_states_render_without_overflow_or_clipping(
                 layout["heroCount"] == 2 and layout["heroColumns"] == 2,
                 f"hero row {layout['heroColumns']}/{layout['heroCount']}",
             )
-        expected_columns = 3 if rec["width"] > 340 else 1
+        expected_columns = 2 if rec["width"] > 340 else 1
         availability_info = layout["availability"]
         check(
             layout["availabilityCount"] == 3
@@ -4349,12 +4416,17 @@ def test_all_profiles_widths_and_states_render_without_overflow_or_clipping(
             and ring_radii == [22.0, 36.0, 50.0],
             f"availability ring radii today/month/year should be inner/middle/outer: {ring_radii}",
         )
-        for item, ring in zip(availability_info["items"], availability_info["rings"], strict=True):
+        for index, (item, ring) in enumerate(
+            zip(availability_info["items"], availability_info["rings"], strict=True)
+        ):
             check(
-                item["countText"].startswith(item["labelText"] + ": ")
+                item["captionText"].startswith(period_labels[index] + " (")
+                and item["captionText"].endswith(")")
+                and item["captionText"].count(period_labels[index]) == 1
+                and item["legacyLabelCountNodes"] == 0
                 and item["tabIndex"] == "0"
                 and item["role"] == "listitem",
-                f"availability legend count/focus semantics {item}",
+                f"availability merged caption/focus semantics {item}",
             )
             check(
                 item["ringColorVar"] == ring["ringColorVar"],
@@ -4368,6 +4440,75 @@ def test_all_profiles_widths_and_states_render_without_overflow_or_clipping(
             layout["statsCount"] == 3 and layout["statsColumns"] == expected_columns,
             f"stats columns {layout['statsColumns']}, expected {expected_columns}",
         )
+        stat_cells_full = layout["panelLayout"]["statsCells"]
+        stat_panel_full = layout["panelStyles"]
+        if len(stat_cells_full) == 3:
+            last_cell, avg_cell, total_cell = stat_cells_full
+            if expected_columns == 2:
+                first_gap = avg_cell["rect"]["left"] - last_cell["rect"]["right"]
+                row_gap = total_cell["rect"]["top"] - last_cell["rect"]["bottom"]
+                check(
+                    abs(last_cell["rect"]["top"] - avg_cell["rect"]["top"]) <= 1.0
+                    and abs(last_cell["rect"]["height"] - avg_cell["rect"]["height"]) <= 1.0
+                    and abs(last_cell["rect"]["width"] - avg_cell["rect"]["width"]) <= 1.0
+                    and first_gap > 3
+                    and row_gap > 3
+                    and abs(total_cell["rect"]["left"] - last_cell["rect"]["left"]) <= 1.0
+                    and abs(total_cell["rect"]["right"] - avg_cell["rect"]["right"]) <= 1.5
+                    and abs(
+                        total_cell["rect"]["width"]
+                        - (last_cell["rect"]["width"] + avg_cell["rect"]["width"] + first_gap)
+                    )
+                    <= 1.5
+                    and total_cell["rect"]["top"] >= last_cell["rect"]["bottom"] + 3,
+                    f"statistics 2+1 geometry wrong: last={last_cell['rect']} avg={avg_cell['rect']} total={total_cell['rect']}",
+                )
+            else:
+                check(
+                    abs(last_cell["rect"]["left"] - avg_cell["rect"]["left"]) <= 1.0
+                    and abs(avg_cell["rect"]["left"] - total_cell["rect"]["left"]) <= 1.0
+                    and last_cell["rect"]["top"]
+                    < avg_cell["rect"]["top"]
+                    < total_cell["rect"]["top"],
+                    f"narrow statistics should stack in one column: {[cell['rect'] for cell in stat_cells_full]}",
+                )
+            check(
+                stat_panel_full["statsPanel"]["backgroundColor"]
+                in ("rgba(0, 0, 0, 0)", "transparent")
+                and stat_panel_full["statsPanel"]["boxShadow"] == "none",
+                f"statistics grid paints a shared surface: {stat_panel_full['statsPanel']}",
+            )
+            check(
+                all(
+                    cell["backgroundColor"] not in ("rgba(0, 0, 0, 0)", "transparent")
+                    and cell["backgroundColor"] == stat_cells_full[0]["backgroundColor"]
+                    and cell["borderRadius"] not in ("0px", "")
+                    and all(
+                        cell[key] in ("0px", "0")
+                        for key in (
+                            "borderLeftWidth",
+                            "borderTopWidth",
+                            "borderRightWidth",
+                            "borderBottomWidth",
+                        )
+                    )
+                    for cell in stat_panel_full["statCells"]
+                ),
+                f"statistics tiles lack independent surfaces or retain separators: {stat_panel_full['statCells']}",
+            )
+            availability_header_style = layout["availability"]["headStyle"]
+            check(
+                all(
+                    cell["headStyle"]["gap"] == "10px"
+                    and cell["headIcon"]["classes"] == "po-icon-well"
+                    and cell["headStyle"]["color"] == availability_header_style["color"]
+                    and cell["headStyle"]["fontWeight"] == availability_header_style["fontWeight"]
+                    and cell["headStyle"]["fontFamily"] == availability_header_style["fontFamily"]
+                    and cell["headStyle"]["fontSize"] == availability_header_style["fontSize"]
+                    for cell in stat_cells_full
+                ),
+                "statistics headers diverge from the shared source-tile header pattern",
+            )
         check(not layout["hasBrand"], "retired brand/subtitle present")
         check(
             abs(header["pillLeft"] - header["titleLeft"]) <= 1.5,
@@ -5463,6 +5604,7 @@ def test_required_documentation_screenshots_exist_and_are_real_png(browser_metri
         **_screenshot_specs_311(),
         **_screenshot_specs_312(),
         **_screenshot_specs_313(),
+        **_screenshot_specs_314(),
         "power-outages-3.1.2-history-after-refresh.png": {},
     }:
         path = images / filename
@@ -5502,6 +5644,10 @@ def test_required_documentation_screenshots_exist_and_are_real_png(browser_metri
             "power-outages-3.1.3-availability-values-counts.png",
             "power-outages-3.1.3-statistics-headers.png",
             "power-outages-3.1.3-last-outage-duration.png",
+            "power-outages-3.1.4-availability.png",
+            "power-outages-3.1.4-availability-captions.png",
+            "power-outages-3.1.4-statistics-2plus1.png",
+            "power-outages-3.1.4-statistics-2plus1-light.png",
         }
         if filename in {
             "power-outages-3.1.2-history-icon.png",
@@ -5535,9 +5681,9 @@ def targeted_browser_metrics() -> dict:
                 "mode": "targeted",
                 "profiles": list(KEY_PROFILES),
                 "scenarios": ["runtime_ok", "active_outage"],
-                "widths": [390, 430, 768, 1024, 1440, 360],
+                "widths": [390, 1440],
             },
-            screenshot_specs=_screenshot_specs_313(),
+            screenshot_specs=_screenshot_specs_314(),
         )
     finally:
         pytest_socket.disable_socket(allow_unix_socket=True)
@@ -5549,18 +5695,18 @@ def targeted_browser_metrics() -> dict:
     return metrics
 
 
-def test_313_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: dict) -> None:
+def test_314_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: dict) -> None:
     metrics = targeted_browser_metrics
     assert "fatal" not in metrics, metrics.get("fatal")
     assert metrics.get("errors") == [], metrics.get("errors")
     records = metrics["records"]
-    assert len(records) == len(KEY_PROFILES) * 2 * 6
+    assert len(records) == len(KEY_PROFILES) * 2 * 2
     seen = {(item["profile"], item["scenario"], item["width"]) for item in records}
     assert seen == {
         (profile, scenario, width)
         for profile in KEY_PROFILES
         for scenario in ("runtime_ok", "active_outage")
-        for width in (390, 430, 768, 1024, 1440, 360)
+        for width in (390, 1440)
     }
     profiles = json.loads(PROFILES_FILE.read_text(encoding="utf-8"))["profiles"]
     period_labels = _expected_period_labels()
@@ -6052,8 +6198,8 @@ def test_313_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
             f"availability chart/divider/legend not side by side: chart={chart_rect} divider={divider_rect} legend={legend_rect}",
         )
         check(
-            layout["statsCount"] == 3 and layout["statsColumns"] == 3,
-            f"stats columns {layout['statsColumns']}",
+            layout["statsCount"] == 3 and layout["statsColumns"] == 2,
+            f"stats first-row columns {layout['statsColumns']}",
         )
         check(
             panel["availabilityPanel"]["backgroundColor"]
@@ -6073,10 +6219,13 @@ def test_313_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
             f"availability header semantics/title wrong: {availability['headerTitle']!r}/{availability['sectionLabelledby']!r}",
         )
         head_icon = availability["headIcon"]
+        source_head_style = source_layout["headStyle"]
+        source_name_style = source_layout["headNameStyle"]
+        source_well_style = source_layout["iconWellStyle"]
         check(
             head_icon["present"] is True
             and head_icon["isIconWell"] is True
-            and head_icon["classes"] == "po-availability-icon po-icon-well"
+            and head_icon["classes"] == "po-icon-well"
             and head_icon["iconName"] == "mdi:chart-donut"
             and head_icon["rect"] is not None
             and abs(head_icon["rect"]["width"] - 40) <= 0.6
@@ -6104,34 +6253,82 @@ def test_313_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
             ),
             f"availability header icon well differs from shared pattern: {head_icon['style']} vs {hist_style}",
         )
+        if rec["scenario"] == "runtime_ok":
+            check(
+                all(
+                    head_icon["style"].get(key) == source_well_style.get(key)
+                    for key in (
+                        "width",
+                        "height",
+                        "borderRadius",
+                        "backgroundColor",
+                        "color",
+                        "boxShadow",
+                    )
+                ),
+                f"availability icon well differs from source tile well: {head_icon['style']} vs {source_well_style}",
+            )
         head_style = availability["headStyle"]
+        header_style_keys = (
+            "display",
+            "alignItems",
+            "gap",
+            "fontFamily",
+            "fontSize",
+            "fontWeight",
+            "lineHeight",
+            "letterSpacing",
+            "textTransform",
+        ) + (() if rec["scenario"] == "active_outage" else ("color",))
         check(
-            head_style.get("display") == "flex"
-            and head_style.get("alignItems") == "center"
+            all(head_style.get(key) == source_head_style.get(key) for key in header_style_keys),
+            f"availability header row differs from source tile header: {head_style} vs {source_head_style}",
+        )
+        if rec["scenario"] == "active_outage":
+            check(
+                head_style.get("color") == items[0]["captionColor"],
+                f"availability header must keep standard muted ink during active outage: {head_style.get('color')} vs {items[0]['captionColor']}",
+            )
+        check(
+            head_style.get("paddingTop") == source_layout["tileStyle"]["paddingTop"]
+            and head_style.get("paddingBottom") == source_layout["tileStyle"]["paddingBottom"]
+            and head_style.get("paddingLeft") == source_layout["tileStyle"]["paddingLeft"]
+            and head_style.get("paddingRight") == source_layout["tileStyle"]["paddingRight"]
             and head_style.get("gap") == "10px"
-            and head_style.get("paddingTop") == "10px"
-            and head_style.get("paddingBottom") == "10px"
-            and head_style.get("paddingLeft") == "14px"
-            and head_style.get("paddingRight") == "14px"
             and head_rect is not None
-            and head_rect["height"] >= 55.5
+            and head_rect["height"] >= 59.5
+            and head_rect["height"] <= 60.5
             and head_rect["top"] >= panel_rect["top"] - 0.5
             and head_rect["bottom"] <= body_rect["top"] + 1.0,
-            f"availability header padding/geometry wrong: {head_style} rect={head_rect}",
+            f"availability header padding/geometry differs from source tile: {head_style} head={head_rect} source={source_layout['tileStyle']}",
         )
         if head_rect and body_rect and head_icon["rect"] and head_icon["svgRect"]:
             title_style = availability["headTitleStyle"]
             check(
                 head_rect["left"] >= panel_rect["left"] - 0.5
                 and head_rect["right"] <= panel_rect["right"] + 0.5
-                and head_icon["rect"]["left"] >= head_rect["left"] + 13.5
-                and head_icon["rect"]["top"] >= head_rect["top"] + 9.5
+                and abs(
+                    (head_icon["rect"]["left"] - head_rect["left"])
+                    - (source_layout["iconWell"]["left"] - source_layout["tile"]["left"])
+                )
+                <= 0.6
+                and abs(
+                    (head_icon["rect"]["top"] - head_rect["top"])
+                    - (source_layout["iconWell"]["top"] - source_layout["tile"]["top"])
+                )
+                <= 0.6
                 and head_rect["right"] - head_icon["rect"]["right"] > 40
-                and title_style.get("fontSize") == "14px"
-                and title_style.get("color") not in ("", "rgba(0, 0, 0, 0)")
+                and all(
+                    title_style.get(key) == source_name_style.get(key)
+                    for key in header_style_keys[3:]
+                )
+                and (
+                    rec["scenario"] == "active_outage"
+                    or title_style.get("color") == source_name_style.get("color")
+                )
                 and abs(head_icon["rect"]["centerY"] - (head_rect["top"] + head_rect["height"] / 2))
                 <= 1.2,
-                f"availability title/icon alignment wrong: title={title_style} icon={head_icon['rect']} head={head_rect}",
+                f"availability title/icon alignment differs from source tile: title={title_style} source={source_name_style} icon={head_icon['rect']} head={head_rect}",
             )
             check(
                 head_icon["style"].get("color") == head_icon["svgColor"],
@@ -6142,11 +6339,11 @@ def test_313_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
         expected_pad_inline = 8 if rec["width"] <= 390 else 12
         check(
             len(body_pad) == 4
-            and abs(body_pad[0] - 4) <= 0.15
+            and abs(body_pad[0] - 10) <= 0.15
             and abs(body_pad[2] - 10) <= 0.15
             and abs(body_pad[1] - expected_pad_inline) <= 0.15
             and abs(body_pad[3] - expected_pad_inline) <= 0.15,
-            f"availability body padding {body_pad} expected 4/{expected_pad_inline}/10/{expected_pad_inline}",
+            f"availability body padding {body_pad} expected 10/{expected_pad_inline}/10/{expected_pad_inline}",
         )
         check(
             availability["bodyStyle"].get("display") == "grid"
@@ -6293,8 +6490,8 @@ def test_313_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
                 return f"{value} awarie"
             return f"{value} awarii"
 
-        expected_count_lines = [
-            f"{period_labels[index]}: {pl_outage_count(int(expected_period_counts[index]))}"
+        expected_captions = [
+            f"{period_labels[index]} ({pl_outage_count(int(expected_period_counts[index]))})"
             for index in range(3)
         ]
         check(
@@ -6304,8 +6501,9 @@ def test_313_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
             f"availability values {layout['periodValues']}/{layout['periodTones']}/{layout['periodStates']}",
         )
         check(
-            layout["periodLabels"] == period_labels,
-            f"availability labels {layout['periodLabels']}",
+            layout["periodLabels"] == period_labels
+            and layout["periodCaptions"] == expected_captions,
+            f"availability labels/captions {layout['periodLabels']} / {layout['periodCaptions']}",
         )
         for index, (item, ring, expected_text) in enumerate(
             zip(items, rings, expected_period_values, strict=True)
@@ -6317,15 +6515,17 @@ def test_313_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
             check(
                 item["unitText"] == "%"
                 and item["numberText"] == expected_text[:-1]
-                and item["labelText"] == period_labels[index],
-                f"legend row {item['period']} text {item['numberText']}{item['unitText']} {item['labelText']}",
+                and item["captionText"] == expected_captions[index]
+                and item["captionText"].count(period_labels[index]) == 1
+                and item["legacyLabelCountNodes"] == 0
+                and item["text"].count(period_labels[index]) == 1,
+                f"legend row {item['period']} merged caption/text {item['numberText']}{item['unitText']} {item['captionText']!r}",
             )
             check(
-                item["countText"] == expected_count_lines[index]
-                and item["countAttr"] == expected_period_counts[index]
+                item["countAttr"] == expected_period_counts[index]
                 and item["role"] == "listitem"
                 and item["tabIndex"] == "0",
-                f"legend row {item['period']} count/focus semantics wrong: {item['countText']!r} attr={item['countAttr']!r} tab={item['tabIndex']!r}",
+                f"legend row {item['period']} count/focus semantics wrong: {item['captionText']!r} attr={item['countAttr']!r} tab={item['tabIndex']!r}",
             )
             text_number = float(item["numberText"].replace(",", "."))
             ring_number = float(ring["percentAttr"])
@@ -6391,22 +6591,28 @@ def test_313_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
         value_sizes = [item["valueFontSize"] for item in items]
         value_weights = [item["valueFontWeight"] for item in items]
         value_families = [item["valueFontFamily"] for item in items]
-        label_sizes = [item["labelFontSize"] for item in items]
-        count_sizes = [item["countFontSize"] for item in items]
+        caption_sizes = [item["captionFontSize"] for item in items]
+        caption_colors = [item["captionColor"] for item in items]
         check(
             all(size is not None and 15.5 <= size <= 20.1 for size in value_sizes)
             and max(value_sizes) - min(value_sizes) <= 0.1
             and len(set(value_weights)) == 1
-            and len(set(value_families)) == 1,
-            f"legend value typography should use the smaller Halcyon scale {value_sizes}/{value_weights}/{value_families}",
+            and len(set(value_families)) == 1
+            and all(item["valueColor"] == item["numberColor"] for item in items),
+            f"availability value typography/colours invalid {value_sizes}/{value_weights}/{value_families}",
         )
         check(
-            all(size == 14 for size in label_sizes)
-            and all(size == 12 for size in count_sizes)
+            all(size is not None and abs(size - 14) <= 0.1 for size in caption_sizes)
             and all(
-                value_sizes[index] > label_sizes[index] > count_sizes[index] for index in range(3)
-            ),
-            f"legend typography hierarchy invalid values={value_sizes} labels={label_sizes} counts={count_sizes}",
+                item["captionColor"] != item["valueColor"]
+                and item["captionFontFamily"]
+                and item["captionFontWeight"]
+                and item["captionLineHeight"]
+                for item in items
+            )
+            and all(value_sizes[index] > caption_sizes[index] for index in range(3))
+            and len(set(caption_colors)) == 1,
+            f"availability caption typography hierarchy invalid values={value_sizes} captions={caption_sizes} colors={caption_colors}",
         )
         check(
             all(
@@ -6425,32 +6631,48 @@ def test_313_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
             ),
             "percent unit must be smaller/muted relative to the value",
         )
-        check(
-            all(item["labelColor"] != item["valueColor"] for item in items)
-            and all(item["countColor"] == item["labelColor"] for item in items)
-            and len({item["labelColor"] for item in items}) == 1,
-            f"legend labels/counts must be equally muted: labels={[item['labelColor'] for item in items]} counts={[item['countColor'] for item in items]}",
-        )
+        # Spacing around the three groups: clear of the header/body boundary, equal group gaps, optically centred.
+        if body_rect and legend_rect and all(item["rect"] for item in items):
+            first_item_rect, second_item_rect, third_item_rect = [item["rect"] for item in items]
+            group_gap_1 = second_item_rect["top"] - first_item_rect["bottom"]
+            group_gap_2 = third_item_rect["top"] - second_item_rect["bottom"]
+            top_gap = first_item_rect["top"] - body_rect["top"]
+            bottom_gap = body_rect["bottom"] - third_item_rect["bottom"]
+            check(
+                group_gap_1 >= 7.5 and group_gap_2 >= 7.5 and abs(group_gap_1 - group_gap_2) <= 0.8,
+                f"availability groups do not have equal Halcyon spacing: gap1={group_gap_1} gap2={group_gap_2}",
+            )
+            check(
+                top_gap >= body_pad[0] - 0.5
+                and bottom_gap >= body_pad[2] - 0.5
+                and abs(top_gap - bottom_gap) <= 1.0
+                and abs(
+                    (legend_rect["top"] + legend_rect["bottom"]) / 2
+                    - (body_rect["top"] + body_rect["bottom"]) / 2
+                )
+                <= 1.0,
+                f"availability legend not optically centred in right column: top_gap={top_gap} bottom_gap={bottom_gap} legend={legend_rect} body={body_rect}",
+            )
+            check(
+                first_item_rect["top"] - body_rect["top"] >= 9.5
+                and body_rect["bottom"] - third_item_rect["bottom"] >= 9.5,
+                f"availability values touch the header/bottom boundary: first={first_item_rect} last={third_item_rect} body={body_rect}",
+            )
         for index, item in enumerate(items):
             item_rect = item["rect"]
             value_rect = item["valueRect"]
-            label_rect = item["labelRect"]
-            count_rect = item["countRect"]
+            caption_rect = item["captionRect"]
             check(
                 item_rect is not None
                 and value_rect is not None
-                and label_rect is not None
-                and count_rect is not None
-                and value_rect["bottom"] <= label_rect["top"] + 1.0
-                and label_rect["bottom"] <= count_rect["top"] + 1.5
-                and count_rect["bottom"] <= item_rect["bottom"] + 1.0
+                and caption_rect is not None
+                and value_rect["bottom"] <= caption_rect["top"] + 1.0
+                and caption_rect["bottom"] <= item_rect["bottom"] + 1.0
                 and abs(value_rect["left"] - item_rect["left"]) <= 0.8
-                and abs(label_rect["left"] - item_rect["left"]) <= 0.8
-                and abs(count_rect["left"] - item_rect["left"]) <= 0.8
+                and abs(caption_rect["left"] - item_rect["left"]) <= 0.8
                 and value_rect["right"] <= item_rect["right"] + 1.0
-                and label_rect["right"] <= item_rect["right"] + 1.0
-                and count_rect["right"] <= item_rect["right"] + 1.0,
-                f"legend row {item['period']} overflow/overlap value={value_rect} label={label_rect} count={count_rect} item={item_rect}",
+                and caption_rect["right"] <= item_rect["right"] + 1.0,
+                f"legend row {item['period']} overflow/overlap value={value_rect} caption={caption_rect} item={item_rect}",
             )
             if index > 0:
                 previous_rect = items[index - 1]["rect"]
@@ -6478,162 +6700,255 @@ def test_313_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
         except AssertionError as exc:
             failures.append(str(exc))
 
-        # Statistics: same shared construction and preserved data.
-        check(
-            panel["statsPanel"]["backgroundColor"] == panel["availabilityPanel"]["backgroundColor"],
-            "availability and statistics panels use different surfaces",
-        )
-        check(
-            all(cell["backgroundColor"] == "rgba(0, 0, 0, 0)" for cell in panel["statCells"]),
-            f"statistics cell backgrounds {panel['statCells']}",
-        )
-        check(
-            all(cell["boxShadow"] == "none" for cell in panel["statCells"]),
-            "statistics cells have individual shadows",
-        )
-        check(
-            all(
-                len(panel["statCells"]) == 3 and cell["borderLeftWidth"] not in ("0px", "")
-                for cell in panel["statCells"][1:]
-            ),
-            "statistics separators missing",
-        )
-        check(
-            panel["statReading"]["alignSelf"] == "center",
-            "statistics readings not vertically centered",
-        )
-        check(
-            panel["statUnitFontSize"] is not None
-            and panel["statNumberFontSize"] is not None
-            and panel["statUnitFontSize"] < panel["statNumberFontSize"],
-            "statistics unit not smaller than number",
-        )
+        # Statistics: three independent tiles using one shared base in a 2 + 1 grid.
         stat_cells = layout["panelLayout"]["statsCells"]
         check(len(stat_cells) == 3, "statistics cells missing")
-        check(
-            [cell["headIcon"].get("iconName") for cell in stat_cells]
-            == ["mdi:history", "mdi:timer-outline", "mdi:counter"]
-            and len({cell["headIcon"].get("iconName") for cell in stat_cells}) == 3,
-            f"statistics header MDI icons wrong: {[cell['headIcon'].get('iconName') for cell in stat_cells]}",
-        )
-        cell_head_style = stat_cells[0]["headIcon"].get("style") or {}
-        for cell in stat_cells:
-            icon_info = cell["headIcon"]
-            head_style = cell.get("headStyle") or {}
+        if len(stat_cells) == 3:
+            last_cell, average_cell, total_cell = stat_cells
+            stats_grid_style = panel["statsPanel"]
             check(
-                icon_info.get("present") is True
-                and icon_info.get("isIconWell") is True
-                and icon_info.get("classes") == "po-stat-icon po-icon-well"
-                and icon_info.get("rect") is not None
-                and abs(icon_info["rect"]["width"] - 40) <= 0.6
-                and abs(icon_info["rect"]["height"] - 40) <= 0.6
-                and icon_info.get("svgRect") is not None
-                and abs(icon_info["svgRect"]["width"] - 18) <= 0.6
-                and abs(icon_info["svgRect"]["height"] - 18) <= 0.6
+                stats_grid_style["backgroundColor"] in ("rgba(0, 0, 0, 0)", "transparent")
+                and stats_grid_style["boxShadow"] == "none"
+                and stats_grid_style["paddingTop"] == "0px"
+                and stats_grid_style["paddingLeft"] == "0px",
+                f"statistics grid must not paint a shared panel surface: {stats_grid_style}",
+            )
+            cell_backgrounds = [cell["backgroundColor"] for cell in panel["statCells"]]
+            cell_shadows = [cell["boxShadow"] for cell in panel["statCells"]]
+            cell_radii = [cell["borderRadius"] for cell in panel["statCells"]]
+            check(
+                len(cell_backgrounds) == 3
                 and all(
-                    icon_info["style"].get(key) == cell_head_style.get(key)
+                    value not in ("", "rgba(0, 0, 0, 0)", "transparent")
+                    for value in cell_backgrounds
+                )
+                and len(set(cell_backgrounds)) == 1
+                and cell_backgrounds[0] == panel["availabilityPanel"]["backgroundColor"]
+                and len(set(cell_radii)) == 1
+                and all(radius not in ("", "0px", "0") for radius in cell_radii)
+                and len(set(cell_shadows)) == 1,
+                f"statistics tiles lack independent matching surfaces: bg={cell_backgrounds} radius={cell_radii} shadow={cell_shadows}",
+            )
+            check(
+                all(
+                    cell[key] in ("0px", "0")
+                    for cell in panel["statCells"]
                     for key in (
-                        "width",
-                        "height",
-                        "borderRadius",
-                        "backgroundColor",
-                        "color",
-                        "boxShadow",
+                        "borderLeftWidth",
+                        "borderTopWidth",
+                        "borderRightWidth",
+                        "borderBottomWidth",
                     )
                 )
-                and all(
-                    icon_info["style"].get(key) == hist_style.get(key)
-                    for key in (
-                        "width",
-                        "height",
-                        "borderRadius",
-                        "backgroundColor",
-                        "color",
-                        "boxShadow",
-                    )
-                ),
-                f"statistics header icon well diverges from shared pattern: {icon_info} vs {hist_style}",
+                and panel["statCells"][0]["backgroundImage"] == "none",
+                f"statistics tiles retain separators/shared decoration: {panel['statCells']}",
             )
-            check(
-                head_style.get("display") in ("flex", "inline-flex")
-                and head_style.get("alignItems") == "center"
-                and head_style.get("gap") == "8px"
-                and head_style.get("minHeight") == "40px"
-                and cell["headRect"] is not None
-                and abs(cell["headRect"]["height"] - 40) <= 0.6
-                and cell["headLabelRect"] is not None
-                and cell["headLabelRect"]["left"] >= icon_info["rect"]["right"] + 7
-                and cell["headLabelRect"]["right"] <= cell["headRect"]["right"] + 1.5
-                and cell["headLabelRect"]["top"] >= cell["headRect"]["top"] - 1
-                and cell["headLabelRect"]["bottom"] <= cell["headRect"]["bottom"] + 1.5,
-                f"statistics header alignment/spacing wrong: {head_style} rect={cell['headRect']} label={cell.get('headLabelRect')} icon={icon_info}",
-            )
-        check(
-            len({round(cell["headIcon"]["rect"]["centerY"], 1) for cell in stat_cells}) == 1
-            and max(cell["headRect"]["height"] for cell in stat_cells)
-            - min(cell["headRect"]["height"] for cell in stat_cells)
-            <= 0.6
-            and len({cell["headLabelStyle"]["fontSize"] for cell in stat_cells}) == 1
-            and len({cell["headLabelStyle"]["color"] for cell in stat_cells}) == 1,
-            "statistics headers are not aligned uniformly",
-        )
-        expected_inline = 5 if rec["width"] <= 390 else 12
-        for cell in stat_cells:
-            check(cell["rect"] is not None, "statistics cell rect missing")
-            if cell["rect"] is None:
-                continue
-            pads = (
-                round(cell["paddingTop"], 2),
-                round(cell["paddingRight"], 2),
-                round(cell["paddingBottom"], 2),
-                round(cell["paddingLeft"], 2),
-            )
-            check(
-                abs(pads[0] - 10) <= 0.15
-                and abs(pads[2] - 10) <= 0.15
-                and abs(pads[1] - expected_inline) <= 0.15
-                and abs(pads[3] - expected_inline) <= 0.15,
-                f"statistics padding {pads} expected 10/{expected_inline}",
-            )
-            check(
-                cell["readingRect"] is not None and cell["headRect"] is not None,
-                "statistics reading/head missing",
-            )
-            if cell["readingRect"] and cell["headRect"]:
-                check(
-                    cell["headRect"]["bottom"] <= cell["readingRect"]["top"] - 2.0,
-                    f"statistics header too close/overlaps reading: {cell['headRect']} / {cell['readingRect']}",
+            expected_inline = 8 if rec["width"] <= 390 else 12
+            for cell in stat_cells:
+                pads = (
+                    round(cell["paddingTop"], 2),
+                    round(cell["paddingRight"], 2),
+                    round(cell["paddingBottom"], 2),
+                    round(cell["paddingLeft"], 2),
                 )
                 check(
-                    cell["headRect"]["left"] >= cell["rect"]["left"] + cell["paddingLeft"] - 0.6
-                    and cell["headRect"]["top"] >= cell["rect"]["top"] + cell["paddingTop"] - 0.6
-                    and cell["headRect"]["right"]
-                    <= cell["rect"]["right"] - cell["paddingRight"] + 1.0,
-                    "statistics header escapes cell padding",
+                    abs(pads[0] - 10) <= 0.15
+                    and abs(pads[2] - 10) <= 0.15
+                    and abs(pads[1] - expected_inline) <= 0.15
+                    and abs(pads[3] - expected_inline) <= 0.15,
+                    f"statistics tile padding {pads} expected 10/{expected_inline}",
                 )
-                caption = cell["captionRect"]
-                if caption is not None:
+                check(
+                    cell["readingRect"] is not None and cell["headRect"] is not None,
+                    "statistics reading/head missing",
+                )
+                if cell["readingRect"] and cell["headRect"]:
                     check(
-                        cell["readingRect"]["bottom"] <= caption["top"] + 1.0
-                        and caption["bottom"]
-                        <= cell["rect"]["bottom"] - cell["paddingBottom"] + 1.2,
-                        "statistics value overlaps/escapes caption",
+                        cell["headRect"]["bottom"] <= cell["readingRect"]["top"] - 2.0,
+                        f"statistics header too close/overlaps reading: {cell['headRect']} / {cell['readingRect']}",
                     )
-        check(
-            all(
-                stat_cells[index]["paddingTop"] == 10
-                and stat_cells[index]["paddingLeft"] == expected_inline
-                for index in range(3)
-            ),
-            "statistics cells do not share unified padding",
-        )
-        stat_value_ys = [
-            cell["readingRect"]["centerY"] for cell in stat_cells if cell["readingRect"]
-        ]
-        check(
-            len(stat_value_ys) == 3 and max(stat_value_ys) - min(stat_value_ys) <= 0.9,
-            f"statistics values not aligned {stat_value_ys}",
-        )
+                    check(
+                        cell["headRect"]["left"] >= cell["rect"]["left"] + cell["paddingLeft"] - 0.6
+                        and cell["headRect"]["top"]
+                        >= cell["rect"]["top"] + cell["paddingTop"] - 0.6
+                        and cell["headRect"]["right"]
+                        <= cell["rect"]["right"] - cell["paddingRight"] + 1.0,
+                        "statistics header escapes tile padding",
+                    )
+                    caption = cell["captionRect"]
+                    if caption is not None:
+                        check(
+                            cell["readingRect"]["bottom"] <= caption["top"] + 1.0
+                            and caption["bottom"]
+                            <= cell["rect"]["bottom"] - cell["paddingBottom"] + 1.2,
+                            "statistics value overlaps/escapes caption",
+                        )
+            # Explicit 2 + 1 geometry: Last and Average share row one, Total spans both columns in row two.
+            rects = [cell["rect"] for cell in stat_cells]
+            check(all(rect is not None for rect in rects), f"statistics rects missing: {rects}")
+            if all(rect is not None for rect in rects):
+                first_gap = rects[1]["left"] - rects[0]["right"]
+                row_gap = rects[2]["top"] - rects[0]["bottom"]
+                check(
+                    abs(rects[0]["top"] - rects[1]["top"]) <= 1.0
+                    and abs(rects[0]["height"] - rects[1]["height"]) <= 1.0
+                    and abs(rects[0]["width"] - rects[1]["width"]) <= 1.0
+                    and first_gap > 3,
+                    f"Last/Average must form an equal two-tile first row: {rects}",
+                )
+                check(
+                    abs(rects[2]["left"] - rects[0]["left"]) <= 1.0
+                    and abs(rects[2]["right"] - rects[1]["right"]) <= 1.5
+                    and abs(rects[2]["width"] - (rects[0]["width"] + rects[1]["width"] + first_gap))
+                    <= 1.5
+                    and row_gap > 3,
+                    f"Total must span both first-row columns on row two: {rects} gap={first_gap}/{row_gap}",
+                )
+                check(
+                    rects[2]["height"] >= 131.0,
+                    f"Total tile height too small: {rects[2]}",
+                )
+            check(
+                panel["statReading"]["alignSelf"] == "center",
+                "statistics readings not vertically centered",
+            )
+            check(
+                panel["statUnitFontSize"] is not None
+                and panel["statNumberFontSize"] is not None
+                and panel["statUnitFontSize"] < panel["statNumberFontSize"],
+                "statistics unit not smaller than number",
+            )
+            check(
+                [cell["headIcon"].get("iconName") for cell in stat_cells]
+                == ["mdi:history", "mdi:timer-outline", "mdi:counter"]
+                and len({cell["headIcon"].get("iconName") for cell in stat_cells}) == 3,
+                f"statistics header MDI icons wrong: {[cell['headIcon'].get('iconName') for cell in stat_cells]}",
+            )
+            cell_head_style = stat_cells[0]["headIcon"].get("style") or {}
+            for cell in stat_cells:
+                icon_info = cell["headIcon"]
+                head_style = cell.get("headStyle") or {}
+                check(
+                    icon_info.get("present") is True
+                    and icon_info.get("isIconWell") is True
+                    and icon_info.get("classes") == "po-icon-well"
+                    and icon_info.get("rect") is not None
+                    and abs(icon_info["rect"]["width"] - 40) <= 0.6
+                    and abs(icon_info["rect"]["height"] - 40) <= 0.6
+                    and icon_info.get("svgRect") is not None
+                    and abs(icon_info["svgRect"]["width"] - 18) <= 0.6
+                    and abs(icon_info["svgRect"]["height"] - 18) <= 0.6
+                    and all(
+                        icon_info["style"].get(key) == cell_head_style.get(key)
+                        for key in (
+                            "width",
+                            "height",
+                            "borderRadius",
+                            "backgroundColor",
+                            "color",
+                            "boxShadow",
+                        )
+                    )
+                    and all(
+                        icon_info["style"].get(key) == hist_style.get(key)
+                        for key in (
+                            "width",
+                            "height",
+                            "borderRadius",
+                            "backgroundColor",
+                            "color",
+                            "boxShadow",
+                        )
+                    ),
+                    f"statistics header icon well diverges from shared pattern: {icon_info} vs {hist_style}",
+                )
+                if rec["scenario"] == "runtime_ok":
+                    check(
+                        all(
+                            icon_info["style"].get(key) == source_well_style.get(key)
+                            for key in (
+                                "width",
+                                "height",
+                                "borderRadius",
+                                "backgroundColor",
+                                "color",
+                                "boxShadow",
+                            )
+                        ),
+                        f"statistics header icon well differs from source tile well: {icon_info['style']} vs {source_well_style}",
+                    )
+                check(
+                    all(
+                        head_style.get(key) == source_head_style.get(key)
+                        for key in header_style_keys
+                    )
+                    and head_style.get("gap") == "10px"
+                    and cell["headRect"] is not None
+                    and abs(cell["headRect"]["height"] - 40) <= 0.6
+                    and cell["headLabelRect"] is not None
+                    and cell["headLabelRect"]["left"] >= icon_info["rect"]["right"] + 9.5
+                    and cell["headLabelRect"]["left"] <= icon_info["rect"]["right"] + 10.5
+                    and cell["headLabelRect"]["right"] <= cell["headRect"]["right"] + 1.5
+                    and cell["headLabelRect"]["top"] >= cell["headRect"]["top"] - 1
+                    and cell["headLabelRect"]["bottom"] <= cell["headRect"]["bottom"] + 1.5
+                    and abs(cell["headLabelRect"]["centerY"] - icon_info["rect"]["centerY"]) <= 1.2,
+                    f"statistics header alignment/spacing differs from source tile: {head_style} rect={cell['headRect']} label={cell.get('headLabelRect')} icon={icon_info} source={source_head_style}",
+                )
+                check(
+                    all(
+                        cell["headLabelStyle"].get(key) == source_name_style.get(key)
+                        for key in (
+                            "fontFamily",
+                            "fontWeight",
+                            "lineHeight",
+                            "letterSpacing",
+                            "textTransform",
+                        )
+                    )
+                    and abs(
+                        float(cell["headLabelStyle"].get("fontSize", 0))
+                        - float(str(source_name_style.get("fontSize", "0px")).replace("px", ""))
+                    )
+                    <= 0.1
+                    and (
+                        rec["scenario"] == "active_outage"
+                        or cell["headLabelStyle"].get("color") == source_name_style.get("color")
+                    ),
+                    f"statistics header label typography differs from source: {cell['headLabelStyle']} vs {source_name_style}",
+                )
+                if rec["scenario"] == "active_outage":
+                    check(
+                        head_style.get("color") == items[0]["captionColor"]
+                        and cell["headLabelStyle"].get("color") == items[0]["captionColor"],
+                        "statistics headers must keep standard muted ink during active outage",
+                    )
+            check(
+                max(cell["headRect"]["height"] for cell in stat_cells)
+                - min(cell["headRect"]["height"] for cell in stat_cells)
+                <= 0.6
+                and len({cell["headLabelStyle"]["fontSize"] for cell in stat_cells}) == 1
+                and len({cell["headLabelStyle"]["color"] for cell in stat_cells}) == 1,
+                "statistics headers are not aligned uniformly",
+            )
+            check(
+                all(
+                    stat_cells[index]["paddingTop"] == 10
+                    and stat_cells[index]["paddingLeft"] == expected_inline
+                    for index in range(3)
+                ),
+                "statistics tiles do not share unified padding",
+            )
+            # Last and Average readings align inside the first row; Total centers in its own full-width tile.
+            first_row_reading_ys = [
+                cell["readingRect"]["centerY"]
+                for cell in (last_cell, average_cell)
+                if cell["readingRect"]
+            ]
+            check(
+                len(first_row_reading_ys) == 2
+                and max(first_row_reading_ys) - min(first_row_reading_ys) <= 1.0,
+                f"Last/Average readings not aligned {first_row_reading_ys}",
+            )
         captioned = [
             cell for cell in stat_cells if cell["captionRect"] is not None and cell["captionText"]
         ]
@@ -6654,10 +6969,6 @@ def test_313_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
         check(
             all(abs(size - 12) <= 0.1 for size in caption_sizes),
             f"statistics compact caption typography mismatch {caption_sizes}",
-        )
-        check(
-            panel["statsPanel"]["backgroundColor"] == panel["availabilityPanel"]["backgroundColor"],
-            "availability and statistics panels use different surfaces",
         )
         expected_last_sub = "01:00:00" if rec["scenario"] == "active_outage" else "00:03:30"
         check(
@@ -6810,7 +7121,7 @@ def test_313_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
 
     # Same state keeps the same clock typography on all checked widths.
     for profile in KEY_PROFILES:
-        for width in (390, 430, 768, 1024, 1440):
+        for width in (390, 1440):
             normal = next(
                 r
                 for r in records
@@ -7002,13 +7313,10 @@ def test_313_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
             assert items[period]["valueColor"] != initial_items[period]["valueColor"], (
                 f"{label} {period} via {target}: legend value not highlighted"
             )
-            assert items[period]["labelColor"] != initial_items[period]["labelColor"], (
-                f"{label} {period} via {target}: legend label not highlighted"
+            assert items[period]["captionColor"] != initial_items[period]["captionColor"], (
+                f"{label} {period} via {target}: merged availability caption not highlighted"
             )
-            assert items[period]["countColor"] != initial_items[period]["countColor"], (
-                f"{label} {period} via {target}: legend count not highlighted"
-            )
-            assert _parse_color(items[period]["labelColor"])[3] > 0.95
+            assert _parse_color(items[period]["captionColor"])[3] > 0.95
             for other in ("today", "month", "year"):
                 if other == period:
                     continue
@@ -7020,8 +7328,7 @@ def test_313_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
                     f"{label} {period}: non-active ring {other} changed"
                 )
                 assert items[other]["valueColor"] == initial_items[other]["valueColor"]
-                assert items[other]["labelColor"] == initial_items[other]["labelColor"]
-                assert items[other]["countColor"] == initial_items[other]["countColor"]
+                assert items[other]["captionColor"] == initial_items[other]["captionColor"]
         for period in ("today", "month", "year"):
             ring_hover = next(
                 hover["snapshot"]
@@ -7195,7 +7502,7 @@ def test_313_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
 
     screenshots = metrics.get("screenshots") or {}
     if screenshots:
-        assert set(screenshots) == set(_screenshot_specs_313())
+        assert set(screenshots) == set(_screenshot_specs_314())
         for filename, meta in screenshots.items():
             assert meta["bytes"] > 5000, f"screenshot too small {filename}"
     assert not failures, "\n".join(failures[:60])

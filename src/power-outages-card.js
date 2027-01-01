@@ -3,7 +3,7 @@
  * Home Assistant / local fallbacks. Battery runtime is configured per card and
  * calculated by the integration through the dedicated power_outages/runtime_calculate
  * WebSocket operation; this file never implements the runtime formula. */
-const CARD_VERSION = "3.1.3";
+const CARD_VERSION = "3.1.4";
 const CARD_TYPE = "power-outages-card";
 const EDITOR_TYPE = "power-outages-card-editor";
 const STYLE = "__PO_STYLES__";
@@ -153,7 +153,7 @@ const STRINGS = {
     ],
     period_summary: "Outages: {count} · {duration}",
     period_count: "Outages: {count}",
-    period_outages: "{period}: {count}",
+    period_outages: "{period} ({count})",
     availability_unavailable: "Unavailable",
     availability_error_prefix: "Availability data unavailable: {error}",
     history_title: "Recent outages",
@@ -339,7 +339,7 @@ const STRINGS = {
     ],
     period_summary: "Awarie: {count} · {duration}",
     period_count: "Awarie: {count}",
-    period_outages: "{period}: {count}",
+    period_outages: "{period} ({count})",
     availability_unavailable: "Niedostępne",
     availability_error_prefix: "Dane dostępności niedostępne: {error}",
     history_title: "Ostatnie awarie",
@@ -1706,7 +1706,7 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
       ? Math.floor(rawCount)
       : null;
     const countLabel = countValue !== null ? formatOutageCountLabel(countValue, lang) : "—";
-    const countText = t(lang, "period_outages", { period: label, count: countLabel });
+    const captionText = t(lang, "period_outages", { period: label, count: countLabel });
     if (!data.available) {
       return {
         key,
@@ -1720,7 +1720,7 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
         tone: "neutral",
         count: countValue,
         countLabel,
-        countText,
+        captionText,
         summary: countValue !== null ? countLabel : s.availability_unavailable,
       };
     }
@@ -1747,7 +1747,7 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
       outageSeconds: durationSeconds,
       count,
       countLabel: periodCountLabel,
-      countText: t(lang, "period_outages", { period: label, count: periodCountLabel }),
+      captionText: t(lang, "period_outages", { period: label, count: periodCountLabel }),
       summary,
     };
   });
@@ -1960,15 +1960,14 @@ function renderAvailabilityMarkup(vm, elementClass) {
       + `<span class="po-availability-value"><span class="po-availability-number">${escapeHtml(parts.number)}</span>`
       + (parts.unit ? `<span class="po-availability-unit">${escapeHtml(parts.unit)}</span>` : "")
       + "</span>"
-      + `<span class="po-availability-label">${escapeHtml(period.label)}</span>`
-      + `<span class="po-availability-count">${escapeHtml(period.countText || "")}</span>`
+      + `<span class="po-availability-caption">${escapeHtml(period.captionText || "")}</span>`
       + "</div>";
   }).join("");
   return `<section class="po-section po-availability-section ${elementClass("availability")}" data-role="availability" aria-labelledby="po-availability-title">`
     + '<div class="po-availability">'
-    + '<div class="po-availability-head">'
-    + `<span class="po-availability-icon po-icon-well">${mdiIcon("mdi:chart-donut", "po-tile-icon")}</span>`
-    + `<h3 class="po-panel-title" id="po-availability-title">${escapeHtml(s.availability_heading)}</h3>`
+    + '<div class="po-tile-head po-availability-head">'
+    + `<span class="po-icon-well">${mdiIcon("mdi:chart-donut", "po-tile-icon")}</span>`
+    + `<h3 class="po-tile-name" id="po-availability-title">${escapeHtml(s.availability_heading)}</h3>`
     + "</div>"
     + '<div class="po-availability-body">'
     + `<div class="po-availability-chart" aria-hidden="true"><svg class="po-availability-rings" viewBox="0 0 120 120" aria-hidden="true" focusable="false">${rings}</svg></div>`
@@ -2046,7 +2045,7 @@ function renderMarkup(vm, config, historyExpanded = true, runtimeDetailsExpanded
 
   const periods = renderAvailabilityMarkup(vm, elementClass);
 
-  const statHead = (stat) => `<span class="po-tile-head"><span class="po-stat-icon po-icon-well">${mdiIcon(stat.icon, "po-tile-icon")}</span><span class="po-tile-name">${escapeHtml(stat.label)}</span></span>`;
+  const statHead = (stat) => `<span class="po-tile-head"><span class="po-icon-well">${mdiIcon(stat.icon, "po-tile-icon")}</span><span class="po-tile-name">${escapeHtml(stat.label)}</span></span>`;
   const statTiles = vm.stats.map((stat) => {
     if (stat.key === "last") {
       const value = stat.empty

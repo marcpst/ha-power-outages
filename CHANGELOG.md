@@ -4,6 +4,69 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## 3.1.4 — 2027-01-01
+
+Frontend-only visual refinement of 3.1.3. No backend module, entity, archive, outage
+detection/state machine, uptime/downtime definition, statistics calculation, runtime or SOC
+formula, service, event, notification, migration or configuration contract changed.
+
+### Changed
+
+- **Availability header unified with the source tile.** The heading now reuses the shared
+  `.po-tile-head` + 40 px `.po-icon-well` + 18 px `mdi:chart-donut` + `.po-tile-name` construction
+  with the same muted ink, label font, 14 px size, medium weight, line height, 10 px icon/title gap,
+  10/12 px scaled padding and vertical alignment as **Źródło zasilania / Power source**. Bespoke
+  availability title/icon styles and the old `.po-panel-title` override were removed.
+- **Merged availability captions.** Each percentage now has one muted caption that combines the
+  period name and localized outage count from the same period data: `Dzisiaj (0 awarii)`,
+  `Styczeń (2 awarie)`, `2027 (6 awarii)`; English `Today (0 outages)` with correct singular/plural
+  forms. The period name is no longer repeated, no separate label/count rows remain, and all
+  translations come from the existing localization layer.
+- **Availability spacing and geometry.** The body keeps the 50:50 chart/legend split, inset vertical
+  divider, ring order and colours, with symmetric 10 px scaled block padding and a
+  `clamp(10px, 2.8cqw, 16px)` × `--halcyon-gap` legend gap. Values stay clear of the header/body
+  boundary and bottom edge, groups have equal gaps and the legend is optically centred in the right
+  column without individual row offsets or arbitrary tile-height changes.
+- **Three independent statistics tiles in a 2 + 1 grid.** Replaced the single shared panel and its
+  separators with three `.po-stat` tiles — **Ostatnio**, **Średnio**, **Łącznie** — in an explicit
+  two-column CSS Grid. Last and Average share the first row at equal width and height; Total spans
+  both columns in the second row. At ≤340 px card width the same base component stacks into one
+  column. Each tile owns its `--po-surface-tile` background, `--po-radius-tile` radius, tile shadow,
+  shared `10/12 px` scaled padding and shared `.po-tile-head` / `.po-icon-well` header with
+  `mdi:history`, `mdi:timer-outline` and `mdi:counter`. No statistics-only icon variant, fixed
+  header font shrink or separator borders remain; individual `.po-stat` tiles share hover
+  feedback.
+- **Statistics content preserved.** The Last tile still shows date, start time and duration only
+  (`HH:MM:SS`) without "1 awaria"; Average keeps its HH:MM:SS clock; Total keeps the localized count
+  and total duration. Values, calculations, units, empty states and compact caption formatting are
+  unchanged.
+
+### Compatibility
+
+No changes to outage detection or return handling, `OutageManager`, archive format/history,
+uptime/downtime definitions, statistics or uptime calculations, runtime/SOC formulas, all 23
+entities and their `entity_id`/`unique_id`/`device_class`/units, four services, Home Assistant
+events, notifications, migrations, config entry `1`/`4`, `layout:` per-card visibility/order or the
+legacy `sensor.power_outages_battery_runtime` / `power_outages/runtime_calculate` contracts.
+Nothing was deployed to production Home Assistant and no user data was modified.
+
+### Tests
+
+- Node: **894** functional assertions + **303** runtime assertions; build, syntax,
+  `validate-card.cjs`, `validate_distribution.py`, `ruff check` and `ruff format --check` passed.
+- Targeted real Firefox 3.1.4 verification: Halcyon Modern Dark/Light and HA Default Dark/Light ×
+  widths 390/1440 px × normal/outage = **16** card renders, plus real pointer/keyboard availability
+  interaction probes (ring hover, legend hover both directions, focus-visible and reduced motion)
+  and overflow/contrast checks. Halcyon Porcelain Dark/Light were additionally checked at 390/1440
+  px; the full 23-profile matrix also runs in CI.
+- **10** new synthetic screenshots in `docs/images/` cover whole cards in all four targeted themes
+  at desktop and Halcyon/HA mobile, plus isolated Availability and 2 + 1 Statistics tiles with both
+  Halcyon and HA Default Light styling.
+- The preserved full browser matrix (23 theme profiles, 1,740 card renders, 24 editor layouts) and
+  Python backend pytest suite run in CI; no backend file changed.
+
+[3.1.4]: https://github.com/marcpst/ha-power-outages/releases/tag/v3.1.4
+
 ## 3.1.3 — 2027-01-01
 
 Frontend-only visual refinement of 3.1.2. No backend module, entity, archive, outage

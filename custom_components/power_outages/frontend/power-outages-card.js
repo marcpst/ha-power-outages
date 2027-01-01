@@ -3,7 +3,7 @@
  * Home Assistant / local fallbacks. Battery runtime is configured per card and
  * calculated by the integration through the dedicated power_outages/runtime_calculate
  * WebSocket operation; this file never implements the runtime formula. */
-const CARD_VERSION = "3.1.3";
+const CARD_VERSION = "3.1.4";
 const CARD_TYPE = "power-outages-card";
 const EDITOR_TYPE = "power-outages-card-editor";
 const STYLE = `/* Power Outages Card — semantic visual layer for Halcyon and plain Home Assistant themes.
@@ -261,6 +261,7 @@ ha-card.po-card {
   gap: calc(7px * var(--halcyon-gap, 1));
   min-width: 0;
   max-width: 100%;
+  margin: 0;
   color: var(--po-ink-muted);
   font-family: var(--po-label-font);
   font-size: var(--po-fs-m);
@@ -270,7 +271,7 @@ ha-card.po-card {
   text-transform: var(--po-label-case);
 }
 .po-tile-icon { width: 18px; height: 18px; flex: none; }
-.po-tile-name { min-width: 0; overflow-wrap: anywhere; }
+.po-tile-name { margin: 0; min-width: 0; font: inherit; overflow-wrap: anywhere; }
 .po-tile-value {
   color: inherit;
   font-family: var(--po-font-heading-role);
@@ -298,7 +299,9 @@ ha-card.po-card {
   padding: calc(10px * var(--halcyon-pad, 1)) calc(12px * var(--halcyon-pad, 1));
 }
 .po-tile--source .po-tile-head,
-.po-tile--status .po-tile-head {
+.po-tile--status .po-tile-head,
+.po-stat .po-tile-head,
+.po-availability-head {
   gap: calc(10px * var(--halcyon-gap, 1));
   align-items: center;
 }
@@ -757,10 +760,6 @@ ha-card.po-card {
   --po-panel-row-reading: calc(var(--po-fs-xl) * 2.25);
   --po-panel-row-caption: calc(var(--po-fs-s) * 2.6);
   min-width: 0;
-  border-radius: var(--po-radius-tile);
-  background: var(--po-surface-tile);
-  box-shadow: var(--po-tile-shadow);
-  overflow: hidden;
 }
 .po-availability {
   --po-ring-today: var(--halcyon-chart-orange, var(--halcyon-orange, var(--accent-color, var(--po-tone-battery))));
@@ -769,20 +768,19 @@ ha-card.po-card {
   display: flex;
   flex-direction: column;
   min-width: 0;
+  border-radius: var(--po-radius-tile);
+  background: var(--po-surface-tile);
+  box-shadow: var(--po-tile-shadow);
+  overflow: hidden;
 }
+/* Availability heading mirrors the source/status metric tile: same .po-tile-head,
+ * .po-icon-well, .po-tile-name typography and 10px*Halcyon padding/gap. */
 .po-availability-head {
-  display: flex;
-  align-items: center;
-  gap: calc(10px * var(--halcyon-gap, 1));
+  width: 100%;
   min-width: 0;
-  min-height: 56px;
-  padding: calc(10px * var(--halcyon-pad, 1)) calc(14px * var(--halcyon-pad, 1));
-  color: var(--po-ink-strong);
+  padding: calc(10px * var(--halcyon-pad, 1)) calc(12px * var(--halcyon-pad, 1));
 }
-.po-availability-head .po-panel-title {
-  flex: 1 1 auto;
-  min-width: 0;
-}
+.po-availability-head .po-tile-name { flex: 1 1 auto; }
 .po-availability-body {
   --po-availability-divider-width: max(1px, var(--po-border-width));
   display: grid;
@@ -790,7 +788,7 @@ ha-card.po-card {
   align-items: center;
   column-gap: calc(clamp(8px, 2.4cqw, 16px) * var(--halcyon-gap, 1));
   min-width: 0;
-  padding: calc(4px * var(--halcyon-pad, 1)) var(--po-panel-pad-inline) var(--po-panel-pad-block);
+  padding: var(--po-panel-pad-block) var(--po-panel-pad-inline);
 }
 .po-availability-chart {
   display: flex;
@@ -875,26 +873,23 @@ ha-card.po-card {
 .po-availability:has(.po-ring--year:hover, .po-availability-item--year:hover, .po-availability-item--year:focus-visible) .po-availability-item--year .po-availability-value {
   color: var(--po-ring-ink-active);
 }
-.po-availability:has(.po-ring--today:hover, .po-availability-item--today:hover, .po-availability-item--today:focus-visible) .po-availability-item--today .po-availability-label,
-.po-availability:has(.po-ring--today:hover, .po-availability-item--today:hover, .po-availability-item--today:focus-visible) .po-availability-item--today .po-availability-count,
-.po-availability:has(.po-ring--month:hover, .po-availability-item--month:hover, .po-availability-item--month:focus-visible) .po-availability-item--month .po-availability-label,
-.po-availability:has(.po-ring--month:hover, .po-availability-item--month:hover, .po-availability-item--month:focus-visible) .po-availability-item--month .po-availability-count,
-.po-availability:has(.po-ring--year:hover, .po-availability-item--year:hover, .po-availability-item--year:focus-visible) .po-availability-item--year .po-availability-label,
-.po-availability:has(.po-ring--year:hover, .po-availability-item--year:hover, .po-availability-item--year:focus-visible) .po-availability-item--year .po-availability-count {
+.po-availability:has(.po-ring--today:hover, .po-availability-item--today:hover, .po-availability-item--today:focus-visible) .po-availability-item--today .po-availability-caption,
+.po-availability:has(.po-ring--month:hover, .po-availability-item--month:hover, .po-availability-item--month:focus-visible) .po-availability-item--month .po-availability-caption,
+.po-availability:has(.po-ring--year:hover, .po-availability-item--year:hover, .po-availability-item--year:focus-visible) .po-availability-item--year .po-availability-caption {
   color: var(--po-ink-strong);
 }
 .po-availability-legend {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: calc(clamp(8px, 2.4cqw, 14px) * var(--halcyon-gap, 1));
+  gap: calc(clamp(10px, 2.8cqw, 16px) * var(--halcyon-gap, 1));
   min-width: 0;
 }
 .po-availability-item {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 2px;
+  gap: calc(2px * var(--halcyon-gap, 1));
   max-width: 100%;
   min-width: 0;
 }
@@ -929,7 +924,7 @@ ha-card.po-card {
   line-height: 1.1;
   letter-spacing: var(--po-letter-label);
 }
-.po-availability-label {
+.po-availability-caption {
   max-width: 100%;
   color: var(--po-ink-muted);
   font-family: var(--po-label-font);
@@ -941,29 +936,19 @@ ha-card.po-card {
   overflow-wrap: anywhere;
   transition: color 160ms ease;
 }
-.po-availability-count {
-  max-width: 100%;
-  color: var(--po-ink-muted);
-  font-family: var(--po-label-font);
-  font-size: var(--po-fs-s);
-  font-weight: var(--po-fw-medium);
-  line-height: 1.3;
-  letter-spacing: var(--po-letter-label);
-  overflow-wrap: anywhere;
-  transition: color 160ms ease;
-}
 .po-availability-item[data-state="unavailable"] .po-availability-value {
   color: var(--po-ink-muted);
   font-weight: var(--po-fw-body);
 }
 
-/* Outage statistics: one shared surface with three equal aligned areas. */
+/* Outage statistics: three independent tiles sharing one .po-stat base component.
+ * Explicit two-column grid: Last/Average share row one, Total spans both columns. */
 .po-stats {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-template-rows: auto auto auto;
-  gap: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: stretch;
+  column-gap: calc(clamp(8px, 2.2cqw, 12px) * var(--halcyon-gap, 1));
+  row-gap: calc(clamp(10px, 4.1cqw, 16px) * var(--halcyon-gap, 1));
 }
 .po-stat {
   position: relative;
@@ -977,27 +962,16 @@ ha-card.po-card {
   min-height: 132px;
   padding: var(--po-panel-pad-block) var(--po-panel-pad-inline);
   border: 0;
-  border-radius: 0;
-  background: transparent;
+  border-radius: var(--po-radius-tile);
+  background-color: var(--po-surface-tile);
   background-image: none;
   color: var(--po-ink);
-  box-shadow: none;
+  box-shadow: var(--po-tile-shadow);
   container-type: inline-size;
   container-name: po-tile;
+  overflow: hidden;
 }
-.po-stat + .po-stat { border-left: var(--po-border-width) solid var(--po-line-soft); }
-.po-stat .po-tile-head {
-  align-self: center;
-  gap: calc(8px * var(--halcyon-gap, 1));
-  min-height: 40px;
-  color: var(--po-ink-muted);
-  font-family: var(--po-label-font);
-  font-size: var(--po-fs-m);
-  font-weight: var(--po-fw-medium);
-  line-height: 1.25;
-  letter-spacing: var(--po-letter-label);
-  text-transform: var(--po-label-case);
-}
+.po-stat--total { grid-column: 1 / -1; }
 .po-notes {
   display: flex;
   flex-direction: column;
@@ -1136,6 +1110,9 @@ ha-card.po-card {
 .po-card--compact .po-tile { min-height: 100px; padding: calc(clamp(6px, 6cqw, 9px) * var(--halcyon-pad, 1)) calc(clamp(6px, 7cqw, 10px) * var(--halcyon-pad, 1)); }
 .po-card--compact .po-tile--source,
 .po-card--compact .po-tile--status { min-height: 84px; }
+.po-card--compact .po-availability-head {
+  padding: calc(clamp(6px, 6cqw, 9px) * var(--halcyon-pad, 1)) calc(clamp(6px, 7cqw, 10px) * var(--halcyon-pad, 1));
+}
 .po-card--compact .po-availability,
 .po-card--compact .po-stats {
   --po-panel-pad-block: calc(8px * var(--halcyon-pad, 1));
@@ -1151,7 +1128,7 @@ ha-card.po-card {
 @media (hover: hover) {
   .po-tile:not(.po-tile--active):hover,
   .po-availability:hover,
-  .po-stats:hover { background-color: var(--po-surface-raised); }
+  .po-stat:hover { background-color: var(--po-surface-raised); }
   .po-tile--active:hover { background-color: var(--po-active-hover); }
   .po-history-toggle:hover { background-color: var(--po-surface-raised); }
   .po-runtime-toggle:hover .po-runtime-toggle-disc {
@@ -1164,12 +1141,8 @@ ha-card.po-card {
 
 /* Local responsive layout driven only by the card's own width. */
 @container po-card (max-width: 390px) {
-  .po-availability { --po-panel-pad-inline: calc(8px * var(--halcyon-pad, 1)); }
-  .po-stats { --po-panel-pad-inline: calc(5px * var(--halcyon-pad, 1)); }
-  .po-stat-clock {
-    --po-clock-size: clamp(calc(var(--po-fs-xl) * 0.9), 11.5cqw, calc(var(--po-fs-xl) * 1.5));
-    column-gap: 1px;
-  }
+  .po-availability,
+  .po-stats { --po-panel-pad-inline: calc(8px * var(--halcyon-pad, 1)); }
 }
 @container po-card (max-width: 430px) {
   .po-event { grid-template-columns: minmax(0, 1fr); row-gap: calc(8px * var(--halcyon-gap, 1)); }
@@ -1186,16 +1159,12 @@ ha-card.po-card {
   .po-element--half { grid-column: 1 / -1; }
   .po-stats { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-auto-rows: auto; }
   .po-stat { grid-template-rows: var(--po-panel-row-head) minmax(var(--po-panel-row-reading), 1fr) var(--po-panel-row-caption); min-height: 88px; }
-  .po-stat + .po-stat { border-left: 0; border-top: var(--po-border-width) solid var(--po-line-soft); }
+  .po-stat--total { grid-column: auto; }
   .po-runtime-details { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-auto-rows: auto; }
   .po-runtime-detail { grid-column: 1 !important; grid-row: auto !important; }
 }
 @container po-tile (max-width: 150px) {
-  .po-stat .po-tile-head {
-    font-size: clamp(var(--po-fs-s), 11cqw, var(--po-fs-m));
-    line-height: var(--po-lh-condensed);
-  }
-  .po-stat .po-tile-name { overflow-wrap: anywhere; }
+  .po-stat .po-tile-head { flex-wrap: wrap; }
 }
 @container po-card (max-width: 300px) {
   .po-availability-body { grid-template-columns: minmax(0, 1fr); justify-items: center; row-gap: calc(10px * var(--halcyon-gap, 1)); }
@@ -1210,8 +1179,7 @@ ha-card.po-card {
 @media (prefers-contrast: more) {
   .po-ring-arc { stroke: var(--po-ring-color); filter: none; }
   .po-ring-track { stroke: color-mix(in srgb, var(--po-ring-color) 32%, transparent); }
-  .po-availability-label,
-  .po-availability-count,
+  .po-availability-caption,
   .po-availability-unit { color: var(--po-ink); }
 }
 @media (forced-colors: active) {
@@ -1241,8 +1209,7 @@ ha-card.po-card {
   .po-availability-value,
   .po-availability-number,
   .po-availability-unit,
-  .po-availability-label,
-  .po-availability-count { color: CanvasText !important; }
+  .po-availability-caption { color: CanvasText !important; }
   .po-availability-item:focus-visible { outline-color: Highlight !important; }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -1263,8 +1230,7 @@ ha-card.po-card {
   .po-ring-arc { transition: stroke-dashoffset 0.9s linear, stroke 0.4s ease, filter 0.4s ease; }
   .po-ring-track { transition: stroke 160ms ease; }
   .po-availability-value,
-  .po-availability-label,
-  .po-availability-count { transition: color 160ms ease; }
+  .po-availability-caption { transition: color 160ms ease; }
 }
 @media (prefers-reduced-motion: reduce) {
   .po-tile,
@@ -1281,8 +1247,7 @@ ha-card.po-card {
   .po-ring-arc { transition: none !important; }
   .po-ring-track { transition: none !important; }
   .po-availability-value,
-  .po-availability-label,
-  .po-availability-count { transition: none !important; }
+  .po-availability-caption { transition: none !important; }
   .po-badge--ongoing .po-badge-dot { animation: none !important; }
 }
 @keyframes po-pulse {
@@ -2000,7 +1965,7 @@ const STRINGS = {
     ],
     period_summary: "Outages: {count} · {duration}",
     period_count: "Outages: {count}",
-    period_outages: "{period}: {count}",
+    period_outages: "{period} ({count})",
     availability_unavailable: "Unavailable",
     availability_error_prefix: "Availability data unavailable: {error}",
     history_title: "Recent outages",
@@ -2186,7 +2151,7 @@ const STRINGS = {
     ],
     period_summary: "Awarie: {count} · {duration}",
     period_count: "Awarie: {count}",
-    period_outages: "{period}: {count}",
+    period_outages: "{period} ({count})",
     availability_unavailable: "Niedostępne",
     availability_error_prefix: "Dane dostępności niedostępne: {error}",
     history_title: "Ostatnie awarie",
@@ -3553,7 +3518,7 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
       ? Math.floor(rawCount)
       : null;
     const countLabel = countValue !== null ? formatOutageCountLabel(countValue, lang) : "—";
-    const countText = t(lang, "period_outages", { period: label, count: countLabel });
+    const captionText = t(lang, "period_outages", { period: label, count: countLabel });
     if (!data.available) {
       return {
         key,
@@ -3567,7 +3532,7 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
         tone: "neutral",
         count: countValue,
         countLabel,
-        countText,
+        captionText,
         summary: countValue !== null ? countLabel : s.availability_unavailable,
       };
     }
@@ -3594,7 +3559,7 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
       outageSeconds: durationSeconds,
       count,
       countLabel: periodCountLabel,
-      countText: t(lang, "period_outages", { period: label, count: periodCountLabel }),
+      captionText: t(lang, "period_outages", { period: label, count: periodCountLabel }),
       summary,
     };
   });
@@ -3807,15 +3772,14 @@ function renderAvailabilityMarkup(vm, elementClass) {
       + `<span class="po-availability-value"><span class="po-availability-number">${escapeHtml(parts.number)}</span>`
       + (parts.unit ? `<span class="po-availability-unit">${escapeHtml(parts.unit)}</span>` : "")
       + "</span>"
-      + `<span class="po-availability-label">${escapeHtml(period.label)}</span>`
-      + `<span class="po-availability-count">${escapeHtml(period.countText || "")}</span>`
+      + `<span class="po-availability-caption">${escapeHtml(period.captionText || "")}</span>`
       + "</div>";
   }).join("");
   return `<section class="po-section po-availability-section ${elementClass("availability")}" data-role="availability" aria-labelledby="po-availability-title">`
     + '<div class="po-availability">'
-    + '<div class="po-availability-head">'
-    + `<span class="po-availability-icon po-icon-well">${mdiIcon("mdi:chart-donut", "po-tile-icon")}</span>`
-    + `<h3 class="po-panel-title" id="po-availability-title">${escapeHtml(s.availability_heading)}</h3>`
+    + '<div class="po-tile-head po-availability-head">'
+    + `<span class="po-icon-well">${mdiIcon("mdi:chart-donut", "po-tile-icon")}</span>`
+    + `<h3 class="po-tile-name" id="po-availability-title">${escapeHtml(s.availability_heading)}</h3>`
     + "</div>"
     + '<div class="po-availability-body">'
     + `<div class="po-availability-chart" aria-hidden="true"><svg class="po-availability-rings" viewBox="0 0 120 120" aria-hidden="true" focusable="false">${rings}</svg></div>`
@@ -3893,7 +3857,7 @@ function renderMarkup(vm, config, historyExpanded = true, runtimeDetailsExpanded
 
   const periods = renderAvailabilityMarkup(vm, elementClass);
 
-  const statHead = (stat) => `<span class="po-tile-head"><span class="po-stat-icon po-icon-well">${mdiIcon(stat.icon, "po-tile-icon")}</span><span class="po-tile-name">${escapeHtml(stat.label)}</span></span>`;
+  const statHead = (stat) => `<span class="po-tile-head"><span class="po-icon-well">${mdiIcon(stat.icon, "po-tile-icon")}</span><span class="po-tile-name">${escapeHtml(stat.label)}</span></span>`;
   const statTiles = vm.stats.map((stat) => {
     if (stat.key === "last") {
       const value = stat.empty
