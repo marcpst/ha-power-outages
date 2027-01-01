@@ -1,7 +1,7 @@
 # Migrating from the legacy outage archive
 
 This short guide is for installations that used the earlier YAML/script outage solution. It
-maps that solution to the `power_outages` integration (current version **3.1.2**) and shows how
+maps that solution to the `power_outages` integration (current version **3.1.3**) and shows how
 to migrate without losing history or sending duplicate notifications. Examples use synthetic
 entity names; use your own entities in Home Assistant.
 
@@ -384,3 +384,44 @@ Home Assistant Companion `mobile_app_*` services; all other messages remain non-
   flow (collapse, reload, view switch, two instances, config edit, clear storage), contrast and
   overflow checks, and twelve new synthetic screenshots. The 23-profile extended matrix (1,740
   card renders, 24 editor layouts) and backend pytest suite remain in CI.
+
+## Changes in 3.1.3
+
+- **Frontend-only visual refinement.** No Python backend module, entity, service, event, archive
+  format, detection state machine, `OutageManager`, uptime/downtime definition, statistics
+  calculation, runtime or SOC formula, notification mechanism, migration or config entry version
+  changed; existing history, entity IDs, `unique_id` values, units, services, events and
+  configuration compatibility remain untouched. Nothing is deployed to production Home Assistant
+  and no user data is modified.
+- **Availability heading and 50:50 body.** Supply availability gains a visible localized header
+  ("Dostępność" / "Availability") with the same 40 px round `.po-icon-well` and header typography as
+  the other card sections (`mdi:chart-donut`). The tile body is split into equal chart/legend halves
+  with a subtle inset `--po-line-soft` vertical divider; the chart is centered with token-scaled
+  margins and clamped to 108–160 px while keeping 1:1 proportions. The ring radii now map today to
+  the inner ring, current month to the middle ring and current year to the outer ring; period
+  colors remain attached to the period tokens and match the legend values.
+- **Availability legend and interaction.** Values use the smaller Halcyon typographic scale
+  (`--po-fs-l` to `--po-fs-xl`), with a smaller muted unit, period label and localized outage-count
+  line per row (`Dzisiaj: 0 awarii`, `Styczeń: 2 awarie`, `2027: 6 awarii`; EN singular/plural
+  from the same data and existing month/period localization). Rings are gently muted by default.
+  Hovering a ring highlights the matching legend value/label/count and hover/focus on a legend row
+  highlights the matching ring via pure CSS `:has()` and stable period keys; values, data sources,
+  period definitions and uptime logic are unchanged. Legend rows are keyboard-focusable with a
+  visible focus outline; reduced motion, high contrast and forced-colors are supported without
+  adding buttons or theme variants.
+- **Outage statistics headers.** Three equal columns keep their subtle separators and data while
+  each header becomes `[icon in shared round well] [label]`: `mdi:history` for Last/Ostatnio,
+  `mdi:timer-outline` for Average/Średnio and `mdi:counter` for Total/Łącznie. All three icon wells
+  share the same 40 px / 18 px geometry, background, alignment and 8 px scaled gap, with a uniform
+  40 px header track. The Last/Ostatnio caption now shows only the last outage duration (`HH:MM:SS`)
+  and removes the redundant "1 awaria" text; date, time, duration, empty state and all calculations
+  are preserved.
+- **Halcyon and fallback themes.** All new colors, spacing, typography, radii and separators use
+  the existing Halcyon → HA → local fallback token layer; Halcyon Modern Dark/Light and HA Default
+  Dark/Light were checked for contrast and layout. No backend files changed.
+- **Tests and screenshots.** Node tests expanded to 887 functional + 303 runtime assertions; the
+  targeted Firefox 3.1.3 matrix covers 48 card renders (4 themes × 2 states × six widths
+  390/430/768/1024/1440/360), a real-pointer and keyboard availability probe at 4 themes ×
+  390/1440 px (ring hover, legend hover both directions, focus-visible, reduced motion), contrast,
+  overflow and interaction checks, plus eleven new synthetic screenshots. The preserved 23-profile
+  extended matrix (1,740 card renders, 24 editor layouts) and backend pytest suite run in CI.

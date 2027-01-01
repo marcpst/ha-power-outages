@@ -4,7 +4,7 @@ from __future__ import annotations
 
 DOMAIN = "power_outages"
 NAME = "Power Outages"
-VERSION = "3.1.2"
+VERSION = "3.1.3"
 
 CONF_GRID_ENTITY = "grid_entity"
 CONF_BACKUP_ENTITY = "backup_entity"

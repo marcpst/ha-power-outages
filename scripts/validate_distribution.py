@@ -50,6 +50,8 @@ REQUIRED_FILES = (
     "docs/release-notes/3.1.1.pl.md",
     "docs/release-notes/3.1.2.en.md",
     "docs/release-notes/3.1.2.pl.md",
+    "docs/release-notes/3.1.3.en.md",
+    "docs/release-notes/3.1.3.pl.md",
     "docs/images/power-outages-3.1-halcyon-dark-normal.png",
     "docs/images/power-outages-3.1-halcyon-dark-outage.png",
     "docs/images/power-outages-3.1-halcyon-light.png",
@@ -82,6 +84,17 @@ REQUIRED_FILES = (
     "docs/images/power-outages-3.1.2-availability-ha-default-light.png",
     "docs/images/power-outages-3.1.2-availability-mobile.png",
     "docs/images/power-outages-3.1.2-mobile-clock-refresh.png",
+    "docs/images/power-outages-3.1.3-halcyon-dark.png",
+    "docs/images/power-outages-3.1.3-ha-default-dark.png",
+    "docs/images/power-outages-3.1.3-availability-50-50.png",
+    "docs/images/power-outages-3.1.3-availability-rings-order.png",
+    "docs/images/power-outages-3.1.3-availability-hover-today.png",
+    "docs/images/power-outages-3.1.3-availability-hover-month.png",
+    "docs/images/power-outages-3.1.3-availability-hover-year.png",
+    "docs/images/power-outages-3.1.3-availability-values-counts.png",
+    "docs/images/power-outages-3.1.3-statistics-headers.png",
+    "docs/images/power-outages-3.1.3-last-outage-duration.png",
+    "docs/images/power-outages-3.1.3-mobile.png",
     "docs/images/power-outages-halcyon-light.png",
     "docs/images/power-outages-ha-default-dark.png",
     "docs/images/power-outages-editor-mobile.png",
@@ -148,8 +161,8 @@ FORBIDDEN_PATHS = (
 )
 
 HALCYON_REPO = "https://github.com/M1ck0/halcyon"
-MAIN_SCREENSHOT = "docs/images/power-outages-3.1.2-halcyon-dark.png"
-FALLBACK_SCREENSHOT = "docs/images/power-outages-3.1.2-ha-default-dark.png"
+MAIN_SCREENSHOT = "docs/images/power-outages-3.1.3-halcyon-dark.png"
+FALLBACK_SCREENSHOT = "docs/images/power-outages-3.1.3-ha-default-dark.png"
 README_EN_SECTIONS = (
     "# Power Outages",
     "## What you get",
@@ -473,7 +486,7 @@ def validate_docs(version: str) -> None:
     assert "Brand icon" in credits and "docs/branding/power-outages-icon.svg" in credits
     tech = (ROOT / "docs" / "TECHNICAL.md").read_text(encoding="utf-8")
     for needle in (
-        "Power Outages **3.1.2**",
+        "Power Outages **3.1.3**",
         "runtime_api.py",
         "runtime_sources.py",
         "notification_settings.py",
@@ -501,8 +514,11 @@ def validate_docs(version: str) -> None:
         "1,740 card renders",
         "24 editor layouts",
         "48 card renders",
-        "857 assertions",
+        "887 assertions",
         "303 assertions",
+        "po-availability-head",
+        "po-availability-divider",
+        "po-ring-ink-active",
         "Visibility and order configuration",
         "localStorage",
         "morphDomNode",
@@ -547,9 +563,11 @@ def validate_docs(version: str) -> None:
         "## Changes in 3.1.0",
         "## Changes in 3.1.1",
         "## Changes in 3.1.2",
+        "## Changes in 3.1.3",
     ):
         assert section in migration, f"migration guide section: {section}"
-    assert "**3.1.2**" in migration
+    assert "**3.1.3**" in migration
+    assert "**3.1.2**" not in migration, "migration guide does not describe 3.1.2 as current"
     assert "**3.1.1**" not in migration, "migration guide does not describe 3.1.1 as current"
     assert "**2.2.1**" not in migration, "migration guide does not describe 2.2.1 as current"
     assert "**2.2.0**" not in migration, "migration guide does not describe 2.2.0 as current"
@@ -585,10 +603,10 @@ def validate_docs(version: str) -> None:
             "layout:",
             "power_outages/runtime_calculate",
             "SOC",
-            "857",
+            "887",
             "303",
             "48",
-            "12",
+            "11",
             "23",
             "1,740",
             "localStorage",
@@ -636,7 +654,7 @@ def main() -> None:
     assert manifest["issue_tracker"] == "https://github.com/marcpst/ha-power-outages/issues"
     assert manifest["integration_type"] == "hub" and manifest["iot_class"] == "local_push"
     version = manifest["version"]
-    assert version == "3.1.2", "manifest version is 3.1.2"
+    assert version == "3.1.3", "manifest version is 3.1.3"
     assert package["version"] == version, "package.json version matches manifest"
     assert hacs.get("name") == "Power Outages" and hacs.get("render_readme") is True
     assert hacs.get("homeassistant") == "2026.10.0", "minimum HA supports local brand assets"
@@ -716,6 +734,8 @@ def main() -> None:
         "docs/release-notes/3.1.1.pl.md",
         "docs/release-notes/3.1.2.en.md",
         "docs/release-notes/3.1.2.pl.md",
+        "docs/release-notes/3.1.3.en.md",
+        "docs/release-notes/3.1.3.pl.md",
     ):
         check_local_markdown_links(markdown)
     for screenshot in (
@@ -756,6 +776,14 @@ def main() -> None:
         "docs/images/power-outages-3.1.2-availability-ha-default-dark.png",
         "docs/images/power-outages-3.1.2-availability-ha-default-light.png",
         "docs/images/power-outages-3.1.2-availability-mobile.png",
+        "docs/images/power-outages-3.1.3-availability-50-50.png",
+        "docs/images/power-outages-3.1.3-availability-rings-order.png",
+        "docs/images/power-outages-3.1.3-availability-hover-today.png",
+        "docs/images/power-outages-3.1.3-availability-hover-month.png",
+        "docs/images/power-outages-3.1.3-availability-hover-year.png",
+        "docs/images/power-outages-3.1.3-availability-values-counts.png",
+        "docs/images/power-outages-3.1.3-statistics-headers.png",
+        "docs/images/power-outages-3.1.3-last-outage-duration.png",
     ):
         validate_screenshot(screenshot, min_width=500, min_height=180, min_bytes=10_000)
     for screenshot in (

@@ -939,9 +939,29 @@ METRICS_JS = r"""
     const cs = getComputedStyle(el);
     const readingEl = el.querySelector(readingSelector);
     const captionEl = el.querySelector(captionSelector);
+    const headEl = el.querySelector(".po-tile-head");
+    const headIcon = el.querySelector(".po-stat-icon");
+    const headIconSvg = headIcon ? headIcon.querySelector("svg") : null;
+    const headName = el.querySelector(".po-tile-name");
+    const headNameStyle = headName ? getComputedStyle(headName) : null;
+    const headIconStyle = headIcon ? getComputedStyle(headIcon) : null;
     return {
       rect: boxOf(el),
-      headRect: boxOf(el.querySelector(".po-tile-head")),
+      headRect: boxOf(headEl),
+      headStyle: styleOf(headEl, ["display", "alignItems", "gap", "minHeight", "alignSelf", "color"]),
+      headLabelRect: boxOf(headName),
+      headLabelText: textOf(headName),
+      headLabelStyle: headNameStyle ? { fontSize: parseFloat(headNameStyle.fontSize), fontWeight: headNameStyle.fontWeight, color: headNameStyle.color, lineHeight: headNameStyle.lineHeight } : null,
+      headIcon: headIcon ? {
+        present: true,
+        classes: headIcon.className,
+        isIconWell: headIcon.classList.contains("po-icon-well"),
+        rect: boxOf(headIcon),
+        svgRect: boxOf(headIconSvg),
+        iconName: headIconSvg ? headIconSvg.getAttribute("data-icon") || "" : "",
+        style: styleOf(headIcon, ["display", "width", "height", "borderRadius", "backgroundColor", "color", "boxShadow"]),
+      } : { present: false },
+      headIconStyle: headIconStyle ? { color: headIconStyle.color } : null,
       readingRect: boxOf(readingEl),
       captionRect: boxOf(captionEl),
       captionText: textOf(captionEl),
@@ -1036,7 +1056,7 @@ METRICS_JS = r"""
     if (!card.shadowRoot || card.shadowRoot.querySelector("style[data-po-test-stabilize]")) return;
     const style = document.createElement("style");
     style.setAttribute("data-po-test-stabilize", "");
-    style.textContent = ".po-tile, .po-stat, .po-event, .po-input, .po-select, .po-textarea, .po-btn, .po-ring-arc, .po-history-toggle, .po-panel, .po-terminal { transition: none !important; }";
+    style.textContent = ".po-tile, .po-stat, .po-event, .po-input, .po-select, .po-textarea, .po-btn, .po-ring-arc, .po-ring-track, .po-availability-value, .po-availability-label, .po-availability-count, .po-history-toggle, .po-panel, .po-terminal { transition: none !important; }";
     card.shadowRoot.appendChild(style);
   }
   async function renderCardScenario(profileName, scenarioName, width) {
@@ -1200,7 +1220,7 @@ METRICS_JS = r"""
       ".po-title", ".po-pill-text", ".po-tile-name", ".po-tile-value", ".po-runtime-message",
       ".po-runtime-detail dt", ".po-runtime-detail dd", ".po-clock-digits", ".po-clock-label", ".po-panel-title", ".po-event-key",
       ".po-event-value", ".po-badge", ".po-event-duration .po-clock-digits", ".po-event-duration .po-clock-label",
-      ".po-empty", ".po-more", ".po-availability-number", ".po-availability-unit", ".po-availability-label", ".po-stat-date", ".po-stat-time", ".po-stat-total-time",
+      ".po-empty", ".po-more", ".po-availability-value", ".po-availability-number", ".po-availability-unit", ".po-availability-label", ".po-availability-count", ".po-stat-date", ".po-stat-time", ".po-stat-total-time",
       ".po-stat-number", ".po-stat-unit", ".po-stat-sub", ".po-stat-empty", ".po-notes li", ".po-empty-title", ".po-empty-hint",
     ].join(",");
     const nodes = new Set([...root.querySelectorAll(selectors)]);
@@ -1253,7 +1273,14 @@ METRICS_JS = r"""
   }
 
   function availabilitySnapshot(root) {
+    const section = root.querySelector('[data-role="availability"]');
     const panel = root.querySelector(".po-availability");
+    const head = root.querySelector(".po-availability-head");
+    const headIcon = root.querySelector(".po-availability-icon");
+    const headIconSvg = headIcon ? headIcon.querySelector("svg") : null;
+    const titleEl = root.querySelector("#po-availability-title");
+    const body = root.querySelector(".po-availability-body");
+    const divider = root.querySelector(".po-availability-divider");
     const chart = root.querySelector(".po-availability-chart");
     const svg = root.querySelector(".po-availability-rings");
     const legend = root.querySelector(".po-availability-legend");
@@ -1264,6 +1291,7 @@ METRICS_JS = r"""
       const arc = g.querySelector(".po-ring-arc");
       const trackStyle = track ? getComputedStyle(track) : null;
       const arcStyle = arc ? getComputedStyle(arc) : null;
+      const ringStyle = getComputedStyle(g);
       return {
         period: g.getAttribute("data-period") || "",
         state: g.getAttribute("data-state") || "",
@@ -1278,11 +1306,15 @@ METRICS_JS = r"""
         arcStroke: arcStyle ? arcStyle.stroke : "",
         arcWidth: arcStyle ? arcStyle.strokeWidth : "",
         arcLinecap: arcStyle ? arcStyle.strokeLinecap : "",
+        arcFilter: arcStyle ? arcStyle.filter : "",
         arcDashOffset: arc ? arc.getAttribute("stroke-dashoffset") : null,
         arcDashArray: arc ? arc.getAttribute("stroke-dasharray") : null,
         arcClass: arc ? arc.className.baseVal || arc.className || "" : "",
         arcPathLength: arc ? arc.getAttribute("pathLength") : null,
         arcTransform: arc ? arc.getAttribute("transform") : "",
+        cursor: ringStyle.cursor,
+        ringColorVar: ringStyle.getPropertyValue("--po-ring-color").trim(),
+        ringInkVar: ringStyle.getPropertyValue("--po-ring-ink").trim(),
         hasArc: Boolean(arc),
       };
     });
@@ -1291,24 +1323,32 @@ METRICS_JS = r"""
       const numberEl = el.querySelector(".po-availability-number");
       const unitEl = el.querySelector(".po-availability-unit");
       const labelEl = el.querySelector(".po-availability-label");
+      const countEl = el.querySelector(".po-availability-count");
       const cs = valueEl ? getComputedStyle(valueEl) : null;
       const labelCs = labelEl ? getComputedStyle(labelEl) : null;
       const unitCs = unitEl ? getComputedStyle(unitEl) : null;
       const numberCs = numberEl ? getComputedStyle(numberEl) : null;
+      const countCs = countEl ? getComputedStyle(countEl) : null;
+      const itemCs = getComputedStyle(el);
       return {
         period: el.getAttribute("data-period") || "",
         state: el.getAttribute("data-state") || "",
         tone: el.getAttribute("data-tone") || "",
+        role: el.getAttribute("role") || "",
+        tabIndex: el.getAttribute("tabindex"),
+        countAttr: el.getAttribute("data-count"),
         text: textOf(el),
         valueText: textOf(valueEl),
         numberText: textOf(numberEl),
         unitText: textOf(unitEl),
         labelText: textOf(labelEl),
+        countText: textOf(countEl),
         rect: boxOf(el),
         valueRect: boxOf(valueEl),
         numberRect: boxOf(numberEl),
         unitRect: boxOf(unitEl),
         labelRect: boxOf(labelEl),
+        countRect: boxOf(countEl),
         valueColor: cs ? cs.color : "",
         valueFontSize: cs ? parseFloat(cs.fontSize) : null,
         valueFontWeight: cs ? cs.fontWeight : "",
@@ -1321,6 +1361,19 @@ METRICS_JS = r"""
         labelColor: labelCs ? labelCs.color : "",
         labelFontSize: labelCs ? parseFloat(labelCs.fontSize) : null,
         labelFontWeight: labelCs ? labelCs.fontWeight : "",
+        countColor: countCs ? countCs.color : "",
+        countFontSize: countCs ? parseFloat(countCs.fontSize) : null,
+        countFontWeight: countCs ? countCs.fontWeight : "",
+        countFontFamily: countCs ? countCs.fontFamily : "",
+        outlineStyle: itemCs.outlineStyle,
+        outlineWidth: itemCs.outlineWidth,
+        outlineColor: itemCs.outlineColor,
+        outlineOffset: itemCs.outlineOffset,
+        ringColorVar: itemCs.getPropertyValue("--po-ring-color").trim(),
+        ringInkVar: itemCs.getPropertyValue("--po-ring-ink").trim(),
+        ringInkActiveVar: itemCs.getPropertyValue("--po-ring-ink-active").trim(),
+        focused: root.activeElement === el,
+        focusVisible: el.matches(":focus-visible"),
       };
     });
     const chartRect = boxOf(chart);
@@ -1329,8 +1382,38 @@ METRICS_JS = r"""
     const panelStyle = panel ? getComputedStyle(panel) : null;
     const chartStyle = chart ? getComputedStyle(chart) : null;
     const svgStyle = svg ? getComputedStyle(svg) : null;
+    const bodyStyle = body ? getComputedStyle(body) : null;
+    const headStyle = head ? getComputedStyle(head) : null;
+    const dividerStyle = divider ? getComputedStyle(divider) : null;
+    const dividerRect = boxOf(divider);
+    const headIconStyle = headIcon ? getComputedStyle(headIcon) : null;
+    const headIconSvgStyle = headIconSvg ? getComputedStyle(headIconSvg) : null;
     const panelPad = panelStyle ? [panelStyle.paddingTop, panelStyle.paddingRight, panelStyle.paddingBottom, panelStyle.paddingLeft].map((value) => parseFloat(value)) : [];
+    const bodyPad = bodyStyle ? [bodyStyle.paddingTop, bodyStyle.paddingRight, bodyStyle.paddingBottom, bodyStyle.paddingLeft].map((value) => parseFloat(value)) : [];
     return {
+      sectionLabelledby: section ? section.getAttribute("aria-labelledby") : null,
+      headerPresent: Boolean(head),
+      headerTitle: textOf(titleEl),
+      headerTitleId: titleEl ? titleEl.id : "",
+      headRect: boxOf(head),
+      headStyle: styleOf(head, ["display", "alignItems", "gap", "minHeight", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft"]),
+      headTitleStyle: styleOf(titleEl, ["fontFamily", "fontSize", "fontWeight", "lineHeight", "letterSpacing", "color"]),
+      headIcon: {
+        present: Boolean(headIcon),
+        classes: headIcon ? headIcon.className : "",
+        isIconWell: Boolean(headIcon && headIcon.classList.contains("po-icon-well")),
+        rect: boxOf(headIcon),
+        svgRect: boxOf(headIconSvg),
+        iconName: headIconSvg ? headIconSvg.getAttribute("data-icon") || "" : "",
+        style: styleOf(headIcon, ["display", "width", "height", "borderRadius", "backgroundColor", "color", "boxShadow", "overflow", "alignItems", "justifyContent"]),
+        svgColor: headIconSvgStyle ? headIconSvgStyle.color : "",
+      },
+      bodyRect: boxOf(body),
+      bodyStyle: styleOf(body, ["display", "gridTemplateColumns", "columnGap", "alignItems", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft"]),
+      bodyPadding: bodyPad,
+      dividerPresent: Boolean(divider),
+      dividerRect,
+      dividerStyle: styleOf(divider, ["backgroundColor", "width", "marginTop", "marginBottom", "borderRadius", "display"]),
       panelRect,
       chartRect,
       legendRect,
@@ -1346,13 +1429,16 @@ METRICS_JS = r"""
       panelBackground: panelStyle ? panelStyle.backgroundColor : "",
       panelPadding: panelPad,
       sideBySide: Boolean(chartRect && legendRect && chartRect.width > 0 && legendRect.width > 0 && chartRect.right <= legendRect.left + 1.5 && chartRect.top < legendRect.bottom && legendRect.top < chartRect.bottom),
+      dividerBetween: Boolean(chartRect && legendRect && dividerRect && dividerRect.width > 0 && chartRect.right <= dividerRect.left + 1.5 && dividerRect.right <= legendRect.left + 1.5),
       gap: chartRect && legendRect ? legendRect.left - chartRect.right : null,
       chartMaxWidth: chartStyle ? chartStyle.maxWidth : "",
+      chartStyle: chartStyle ? { width: chartStyle.width, maxWidth: chartStyle.maxWidth, aspectRatio: chartStyle.aspectRatio } : null,
+      bodyColumns: bodyStyle ? bodyStyle.gridTemplateColumns : "",
+      bodyColumnGap: bodyStyle ? bodyStyle.columnGap : "",
       rings,
       items,
     };
   }
-
   function collectCardMetrics(profileName, scenarioName, width) {
     const root = card.shadowRoot;
     const haCard = root.querySelector("ha-card.po-card");
@@ -1448,6 +1534,9 @@ METRICS_JS = r"""
     const panelStyles = {
       availabilityPanel: styleOf(availabilityEl, ["backgroundColor", "boxShadow"]),
       availabilityPanelStyle: styleOf(availabilityEl, ["paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "gridTemplateColumns", "columnGap", "alignItems"]),
+      availabilityHeadStyle: styleOf(root.querySelector(".po-availability-head"), ["paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "gap", "minHeight", "alignItems"]),
+      availabilityBodyStyle: styleOf(root.querySelector(".po-availability-body"), ["paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "gridTemplateColumns", "columnGap", "alignItems"]),
+      availabilityDividerStyle: styleOf(root.querySelector(".po-availability-divider"), ["width", "backgroundColor", "marginTop", "marginBottom", "borderRadius"]),
       statsPanel: styleOf(statsEl, ["backgroundColor", "boxShadow"]),
       statCells: statEls.map((el) => styleOf(el, ["backgroundColor", "boxShadow", "borderLeftColor", "borderLeftWidth"])),
       statReading: styleOf(root.querySelector(".po-stat-reading"), ["alignSelf"]),
@@ -1525,6 +1614,10 @@ METRICS_JS = r"""
         periodRingPercents: availabilityInfo.rings.map((ring) => ring.percentAttr),
         periodRingColors: availabilityInfo.items.map((item) => item.numberColor),
         statLabels: [...root.querySelectorAll(".po-stat .po-tile-name")].map(textOf),
+        statIcons: [...root.querySelectorAll(".po-stat-icon svg")].map((node) => node.getAttribute("data-icon") || ""),
+        availabilityHeader: availabilityInfo.headerTitle,
+        availabilityHeaderIcon: availabilityInfo.headIcon.iconName,
+        availabilityDividerBetween: availabilityInfo.dividerBetween,
         totalNumber: textOf(root.querySelector('.po-stat--total .po-stat-number')),
         totalUnit: textOf(root.querySelector('.po-stat--total .po-stat-unit')),
         totalTime: textOf(root.querySelector('.po-stat--total .po-stat-total-time')),
@@ -2057,6 +2150,9 @@ METRICS_JS = r"""
       hasEditorReduceRule: /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.po-btn\s*\{[^}]*transition:\s*none\s*!important/.test(text),
       hasRuntimeReduceRule: /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.po-runtime-toggle-icon\s*\{[^}]*transition:\s*none\s*!important/.test(text),
       hasRuntimeMotionRule: /@media\s*\(prefers-reduced-motion:\s*no-preference\)[\s\S]*?\.po-runtime-toggle-icon\s*\{[^}]*transition:\s*transform/.test(text),
+      hasRingReduceRule: /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.po-ring-arc\s*\{[^}]*transition:\s*none\s*!important/.test(text),
+      hasAvailabilityReduceRule: /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.po-availability-count\s*\{[^}]*transition:\s*none\s*!important/.test(text),
+      hasRingMotionRule: /@media\s*\(prefers-reduced-motion:\s*no-preference\)[\s\S]*?\.po-ring-arc\s*\{[^}]*transition:\s*stroke-dashoffset/.test(text),
     };
   }
 
@@ -2080,6 +2176,13 @@ METRICS_JS = r"""
         const display = spec.isolateSelector === ".po-element--half" || spec.isolateSelector === '[data-role="battery-runtime"]' ? "flex" : "block";
         isolate.textContent = `ha-card.po-card{background:transparent !important;border:0 !important;box-shadow:none !important;border-radius:0 !important}.po-shell{padding:0 !important}.po-head,.po-top-row{display:none !important}.po-layout{margin-top:0 !important;grid-template-columns:${columns} !important}.po-layout > .po-element{display:none !important}.po-layout > ${spec.isolateSelector}{display:${display} !important}`;
         card.shadowRoot.appendChild(isolate);
+        await frames();
+      }
+      if (spec.onlyStat) {
+        const only = document.createElement("style");
+        only.setAttribute("data-po-test-isolate", "");
+        only.textContent = `.po-stats > .po-stat:not(.po-stat--${spec.onlyStat}){display:none !important}.po-stats{grid-template-columns:minmax(0,1fr) !important}.po-stat--${spec.onlyStat}{border-left:0 !important}`;
+        card.shadowRoot.appendChild(only);
         await frames();
       }
       if (spec.runtimeCollapsed) {
@@ -2438,6 +2541,54 @@ METRICS_JS = r"""
     return { scrollHeight: Math.max(document.documentElement.scrollHeight, document.body.scrollHeight), scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth, historyExpanded: card._historyExpanded, disclosure: disclosureSnapshot(card.shadowRoot), cardId: card.getConfig() ? card.getConfig().instance_id : "" };
   }
 
+  async function prepareAvailabilityProbe(profile, scenarioName, width) {
+    await renderCardScenario(profile || "halcyon-modern-dark", scenarioName || "runtime_ok", width || 390);
+    const target = card.shadowRoot.querySelector(".po-availability");
+    if (target && target.scrollIntoView) target.scrollIntoView({ block: "center", inline: "nearest" });
+    await frames();
+    await frames();
+    return availabilitySnapshot(card.shadowRoot);
+  }
+  function readAvailabilityProbe() { return availabilitySnapshot(card.shadowRoot); }
+  function getAvailabilityHoverPoint(period, target) {
+    const root = card.shadowRoot;
+    if (target === "item") {
+      const el = root.querySelector(`.po-availability-item[data-period="${period}"]`);
+      if (!el) throw new Error(`availability item missing: ${period}`);
+      const rect = el.getBoundingClientRect();
+      return { x: rect.left + rect.width / 2, y: rect.top + Math.min(rect.height / 2, 24) };
+    }
+    const svg = root.querySelector(".po-availability-rings");
+    const ring = root.querySelector(`.po-ring[data-period="${period}"] .po-ring-track`);
+    if (!svg || !ring) throw new Error(`availability ring missing: ${period}`);
+    const svgRect = svg.getBoundingClientRect();
+    const radius = parseFloat(ring.getAttribute("r"));
+    const cx = parseFloat(ring.getAttribute("cx"));
+    const cy = parseFloat(ring.getAttribute("cy"));
+    return {
+      x: svgRect.left + ((cx + radius) / 120) * svgRect.width,
+      y: svgRect.top + (cy / 120) * svgRect.height,
+    };
+  }
+  async function focusAvailabilityItem(period) {
+    const el = card.shadowRoot.querySelector(`.po-availability-item[data-period="${period}"]`);
+    if (!el) throw new Error(`availability item missing: ${period}`);
+    el.focus();
+    await frames();
+    return availabilitySnapshot(card.shadowRoot);
+  }
+  async function blurAvailabilityItem() {
+    const active = card.shadowRoot.activeElement;
+    if (active && active.blur) active.blur();
+    await frames();
+    return availabilitySnapshot(card.shadowRoot);
+  }
+  async function movePointerTo(x, y) {
+    if (window.__PO_MOVE_MOUSE__) await window.__PO_MOVE_MOUSE__(x, y);
+    await frames();
+    return availabilitySnapshot(card.shadowRoot);
+  }
+
   window.__PO_TEST_HOOK__ = {
     prepareDisclosure,
     readDisclosure,
@@ -2445,6 +2596,11 @@ METRICS_JS = r"""
     readReducedMotionRule,
     prepareScreenshot,
     preparePersistencePage,
+    prepareAvailabilityProbe,
+    readAvailabilityProbe,
+    getAvailabilityHoverPoint,
+    focusAvailabilityItem,
+    blurAvailabilityItem,
     collapseHistoryForPersistence,
     cycleCardView,
     checkTwoPersistedInstances,
@@ -3270,6 +3426,193 @@ def _screenshot_specs_312() -> dict[str, dict]:
     }
 
 
+def _screenshot_specs_313() -> dict[str, dict]:
+    return {
+        "power-outages-3.1.3-halcyon-dark.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 560,
+            "viewport": (760, 1250),
+            "full": True,
+        },
+        "power-outages-3.1.3-ha-default-dark.png": {
+            "kind": "card",
+            "profile": "ha-default-dark",
+            "scenario": "runtime_ok",
+            "width": 560,
+            "viewport": (760, 1250),
+            "full": True,
+        },
+        "power-outages-3.1.3-availability-50-50.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 640,
+            "isolateSelector": ".po-availability-section",
+            "viewport": (780, 420),
+            "full": True,
+        },
+        "power-outages-3.1.3-availability-rings-order.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-light",
+            "scenario": "runtime_ok",
+            "width": 640,
+            "isolateSelector": ".po-availability-section",
+            "viewport": (780, 420),
+            "full": True,
+        },
+        "power-outages-3.1.3-availability-hover-today.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 640,
+            "isolateSelector": ".po-availability-section",
+            "hoverPeriod": "today",
+            "hoverTarget": "ring",
+            "viewport": (780, 420),
+            "full": True,
+        },
+        "power-outages-3.1.3-availability-hover-month.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 640,
+            "isolateSelector": ".po-availability-section",
+            "hoverPeriod": "month",
+            "hoverTarget": "ring",
+            "viewport": (780, 420),
+            "full": True,
+        },
+        "power-outages-3.1.3-availability-hover-year.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 640,
+            "isolateSelector": ".po-availability-section",
+            "hoverPeriod": "year",
+            "hoverTarget": "ring",
+            "viewport": (780, 420),
+            "full": True,
+        },
+        "power-outages-3.1.3-availability-values-counts.png": {
+            "kind": "card",
+            "profile": "ha-default-light",
+            "scenario": "runtime_ok",
+            "width": 520,
+            "isolateSelector": ".po-availability-section",
+            "viewport": (660, 420),
+            "full": True,
+        },
+        "power-outages-3.1.3-statistics-headers.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 640,
+            "isolateSelector": ".po-stats-section",
+            "viewport": (780, 300),
+            "full": True,
+        },
+        "power-outages-3.1.3-last-outage-duration.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 640,
+            "isolateSelector": ".po-stats-section",
+            "onlyStat": "last",
+            "viewport": (780, 320),
+            "full": True,
+        },
+        "power-outages-3.1.3-mobile.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 390,
+            "viewport": (430, 1400),
+            "full": True,
+        },
+    }
+
+
+def _pointer_move(client, x: float, y: float) -> None:
+    client.call(
+        "WebDriver:PerformActions",
+        {
+            "actions": [
+                {
+                    "type": "pointer",
+                    "id": "po-pointer",
+                    "parameters": {"pointerType": "mouse"},
+                    "actions": [
+                        {
+                            "type": "pointerMove",
+                            "duration": 0,
+                            "x": x,
+                            "y": y,
+                            "origin": "viewport",
+                        }
+                    ],
+                }
+            ]
+        },
+    )
+
+
+def _wait_browser_frames(client) -> None:
+    client.call(
+        "WebDriver:ExecuteAsyncScript",
+        {
+            "script": "const done = arguments[arguments.length - 1]; requestAnimationFrame(() => requestAnimationFrame(() => done(true)));",
+            "args": [],
+        },
+    )
+
+
+def _availability_probe_view(snapshot: dict) -> dict:
+    return {
+        "rings": [
+            {
+                key: ring.get(key)
+                for key in (
+                    "period",
+                    "arcStroke",
+                    "trackStroke",
+                    "arcWidth",
+                    "radius",
+                    "ringColorVar",
+                    "ringInkVar",
+                    "hasArc",
+                )
+            }
+            for ring in snapshot.get("rings", [])
+        ],
+        "items": [
+            {
+                key: item.get(key)
+                for key in (
+                    "period",
+                    "valueColor",
+                    "numberColor",
+                    "labelColor",
+                    "countColor",
+                    "countText",
+                    "tabIndex",
+                    "outlineStyle",
+                    "outlineWidth",
+                    "outlineColor",
+                    "outlineOffset",
+                    "focused",
+                    "focusVisible",
+                    "ringColorVar",
+                    "ringInkVar",
+                    "ringInkActiveVar",
+                )
+            }
+            for item in snapshot.get("items", [])
+        ],
+    }
+
+
 def _capture_screenshots(
     client, output_dir: pathlib.Path, specs: dict[str, dict] | None = None
 ) -> dict:
@@ -3301,6 +3644,20 @@ def _capture_screenshots(
                     },
                 )
             )
+        if spec.get("hoverPeriod"):
+            point = _unwrap_marionette(
+                client.call(
+                    "WebDriver:ExecuteScript",
+                    {
+                        "script": "return window.__PO_TEST_HOOK__.getAvailabilityHoverPoint(arguments[0], arguments[1]);",
+                        "args": [spec["hoverPeriod"], spec.get("hoverTarget", "ring")],
+                    },
+                )
+            )
+            if not isinstance(point, dict) or "x" not in point:
+                raise RuntimeError(f"hover point missing for {filename}: {point}")
+            _pointer_move(client, float(point["x"]), float(point["y"]))
+            _wait_browser_frames(client)
         try:
             shot = _unwrap_marionette(
                 client.call("WebDriver:TakeScreenshot", {"full": bool(spec.get("full"))})
@@ -3455,6 +3812,63 @@ def _exercise_history_persistence(client, base_url: str, capture_dir: pathlib.Pa
     }
 
 
+def _exercise_availability_interactions(client) -> list[dict]:
+    results = []
+    for profile in KEY_PROFILES:
+        for width in (390, 1440):
+            initial_full = _execute_async_hook(
+                client, "prepareAvailabilityProbe", [profile, "runtime_ok", width]
+            )
+            _pointer_move(client, 1, 1)
+            _wait_browser_frames(client)
+            initial = _availability_probe_view(initial_full)
+            combo = {
+                "profile": profile,
+                "width": width,
+                "initial": initial,
+                "hovers": [],
+                "focus": [],
+            }
+            for period in ("today", "month", "year"):
+                for target in ("ring", "item"):
+                    _pointer_move(client, 1, 1)
+                    _wait_browser_frames(client)
+                    point = _unwrap_marionette(
+                        client.call(
+                            "WebDriver:ExecuteScript",
+                            {
+                                "script": "return window.__PO_TEST_HOOK__.getAvailabilityHoverPoint(arguments[0], arguments[1]);",
+                                "args": [period, target],
+                            },
+                        )
+                    )
+                    if not isinstance(point, dict) or "x" not in point:
+                        raise RuntimeError(
+                            f"hover point missing {profile}:{width}:{period}:{target}: {point}"
+                        )
+                    _pointer_move(client, float(point["x"]), float(point["y"]))
+                    _wait_browser_frames(client)
+                    hover_full = _execute_async_hook(client, "readAvailabilityProbe", [])
+                    combo["hovers"].append(
+                        {
+                            "period": period,
+                            "target": target,
+                            "point": point,
+                            "snapshot": _availability_probe_view(hover_full),
+                        }
+                    )
+                _pointer_move(client, 1, 1)
+                _wait_browser_frames(client)
+                focus_full = _execute_async_hook(client, "focusAvailabilityItem", [period])
+                combo["focus"].append(
+                    {"period": period, "snapshot": _availability_probe_view(focus_full)}
+                )
+                _execute_async_hook(client, "blurAvailabilityItem", [])
+            results.append(combo)
+    _pointer_move(client, 1, 1)
+    return results
+
+
 def run_browser_suite(
     capture_dir: pathlib.Path | None = None,
     run_options: dict | None = None,
@@ -3571,6 +3985,10 @@ def run_browser_suite(
             except Exception as exc:
                 metrics["disclosure"][f"{profile}:{width}"] = {"error": str(exc)}
         if targeted_mode:
+            try:
+                metrics["availabilityInteractions"] = _exercise_availability_interactions(client)
+            except Exception as exc:
+                metrics["availabilityInteractions"] = {"error": str(exc)}
             try:
                 metrics["clock"] = _exercise_clock(client)
             except Exception as exc:
@@ -3893,6 +4311,31 @@ def test_all_profiles_widths_and_states_render_without_overflow_or_clipping(
             f"availability chart and legend not side by side at {rec['width']}px",
         )
         check(
+            availability_info["headerPresent"] is True
+            and availability_info["headerTitle"] == "Dostępność"
+            and availability_info["headerTitleId"] == "po-availability-title"
+            and availability_info["sectionLabelledby"] == "po-availability-title",
+            f"availability header/label missing: {availability_info['headerTitle']!r}",
+        )
+        check(
+            availability_info["headIcon"]["isIconWell"] is True
+            and availability_info["headIcon"]["iconName"] == "mdi:chart-donut"
+            and availability_info["headIcon"]["rect"] is not None
+            and abs(availability_info["headIcon"]["rect"]["width"] - 40) <= 0.6
+            and abs(availability_info["headIcon"]["rect"]["height"] - 40) <= 0.6,
+            f"availability header icon well geometry {availability_info['headIcon']}",
+        )
+        check(
+            availability_info["dividerPresent"] is True
+            and availability_info["dividerBetween"] is True
+            and availability_info["dividerRect"] is not None
+            and availability_info["dividerRect"]["width"] <= 2.5
+            and availability_info["dividerRect"]["top"] > availability_info["panelRect"]["top"] + 1
+            and availability_info["dividerRect"]["bottom"]
+            < availability_info["panelRect"]["bottom"] - 1,
+            f"availability vertical divider missing/unsafe: {availability_info['dividerRect']}",
+        )
+        check(
             availability_info["chartAriaHidden"] == "true"
             and availability_info["svgAriaHidden"] == "true"
             and availability_info["svgFocusable"] == "false"
@@ -3903,10 +4346,20 @@ def test_all_profiles_widths_and_states_render_without_overflow_or_clipping(
         ring_radii = [ring["radius"] for ring in availability_info["rings"]]
         check(
             [ring["period"] for ring in availability_info["rings"]] == ["today", "month", "year"]
-            and len(set(ring_radii)) == 3
-            and ring_radii[0] > ring_radii[1] > ring_radii[2],
-            f"availability ring radii {ring_radii}",
+            and ring_radii == [22.0, 36.0, 50.0],
+            f"availability ring radii today/month/year should be inner/middle/outer: {ring_radii}",
         )
+        for item, ring in zip(availability_info["items"], availability_info["rings"], strict=True):
+            check(
+                item["countText"].startswith(item["labelText"] + ": ")
+                and item["tabIndex"] == "0"
+                and item["role"] == "listitem",
+                f"availability legend count/focus semantics {item}",
+            )
+            check(
+                item["ringColorVar"] == ring["ringColorVar"],
+                f"availability period colour diverged between ring and legend: {item['period']}",
+            )
         check(
             all(ring["cx"] == 60 and ring["cy"] == 60 for ring in availability_info["rings"]),
             "availability rings are not concentric",
@@ -3954,6 +4407,20 @@ def test_all_profiles_widths_and_states_render_without_overflow_or_clipping(
         check(
             layout["statLabels"] == ["Ostatnio", "Średnio", "Łącznie"],
             f"stat labels {layout['statLabels']}",
+        )
+        check(
+            layout["statIcons"] == ["mdi:history", "mdi:timer-outline", "mdi:counter"],
+            f"statistics header icons {layout['statIcons']}",
+        )
+        check(
+            all(
+                cell["headIcon"].get("isIconWell") is True
+                and cell["headIcon"].get("rect") is not None
+                and abs(cell["headIcon"]["rect"]["width"] - 40) <= 0.6
+                and abs(cell["headIcon"]["rect"]["height"] - 40) <= 0.6
+                for cell in layout["panelLayout"]["statsCells"]
+            ),
+            "statistics headers do not use uniform 40px icon wells",
         )
         if rec["scenario"] == "layout_hidden":
             check(
@@ -4186,6 +4653,10 @@ def test_all_profiles_widths_and_states_render_without_overflow_or_clipping(
             check(
                 layout["lastDate"] == "30.06.2026" and layout["lastTime"] == "21:00:00",
                 "last outage date/time changed",
+            )
+            check(
+                layout["lastSub"] == "00:03:30" and "awaria" not in layout["lastSub"],
+                f"last outage caption should show only duration: {layout['lastSub']!r}",
             )
             check(layout["averageClock"] == "00:17:00", f"average clock {layout['averageClock']}")
             check(
@@ -4991,6 +5462,7 @@ def test_required_documentation_screenshots_exist_and_are_real_png(browser_metri
         **_screenshot_specs_310(),
         **_screenshot_specs_311(),
         **_screenshot_specs_312(),
+        **_screenshot_specs_313(),
         "power-outages-3.1.2-history-after-refresh.png": {},
     }:
         path = images / filename
@@ -5022,6 +5494,14 @@ def test_required_documentation_screenshots_exist_and_are_real_png(browser_metri
             "power-outages-3.1.2-availability-ha-default-dark.png",
             "power-outages-3.1.2-availability-ha-default-light.png",
             "power-outages-3.1.2-availability-mobile.png",
+            "power-outages-3.1.3-availability-50-50.png",
+            "power-outages-3.1.3-availability-rings-order.png",
+            "power-outages-3.1.3-availability-hover-today.png",
+            "power-outages-3.1.3-availability-hover-month.png",
+            "power-outages-3.1.3-availability-hover-year.png",
+            "power-outages-3.1.3-availability-values-counts.png",
+            "power-outages-3.1.3-statistics-headers.png",
+            "power-outages-3.1.3-last-outage-duration.png",
         }
         if filename in {
             "power-outages-3.1.2-history-icon.png",
@@ -5057,7 +5537,7 @@ def targeted_browser_metrics() -> dict:
                 "scenarios": ["runtime_ok", "active_outage"],
                 "widths": [390, 430, 768, 1024, 1440, 360],
             },
-            screenshot_specs=_screenshot_specs_312(),
+            screenshot_specs=_screenshot_specs_313(),
         )
     finally:
         pytest_socket.disable_socket(allow_unix_socket=True)
@@ -5069,7 +5549,7 @@ def targeted_browser_metrics() -> dict:
     return metrics
 
 
-def test_312_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: dict) -> None:
+def test_313_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: dict) -> None:
     metrics = targeted_browser_metrics
     assert "fatal" not in metrics, metrics.get("fatal")
     assert metrics.get("errors") == [], metrics.get("errors")
@@ -5159,7 +5639,7 @@ def test_312_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
 
         # Source/outage metric tiles: round icon well, label to right, value left-aligned to well, no subtext.
         check(
-            layout["iconWellCount"] == 3 and source_layout["subCount"] == 0,
+            layout["iconWellCount"] == 7 and source_layout["subCount"] == 0,
             "icon wells/subtitles wrong",
         )
         check(
@@ -5547,10 +6027,16 @@ def test_312_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
             except AssertionError as exc:
                 failures.append(str(exc))
 
-        # Availability: one shared tile with independent concentric rings and text legend.
+        # Availability: headed tile, 50:50 chart/legend body, vertical divider and period-keyed rings.
         availability = layout["availability"]
         items = availability["items"]
         rings = availability["rings"]
+        panel_rect = availability["panelRect"]
+        head_rect = availability["headRect"]
+        body_rect = availability["bodyRect"]
+        divider_rect = availability["dividerRect"]
+        chart_rect = availability["chartRect"]
+        legend_rect = availability["legendRect"]
         check(
             layout["availabilityCount"] == 3
             and layout["availabilityRings"] == 3
@@ -5559,8 +6045,11 @@ def test_312_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
             f"availability rings/items {layout['availabilityRings']}/{layout['availabilityCount']}",
         )
         check(
-            layout["availabilitySideBySide"] is True,
-            "availability chart and legend are not side by side",
+            layout["availabilitySideBySide"] is True
+            and availability["sideBySide"] is True
+            and layout["availabilityDividerBetween"] is True
+            and availability["dividerBetween"] is True,
+            f"availability chart/divider/legend not side by side: chart={chart_rect} divider={divider_rect} legend={legend_rect}",
         )
         check(
             layout["statsCount"] == 3 and layout["statsColumns"] == 3,
@@ -5575,11 +6064,197 @@ def test_312_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
             "availability shared panel surface absent",
         )
         check(
+            availability["headerPresent"] is True
+            and availability["headerTitle"] == "Dostępność"
+            and availability["headerTitleId"] == "po-availability-title"
+            and availability["sectionLabelledby"] == "po-availability-title"
+            and layout["availabilityHeader"] == "Dostępność"
+            and layout["availabilityHeaderIcon"] == "mdi:chart-donut",
+            f"availability header semantics/title wrong: {availability['headerTitle']!r}/{availability['sectionLabelledby']!r}",
+        )
+        head_icon = availability["headIcon"]
+        check(
+            head_icon["present"] is True
+            and head_icon["isIconWell"] is True
+            and head_icon["classes"] == "po-availability-icon po-icon-well"
+            and head_icon["iconName"] == "mdi:chart-donut"
+            and head_icon["rect"] is not None
+            and abs(head_icon["rect"]["width"] - 40) <= 0.6
+            and abs(head_icon["rect"]["height"] - 40) <= 0.6
+            and head_icon["svgRect"] is not None
+            and abs(head_icon["svgRect"]["width"] - 18) <= 0.6
+            and abs(head_icon["svgRect"]["height"] - 18) <= 0.6,
+            f"availability header icon well geometry wrong: {head_icon}",
+        )
+        check(
+            all(
+                head_icon["style"].get(key) == hist_style.get(key)
+                for key in (
+                    "width",
+                    "height",
+                    "borderRadius",
+                    "backgroundColor",
+                    "color",
+                    "boxShadow",
+                    "display",
+                    "alignItems",
+                    "justifyContent",
+                    "overflow",
+                )
+            ),
+            f"availability header icon well differs from shared pattern: {head_icon['style']} vs {hist_style}",
+        )
+        head_style = availability["headStyle"]
+        check(
+            head_style.get("display") == "flex"
+            and head_style.get("alignItems") == "center"
+            and head_style.get("gap") == "10px"
+            and head_style.get("paddingTop") == "10px"
+            and head_style.get("paddingBottom") == "10px"
+            and head_style.get("paddingLeft") == "14px"
+            and head_style.get("paddingRight") == "14px"
+            and head_rect is not None
+            and head_rect["height"] >= 55.5
+            and head_rect["top"] >= panel_rect["top"] - 0.5
+            and head_rect["bottom"] <= body_rect["top"] + 1.0,
+            f"availability header padding/geometry wrong: {head_style} rect={head_rect}",
+        )
+        if head_rect and body_rect and head_icon["rect"] and head_icon["svgRect"]:
+            title_style = availability["headTitleStyle"]
+            check(
+                head_rect["left"] >= panel_rect["left"] - 0.5
+                and head_rect["right"] <= panel_rect["right"] + 0.5
+                and head_icon["rect"]["left"] >= head_rect["left"] + 13.5
+                and head_icon["rect"]["top"] >= head_rect["top"] + 9.5
+                and head_rect["right"] - head_icon["rect"]["right"] > 40
+                and title_style.get("fontSize") == "14px"
+                and title_style.get("color") not in ("", "rgba(0, 0, 0, 0)")
+                and abs(head_icon["rect"]["centerY"] - (head_rect["top"] + head_rect["height"] / 2))
+                <= 1.2,
+                f"availability title/icon alignment wrong: title={title_style} icon={head_icon['rect']} head={head_rect}",
+            )
+            check(
+                head_icon["style"].get("color") == head_icon["svgColor"],
+                "availability header icon colour does not follow the icon-well token",
+            )
+        # 50:50 interior columns and subtle inset divider.
+        body_pad = availability["bodyPadding"]
+        expected_pad_inline = 8 if rec["width"] <= 390 else 12
+        check(
+            len(body_pad) == 4
+            and abs(body_pad[0] - 4) <= 0.15
+            and abs(body_pad[2] - 10) <= 0.15
+            and abs(body_pad[1] - expected_pad_inline) <= 0.15
+            and abs(body_pad[3] - expected_pad_inline) <= 0.15,
+            f"availability body padding {body_pad} expected 4/{expected_pad_inline}/10/{expected_pad_inline}",
+        )
+        check(
+            availability["bodyStyle"].get("display") == "grid"
+            and availability["bodyStyle"].get("alignItems") == "center",
+            f"availability body grid/align wrong: {availability['bodyStyle']}",
+        )
+        column_values = [
+            float(value) for value in re.findall(r"([0-9.]+)px", availability["bodyColumns"])
+        ]
+        gap_px = (
+            float(re.findall(r"([0-9.]+)px", availability["bodyColumnGap"])[0])
+            if re.findall(r"([0-9.]+)px", availability["bodyColumnGap"])
+            else None
+        )
+        check(
+            len(column_values) == 3
+            and column_values[0] > 0
+            and abs(column_values[0] - column_values[2]) <= 1.0
+            and 0.5 <= column_values[1] <= 2.5
+            and gap_px is not None
+            and gap_px >= 7.5,
+            f"availability body columns are not a 50:50 split with divider: {column_values} gap={gap_px} raw={availability['bodyColumns']}",
+        )
+        check(
+            divider_rect is not None
+            and divider_rect["width"] > 0
+            and divider_rect["width"] <= 2.5
+            and divider_rect["left"] > chart_rect["right"]
+            and divider_rect["right"] < legend_rect["left"]
+            and divider_rect["top"] > panel_rect["top"] + 1
+            and divider_rect["bottom"] < panel_rect["bottom"] - 1
+            and divider_rect["height"] < body_rect["height"] - 2,
+            f"availability divider not subtly inset between columns: divider={divider_rect} chart={chart_rect} legend={legend_rect} panel={panel_rect}",
+        )
+        divider_color = _parse_color(availability["dividerStyle"].get("backgroundColor"))
+        check(
+            divider_color is not None
+            and divider_color[3] > 0.03
+            and divider_color[3] < 0.75
+            and availability["dividerStyle"].get("marginTop") == "6px"
+            and availability["dividerStyle"].get("marginBottom") == "6px"
+            and availability["dividerStyle"].get("borderRadius") not in ("", "0px"),
+            f"availability divider token/style invalid: {availability['dividerStyle']} color={divider_color}",
+        )
+        if (
+            len(column_values) == 3
+            and gap_px is not None
+            and chart_rect
+            and legend_rect
+            and body_rect
+            and panel_rect
+        ):
+            content_left = body_rect["left"] + body_pad[3]
+            content_right = body_rect["right"] - body_pad[1]
+            left_center = content_left + column_values[0] / 2
+            right_center = content_right - column_values[2] / 2
+            chart_center_x = (chart_rect["left"] + chart_rect["right"]) / 2
+            legend_center_x = (legend_rect["left"] + legend_rect["right"]) / 2
+            chart_center_y = (chart_rect["top"] + chart_rect["bottom"]) / 2
+            legend_center_y = (legend_rect["top"] + legend_rect["bottom"]) / 2
+            check(
+                abs(chart_center_x - left_center) <= 1.5
+                and abs(legend_center_x - right_center) <= 1.5
+                and abs(
+                    (chart_rect["left"] + chart_rect["right"]) / 2
+                    - (panel_rect["left"] + panel_rect["right"]) / 2
+                )
+                < (panel_rect["right"] - panel_rect["left"]) / 3,
+                f"chart/legend not centered in equal halves: chart={chart_rect} legend={legend_rect} cols={column_values}",
+            )
+            check(
+                108 - 0.6 <= chart_rect["width"] <= 160 + 0.6
+                and abs(chart_rect["width"] - chart_rect["height"]) <= 1.2
+                and chart_rect["width"] <= column_values[0] * 0.82,
+                f"chart size/proportion out of bounds: {chart_rect['width']}x{chart_rect['height']} col={column_values[0]}",
+            )
+            check(
+                chart_rect["left"] >= content_left + 6
+                and chart_rect["right"] <= content_left + column_values[0] - 6
+                and chart_rect["right"] <= divider_rect["left"] - gap_px + 1.0
+                and legend_rect["left"] >= divider_rect["right"] + gap_px - 1.0
+                and abs(legend_rect["width"] - column_values[2]) <= 1.5
+                and abs(legend_rect["right"] - content_right) <= 1.5,
+                f"chart/legend margins or widths wrong: chart={chart_rect} legend={legend_rect} divider={divider_rect} gap={gap_px} content=[{content_left},{content_right}]",
+            )
+            check(
+                abs(chart_center_y - legend_center_y) <= 2.0
+                and chart_rect["top"] >= body_rect["top"] + body_pad[0] - 1.0
+                and chart_rect["bottom"] <= body_rect["bottom"] - body_pad[2] + 1.0
+                and legend_rect["top"] >= body_rect["top"] + body_pad[0] - 1.5
+                and legend_rect["bottom"] <= body_rect["bottom"] - body_pad[2] + 1.5
+                and divider_rect["top"] >= body_rect["top"] + body_pad[0] + 5
+                and divider_rect["bottom"] <= body_rect["bottom"] - body_pad[2] - 5,
+                f"chart/legend/divider vertical geometry wrong: chart={chart_rect} legend={legend_rect} divider={divider_rect} body={body_rect}",
+            )
+        check(
             availability["chartAriaHidden"] == "true"
             and availability["svgAriaHidden"] == "true"
             and availability["svgFocusable"] == "false"
             and availability["svgText"] == "",
             "decorative SVG chart must be aria-hidden with no duplicate text",
+        )
+        check(
+            availability["svgRect"] is not None
+            and chart_rect is not None
+            and abs(availability["svgRect"]["width"] - chart_rect["width"]) <= 1.2
+            and abs(availability["svgRect"]["height"] - chart_rect["height"]) <= 1.2,
+            "SVG does not fill the chart box",
         )
         check(availability["legendRole"] == "list", "availability legend is not a text list")
         check(
@@ -5588,16 +6263,15 @@ def test_312_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
             f"availability period order items={[item['period'] for item in items]} rings={[ring['period'] for ring in rings]}",
         )
         check(
-            len({round(ring["radius"], 2) for ring in rings}) == 3
-            and rings[0]["radius"] > rings[1]["radius"] > rings[2]["radius"],
-            f"ring radii {[ring['radius'] for ring in rings]}",
+            [ring["radius"] for ring in rings] == [22.0, 36.0, 50.0],
+            f"rings must map today/month/year to inner/middle/outer radii: {[ring['radius'] for ring in rings]}",
         )
         check(
             all(ring["cx"] == 60 and ring["cy"] == 60 for ring in rings),
             "rings do not share one centre",
         )
-        for outer, inner in ((rings[0], rings[1]), (rings[1], rings[2])):
-            gap_units = outer["radius"] - inner["radius"] - 8
+        for lower, upper in ((rings[0], rings[1]), (rings[1], rings[2])):
+            gap_units = upper["radius"] - lower["radius"] - 8
             check(gap_units >= 5.5, f"ring gap {gap_units} too small (rings overlap)")
         check(
             all(ring["trackWidth"] == "8px" and ring["arcWidth"] == "8px" for ring in rings),
@@ -5608,6 +6282,21 @@ def test_312_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
             if rec["scenario"] == "active_outage"
             else ["100,00%", "99,42%", "98,91%"]
         )
+        expected_period_counts = (
+            ["1", "2", "6"] if rec["scenario"] == "active_outage" else ["0", "2", "6"]
+        )
+
+        def pl_outage_count(value: int) -> str:
+            if value == 1:
+                return "1 awaria"
+            if value % 10 in (2, 3, 4) and value % 100 not in (12, 13, 14):
+                return f"{value} awarie"
+            return f"{value} awarii"
+
+        expected_count_lines = [
+            f"{period_labels[index]}: {pl_outage_count(int(expected_period_counts[index]))}"
+            for index in range(3)
+        ]
         check(
             layout["periodValues"] == expected_period_values
             and layout["periodTones"] == ["ok", "ok", "warn"]
@@ -5630,6 +6319,13 @@ def test_312_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
                 and item["numberText"] == expected_text[:-1]
                 and item["labelText"] == period_labels[index],
                 f"legend row {item['period']} text {item['numberText']}{item['unitText']} {item['labelText']}",
+            )
+            check(
+                item["countText"] == expected_count_lines[index]
+                and item["countAttr"] == expected_period_counts[index]
+                and item["role"] == "listitem"
+                and item["tabIndex"] == "0",
+                f"legend row {item['period']} count/focus semantics wrong: {item['countText']!r} attr={item['countAttr']!r} tab={item['tabIndex']!r}",
             )
             text_number = float(item["numberText"].replace(",", "."))
             ring_number = float(ring["percentAttr"])
@@ -5672,94 +6368,45 @@ def test_312_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
             and all(item["valueColor"] == item["numberColor"] for item in items),
             f"legend value colours are not distinct/matched: {value_colors}",
         )
+        for item, ring in zip(items, rings, strict=True):
+            check(
+                item["ringColorVar"] == ring["ringColorVar"]
+                and item["ringInkVar"] == ring["ringInkVar"]
+                and item["ringColorVar"]
+                and item["ringInkActiveVar"],
+                f"period colour token not shared by ring and legend {item['period']}: {item['ringColorVar']!r}/{ring['ringColorVar']!r}",
+            )
         check(
             all(
                 (
-                    _parse_color(ring["arcStroke"])[3] > 0.9
-                    and _parse_color(ring["trackStroke"])[3] < 0.5
+                    _parse_color(ring["arcStroke"])[3] > 0.7
+                    and _parse_color(ring["arcStroke"])[3] < 0.92
+                    and _parse_color(ring["trackStroke"])[3] > 0.08
+                    and _parse_color(ring["trackStroke"])[3] < 0.35
                 )
                 for ring in rings
             ),
-            "ring arc/track alpha roles invalid",
-        )
-        chart_rect = availability["chartRect"]
-        legend_rect = availability["legendRect"]
-        panel_rect = availability["panelRect"]
-        expected_pad_inline = 8 if rec["width"] <= 390 else 12
-        check(
-            all(
-                abs(value - expected) <= 0.15
-                for value, expected in zip(
-                    availability["panelPadding"],
-                    [10, expected_pad_inline, 10, expected_pad_inline],
-                    strict=True,
-                )
-            ),
-            f"availability padding {availability['panelPadding']} expected 10/{expected_pad_inline}",
-        )
-        check(
-            chart_rect is not None
-            and legend_rect is not None
-            and panel_rect is not None
-            and chart_rect["width"] > 0
-            and chart_rect["height"] > 0
-            and legend_rect["width"] > 0
-            and chart_rect["right"] <= legend_rect["left"] + 1.5,
-            f"chart/legend overlap or missing: chart={chart_rect} legend={legend_rect}",
-        )
-        if chart_rect and legend_rect and panel_rect:
-            check(
-                120 <= chart_rect["width"] <= 172
-                and abs(chart_rect["width"] - chart_rect["height"]) <= 1.2,
-                f"chart proportions {chart_rect['width']}x{chart_rect['height']}",
-            )
-            check(
-                chart_rect["left"] >= panel_rect["left"] + availability["panelPadding"][3] - 1
-                and chart_rect["right"] <= panel_rect["right"] - availability["panelPadding"][1] + 1
-                and legend_rect["left"] >= chart_rect["right"] + 7
-                and legend_rect["right"]
-                <= panel_rect["right"] - availability["panelPadding"][1] + 1.5
-                and legend_rect["top"] >= panel_rect["top"] + availability["panelPadding"][0] - 1.5
-                and legend_rect["bottom"]
-                <= panel_rect["bottom"] - availability["panelPadding"][2] + 1.5,
-                f"chart/legend outside panel padding: chart={chart_rect} legend={legend_rect} panel={panel_rect}",
-            )
-            check(
-                chart_rect["top"] >= panel_rect["top"] + availability["panelPadding"][0] - 1
-                and chart_rect["bottom"]
-                <= panel_rect["bottom"] - availability["panelPadding"][2] + 1,
-                "chart escapes panel vertical padding",
-            )
-            check(
-                abs(
-                    (chart_rect["top"] + chart_rect["bottom"]) / 2
-                    - (legend_rect["top"] + legend_rect["bottom"]) / 2
-                )
-                <= 2.0,
-                "chart and legend are not vertically balanced",
-            )
-        check(
-            availability["svgRect"] is not None
-            and chart_rect is not None
-            and abs(availability["svgRect"]["width"] - chart_rect["width"]) <= 1.2
-            and abs(availability["svgRect"]["height"] - chart_rect["height"]) <= 1.2,
-            "SVG does not fill the chart box",
+            "default rings must be gently muted with readable arcs and subtle tracks",
         )
         value_sizes = [item["valueFontSize"] for item in items]
         value_weights = [item["valueFontWeight"] for item in items]
         value_families = [item["valueFontFamily"] for item in items]
         label_sizes = [item["labelFontSize"] for item in items]
+        count_sizes = [item["countFontSize"] for item in items]
         check(
-            all(size is not None and size >= 24 for size in value_sizes)
+            all(size is not None and 15.5 <= size <= 20.1 for size in value_sizes)
             and max(value_sizes) - min(value_sizes) <= 0.1
             and len(set(value_weights)) == 1
             and len(set(value_families)) == 1,
-            f"legend value typography inconsistent {value_sizes}/{value_weights}/{value_families}",
+            f"legend value typography should use the smaller Halcyon scale {value_sizes}/{value_weights}/{value_families}",
         )
         check(
             all(size == 14 for size in label_sizes)
-            and all(value_sizes[index] > label_sizes[index] for index in range(3)),
-            f"legend label typography {label_sizes} vs values {value_sizes}",
+            and all(size == 12 for size in count_sizes)
+            and all(
+                value_sizes[index] > label_sizes[index] > count_sizes[index] for index in range(3)
+            ),
+            f"legend typography hierarchy invalid values={value_sizes} labels={label_sizes} counts={count_sizes}",
         )
         check(
             all(
@@ -5780,24 +6427,30 @@ def test_312_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
         )
         check(
             all(item["labelColor"] != item["valueColor"] for item in items)
+            and all(item["countColor"] == item["labelColor"] for item in items)
             and len({item["labelColor"] for item in items}) == 1,
-            f"legend labels must be equally muted: {[item['labelColor'] for item in items]}",
+            f"legend labels/counts must be equally muted: labels={[item['labelColor'] for item in items]} counts={[item['countColor'] for item in items]}",
         )
         for index, item in enumerate(items):
             item_rect = item["rect"]
             value_rect = item["valueRect"]
             label_rect = item["labelRect"]
+            count_rect = item["countRect"]
             check(
                 item_rect is not None
                 and value_rect is not None
                 and label_rect is not None
+                and count_rect is not None
                 and value_rect["bottom"] <= label_rect["top"] + 1.0
+                and label_rect["bottom"] <= count_rect["top"] + 1.5
+                and count_rect["bottom"] <= item_rect["bottom"] + 1.0
                 and abs(value_rect["left"] - item_rect["left"]) <= 0.8
                 and abs(label_rect["left"] - item_rect["left"]) <= 0.8
+                and abs(count_rect["left"] - item_rect["left"]) <= 0.8
                 and value_rect["right"] <= item_rect["right"] + 1.0
                 and label_rect["right"] <= item_rect["right"] + 1.0
-                and label_rect["bottom"] <= item_rect["bottom"] + 1.0,
-                f"legend row {item['period']} overflow/overlap value={value_rect} label={label_rect} item={item_rect}",
+                and count_rect["right"] <= item_rect["right"] + 1.0,
+                f"legend row {item['period']} overflow/overlap value={value_rect} label={label_rect} count={count_rect} item={item_rect}",
             )
             if index > 0:
                 previous_rect = items[index - 1]["rect"]
@@ -5857,6 +6510,73 @@ def test_312_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
         )
         stat_cells = layout["panelLayout"]["statsCells"]
         check(len(stat_cells) == 3, "statistics cells missing")
+        check(
+            [cell["headIcon"].get("iconName") for cell in stat_cells]
+            == ["mdi:history", "mdi:timer-outline", "mdi:counter"]
+            and len({cell["headIcon"].get("iconName") for cell in stat_cells}) == 3,
+            f"statistics header MDI icons wrong: {[cell['headIcon'].get('iconName') for cell in stat_cells]}",
+        )
+        cell_head_style = stat_cells[0]["headIcon"].get("style") or {}
+        for cell in stat_cells:
+            icon_info = cell["headIcon"]
+            head_style = cell.get("headStyle") or {}
+            check(
+                icon_info.get("present") is True
+                and icon_info.get("isIconWell") is True
+                and icon_info.get("classes") == "po-stat-icon po-icon-well"
+                and icon_info.get("rect") is not None
+                and abs(icon_info["rect"]["width"] - 40) <= 0.6
+                and abs(icon_info["rect"]["height"] - 40) <= 0.6
+                and icon_info.get("svgRect") is not None
+                and abs(icon_info["svgRect"]["width"] - 18) <= 0.6
+                and abs(icon_info["svgRect"]["height"] - 18) <= 0.6
+                and all(
+                    icon_info["style"].get(key) == cell_head_style.get(key)
+                    for key in (
+                        "width",
+                        "height",
+                        "borderRadius",
+                        "backgroundColor",
+                        "color",
+                        "boxShadow",
+                    )
+                )
+                and all(
+                    icon_info["style"].get(key) == hist_style.get(key)
+                    for key in (
+                        "width",
+                        "height",
+                        "borderRadius",
+                        "backgroundColor",
+                        "color",
+                        "boxShadow",
+                    )
+                ),
+                f"statistics header icon well diverges from shared pattern: {icon_info} vs {hist_style}",
+            )
+            check(
+                head_style.get("display") in ("flex", "inline-flex")
+                and head_style.get("alignItems") == "center"
+                and head_style.get("gap") == "8px"
+                and head_style.get("minHeight") == "40px"
+                and cell["headRect"] is not None
+                and abs(cell["headRect"]["height"] - 40) <= 0.6
+                and cell["headLabelRect"] is not None
+                and cell["headLabelRect"]["left"] >= icon_info["rect"]["right"] + 7
+                and cell["headLabelRect"]["right"] <= cell["headRect"]["right"] + 1.5
+                and cell["headLabelRect"]["top"] >= cell["headRect"]["top"] - 1
+                and cell["headLabelRect"]["bottom"] <= cell["headRect"]["bottom"] + 1.5,
+                f"statistics header alignment/spacing wrong: {head_style} rect={cell['headRect']} label={cell.get('headLabelRect')} icon={icon_info}",
+            )
+        check(
+            len({round(cell["headIcon"]["rect"]["centerY"], 1) for cell in stat_cells}) == 1
+            and max(cell["headRect"]["height"] for cell in stat_cells)
+            - min(cell["headRect"]["height"] for cell in stat_cells)
+            <= 0.6
+            and len({cell["headLabelStyle"]["fontSize"] for cell in stat_cells}) == 1
+            and len({cell["headLabelStyle"]["color"] for cell in stat_cells}) == 1,
+            "statistics headers are not aligned uniformly",
+        )
         expected_inline = 5 if rec["width"] <= 390 else 12
         for cell in stat_cells:
             check(cell["rect"] is not None, "statistics cell rect missing")
@@ -5881,8 +6601,15 @@ def test_312_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
             )
             if cell["readingRect"] and cell["headRect"]:
                 check(
-                    cell["headRect"]["bottom"] <= cell["readingRect"]["top"] + 1.0,
-                    "statistics label overlaps value",
+                    cell["headRect"]["bottom"] <= cell["readingRect"]["top"] - 2.0,
+                    f"statistics header too close/overlaps reading: {cell['headRect']} / {cell['readingRect']}",
+                )
+                check(
+                    cell["headRect"]["left"] >= cell["rect"]["left"] + cell["paddingLeft"] - 0.6
+                    and cell["headRect"]["top"] >= cell["rect"]["top"] + cell["paddingTop"] - 0.6
+                    and cell["headRect"]["right"]
+                    <= cell["rect"]["right"] - cell["paddingRight"] + 1.0,
+                    "statistics header escapes cell padding",
                 )
                 caption = cell["captionRect"]
                 if caption is not None:
@@ -5932,12 +6659,12 @@ def test_312_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
             panel["statsPanel"]["backgroundColor"] == panel["availabilityPanel"]["backgroundColor"],
             "availability and statistics panels use different surfaces",
         )
-        expected_last_sub = (
-            "1 awaria (01:00:00)" if rec["scenario"] == "active_outage" else "1 awaria (00:03:30)"
-        )
+        expected_last_sub = "01:00:00" if rec["scenario"] == "active_outage" else "00:03:30"
         check(
-            layout["lastSub"] == expected_last_sub and layout["averageSub"] == "",
-            f"statistics captions last={layout['lastSub']!r} avg={layout['averageSub']!r}",
+            layout["lastSub"] == expected_last_sub
+            and "awaria" not in layout["lastSub"]
+            and layout["averageSub"] == "",
+            f"statistics last caption must show only duration: last={layout['lastSub']!r} avg={layout['averageSub']!r}",
         )
         expected_last = (
             ("31.12.2026", "09:42:00")
@@ -6229,6 +6956,112 @@ def test_312_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
     assert edited_reload["disclosure"]["rows"] == 6
     assert edited_reload["savedConfig"]["title"] == "Awarie zasilania (edycja)"
 
+    # 3.1.3 availability interactions: real pointer hover both directions and keyboard focus.
+    interactions = metrics.get("availabilityInteractions") or []
+    assert isinstance(interactions, list) and len(interactions) == len(KEY_PROFILES) * 2, (
+        interactions
+    )
+    assert {(item["profile"], item["width"]) for item in interactions} == {
+        (profile, width) for profile in KEY_PROFILES for width in (390, 1440)
+    }
+    for combo in interactions:
+        label = f"availability interaction {combo['profile']} {combo['width']}px"
+        initial_rings = {ring["period"]: ring for ring in combo["initial"]["rings"]}
+        initial_items = {item["period"]: item for item in combo["initial"]["items"]}
+        assert set(initial_rings) == set(initial_items) == {"today", "month", "year"}
+        for period in ("today", "month", "year"):
+            assert initial_rings[period]["ringColorVar"] == initial_items[period]["ringColorVar"]
+            initial_arc = _parse_color(initial_rings[period]["arcStroke"])
+            initial_track = _parse_color(initial_rings[period]["trackStroke"])
+            assert initial_arc is not None and 0.7 < initial_arc[3] < 0.92, (
+                label,
+                period,
+                initial_arc,
+            )
+            assert initial_track is not None and initial_track[3] < 0.35, (
+                label,
+                period,
+                initial_track,
+            )
+        assert len(combo["hovers"]) == 6
+        assert len(combo["focus"]) == 3
+        for hover in combo["hovers"]:
+            period = hover["period"]
+            target = hover["target"]
+            snapshot = hover["snapshot"]
+            rings = {ring["period"]: ring for ring in snapshot["rings"]}
+            items = {item["period"]: item for item in snapshot["items"]}
+            active_arc = _parse_color(rings[period]["arcStroke"])
+            active_track = _parse_color(rings[period]["trackStroke"])
+            assert active_arc is not None and active_arc[3] > 0.95, (
+                f"{label} {period} via {target}: ring not highlighted {rings[period]['arcStroke']}"
+            )
+            assert active_track is not None and active_track[3] > initial_track[3], (
+                f"{label} {period} via {target}: ring track not highlighted"
+            )
+            assert items[period]["valueColor"] != initial_items[period]["valueColor"], (
+                f"{label} {period} via {target}: legend value not highlighted"
+            )
+            assert items[period]["labelColor"] != initial_items[period]["labelColor"], (
+                f"{label} {period} via {target}: legend label not highlighted"
+            )
+            assert items[period]["countColor"] != initial_items[period]["countColor"], (
+                f"{label} {period} via {target}: legend count not highlighted"
+            )
+            assert _parse_color(items[period]["labelColor"])[3] > 0.95
+            for other in ("today", "month", "year"):
+                if other == period:
+                    continue
+                other_arc = _parse_color(rings[other]["arcStroke"])
+                assert other_arc is not None and other_arc[3] < 0.92, (
+                    f"{label} {period}: non-active ring {other} not muted"
+                )
+                assert rings[other]["arcStroke"] == initial_rings[other]["arcStroke"], (
+                    f"{label} {period}: non-active ring {other} changed"
+                )
+                assert items[other]["valueColor"] == initial_items[other]["valueColor"]
+                assert items[other]["labelColor"] == initial_items[other]["labelColor"]
+                assert items[other]["countColor"] == initial_items[other]["countColor"]
+        for period in ("today", "month", "year"):
+            ring_hover = next(
+                hover["snapshot"]
+                for hover in combo["hovers"]
+                if hover["period"] == period and hover["target"] == "ring"
+            )
+            item_hover = next(
+                hover["snapshot"]
+                for hover in combo["hovers"]
+                if hover["period"] == period and hover["target"] == "item"
+            )
+            assert ring_hover["rings"] == item_hover["rings"], (
+                f"{label} {period}: ring hover and legend hover do not share one highlight"
+            )
+            assert ring_hover["items"] == item_hover["items"], (
+                f"{label} {period}: bidirectional hover styles diverged"
+            )
+            focus = next(item for item in combo["focus"] if item["period"] == period)["snapshot"]
+            focus_items = {item["period"]: item for item in focus["items"]}
+            focus_rings = {ring["period"]: ring for ring in focus["rings"]}
+            focused = focus_items[period]
+            assert focused["focused"] is True and focused["focusVisible"] is True, (
+                f"{label} {period}: legend item not focus-visible"
+            )
+            assert (
+                focused["outlineStyle"] == "solid"
+                and focused["outlineWidth"] == "2px"
+                and _parse_color(focused["outlineColor"]) is not None
+                and _parse_color(focused["outlineColor"])[3] > 0.5
+            ), f"{label} {period}: focus outline missing {focused}"
+            assert _parse_color(focus_rings[period]["arcStroke"])[3] > 0.95, (
+                f"{label} {period}: keyboard focus does not highlight its ring"
+            )
+            assert focus_items[period]["valueColor"] == next(
+                item["valueColor"] for item in ring_hover["items"] if item["period"] == period
+            )
+            assert focus_rings[period]["arcStroke"] == next(
+                ring["arcStroke"] for ring in ring_hover["rings"] if ring["period"] == period
+            )
+
     # 3.1.2 local runtime clock: only clock DOM text changes; no full render/WS, scroll stable.
     clock = metrics.get("clock") or {}
     assert "error" not in clock, clock
@@ -6356,10 +7189,13 @@ def test_312_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
     assert reduced.get("hasEditorReduceRule") is True
     assert reduced.get("hasRuntimeReduceRule") is True
     assert reduced.get("hasRuntimeMotionRule") is True
+    assert reduced.get("hasRingReduceRule") is True
+    assert reduced.get("hasAvailabilityReduceRule") is True
+    assert reduced.get("hasRingMotionRule") is True
 
     screenshots = metrics.get("screenshots") or {}
     if screenshots:
-        assert set(screenshots) == set(_screenshot_specs_312())
+        assert set(screenshots) == set(_screenshot_specs_313())
         for filename, meta in screenshots.items():
             assert meta["bytes"] > 5000, f"screenshot too small {filename}"
     assert not failures, "\n".join(failures[:60])

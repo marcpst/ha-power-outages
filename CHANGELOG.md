@@ -4,6 +4,67 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## 3.1.3 — 2027-01-01
+
+Frontend-only visual refinement of 3.1.2. No backend module, entity, archive, outage
+detection/state machine, uptime/downtime definition, statistics calculation, runtime or SOC
+formula, service, event, notification, migration or configuration contract changed.
+
+### Changed
+
+- **Availability heading and 50:50 tile.** Added a visible localized header ("Dostępność" /
+  "Availability") with `mdi:chart-donut` in the shared 40 px round `.po-icon-well` and the same
+  header padding/gap/typography as the other sections. The body uses equal `minmax(0, 1fr)` chart
+  and legend columns separated by a subtle inset `--po-line-soft` divider; the chart is centered
+  with token-scaled margins and width `clamp(108px, 28cqw, 160px)`.
+- **Ring order and legend counts.** Ring radii now map today to the inner ring (22), current month
+  to the middle ring (36) and current year to the outer ring (50); the period color tokens stay
+  attached to each period and match the legend. Legend rows stack a smaller proportional tabular
+  value (`--po-fs-l`…`--po-fs-xl`), the period label and a localized count for the same period
+  (`Dzisiaj: 0 awarii`, `Styczeń: 2 awarie`, `2027: 6 awarii`; English plural forms use existing
+  count data/localization). Values, data sources and uptime calculation are unchanged.
+- **Availability interaction and accessibility.** Rings are gently muted by default (82% period
+  color) and highlight on hover. Hovering a ring or its legend row highlights both via pure CSS
+  `:has()` with stable period keys; legend rows are keyboard-focusable with a `:focus-visible`
+  outline and highlight their ring from the keyboard. No extra buttons or JavaScript interaction
+  handlers are added; reduced-motion, high-contrast and forced-colors rules are included.
+- **Statistics headers and Last caption.** Each of the three equal statistics columns now has
+  `[icon in shared round well] [label]` with distinct MDI icons `mdi:history`,
+  `mdi:timer-outline` and `mdi:counter`, uniform 40 px header tracks, alignment and padding while
+  preserving subtle separators. The Last/Ostatnio caption shows only the last outage duration
+  (`HH:MM:SS`) and no longer renders "1 awaria"; date, time, duration, empty state and calculations
+  are preserved.
+- **Preserved UI/contracts.** Header spacing, source/outage tiles and their highlights, history
+  and its persistence/local clock, statistics values, all 23 entities and IDs, services, events,
+  notifications, migrations, `layout:` and runtime/SOC configuration remain unchanged; all styling
+  uses the existing Halcyon → HA → local fallback tokens.
+
+### Compatibility
+
+No changes to outage detection/return handling, `OutageManager`, archive format or history data,
+uptime/downtime definitions, statistics values, runtime/SOC formulas, all 23 entities and their
+`entity_id`/`unique_id`/`device_class`/units, four services, Home Assistant events, notification
+mechanisms, config entry `1`/`4`, `layout:` per-card contract or the legacy
+`sensor.power_outages_battery_runtime` / `power_outages/runtime_calculate` contracts. Nothing was
+deployed to production Home Assistant and no user data was modified.
+
+### Tests
+
+- Node: **887** functional assertions + **303** runtime assertions; build, syntax,
+  `validate-card.cjs`, `ruff check`, `ruff format --check` and `validate_distribution.py` passed.
+- Targeted real Firefox 3.1.3 verification: four environments (Halcyon Modern Dark/Light, Home
+  Assistant default dark/light) × normal/outage × six widths 390/430/768/1024/1440/360 px =
+  **48** card renders, plus real-pointer/keyboard availability interactions at four themes ×
+  390/1440 px (ring hover, legend hover both directions, focus-visible, reduced motion, overflow
+  and contrast checks).
+- **11** new synthetic screenshots in `docs/images/` cover full Halcyon Dark and HA Default Dark
+  cards, availability 50:50 layout, inner-to-outer ring order, hover on today/month/year rings,
+  values and counts, statistics headers with icons, duration-only Last section and mobile.
+- The preserved full browser matrix (23 theme profiles, 1,740 card renders, 24 editor layouts) and
+  Python backend pytest suite run in CI; no backend file changed.
+
+[3.1.3]: https://github.com/marcpst/ha-power-outages/releases/tag/v3.1.3
+
 ## 3.1.2 — 2027-01-01
 
 Frontend-only refinement of 3.1.1. No backend module, entity, archive, outage detection/state

@@ -3,7 +3,7 @@
  * Home Assistant / local fallbacks. Battery runtime is configured per card and
  * calculated by the integration through the dedicated power_outages/runtime_calculate
  * WebSocket operation; this file never implements the runtime formula. */
-const CARD_VERSION = "3.1.2";
+const CARD_VERSION = "3.1.3";
 const CARD_TYPE = "power-outages-card";
 const EDITOR_TYPE = "power-outages-card-editor";
 const STYLE = "__PO_STYLES__";
@@ -135,6 +135,7 @@ const STRINGS = {
       "outages"
     ],
     availability_title: "Supply availability",
+    availability_heading: "Availability",
     period_today: "Today",
     months: [
       "January",
@@ -152,6 +153,7 @@ const STRINGS = {
     ],
     period_summary: "Outages: {count} · {duration}",
     period_count: "Outages: {count}",
+    period_outages: "{period}: {count}",
     availability_unavailable: "Unavailable",
     availability_error_prefix: "Availability data unavailable: {error}",
     history_title: "Recent outages",
@@ -319,6 +321,7 @@ const STRINGS = {
       "awarii"
     ],
     availability_title: "Dostępność zasilania",
+    availability_heading: "Dostępność",
     period_today: "Dzisiaj",
     months: [
       "styczeń",
@@ -336,6 +339,7 @@ const STRINGS = {
     ],
     period_summary: "Awarie: {count} · {duration}",
     period_count: "Awarie: {count}",
+    period_outages: "{period}: {count}",
     availability_unavailable: "Niedostępne",
     availability_error_prefix: "Dane dostępności niedostępne: {error}",
     history_title: "Ostatnie awarie",
@@ -478,10 +482,13 @@ const ICONS = {
   alert: '<path d="M12 3 2.5 20h19L12 3Z"/><path d="M12 9v5M12 17.5v.5"/>',
 };
 
-// Material Design Icons shipped with Home Assistant (mdi:history, mdi:chevron-down).
+// Material Design Icons from the standard Home Assistant MDI set.
 const MDI_ICONS = {
   "mdi:history": "M13.5,8H12V13L16.28,15.54L17,14.33L13.5,12.25V8M13,3A9,9 0 0,0 4,12H1L4.96,16.03L9,12H6A7,7 0 0,1 13,5A7,7 0 0,1 20,12A7,7 0 0,1 13,19C11.07,19 9.32,18.21 8.06,16.94L6.64,18.36C8.27,20 10.5,21 13,21A9,9 0 0,0 22,12A9,9 0 0,0 13,3",
   "mdi:chevron-down": "M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z",
+  "mdi:chart-donut": "M13,2.05V5.08C16.39,5.57 19,8.47 19,12C19,12.9 18.82,13.75 18.5,14.54L21.12,16.07C21.68,14.83 22,13.45 22,12C22,6.82 18.05,2.55 13,2.05M12,19A7,7 0 0,1 5,12C5,8.47 7.61,5.57 11,5.08V2.05C5.94,2.55 2,6.81 2,12A10,10 0 0,0 12,22C15.3,22 18.23,20.39 20.05,17.91L17.45,16.38C16.17,18 14.21,19 12,19Z",
+  "mdi:timer-outline": "M12,20A7,7 0 0,1 5,13A7,7 0 0,1 12,6A7,7 0 0,1 19,13A7,7 0 0,1 12,20M19.03,7.39L20.45,5.97C20,5.46 19.55,5 19.04,4.56L17.62,6C16.07,4.74 14.12,4 12,4A9,9 0 0,0 3,13A9,9 0 0,0 12,22C17,22 21,17.97 21,13C21,10.88 20.26,8.93 19.03,7.39M11,14H13V8H11M15,1H9V3H15V1Z",
+  "mdi:counter": "M4,4H20A2,2 0 0,1 22,6V18A2,2 0 0,1 20,20H4A2,2 0 0,1 2,18V6A2,2 0 0,1 4,4M4,6V18H11V6H4M20,18V6H18.76C19,6.54 18.95,7.07 18.95,7.13C18.88,7.8 18.41,8.5 18.24,8.75L15.91,11.3L19.23,11.28L19.24,12.5L14.04,12.47L14,11.47C14,11.47 17.05,8.24 17.2,7.95C17.34,7.67 17.91,6 16.5,6C15.27,6.05 15.41,7.3 15.41,7.3L13.87,7.31C13.87,7.31 13.88,6.65 14.25,6H13V18H15.58L15.57,17.14L16.54,17.13C16.54,17.13 17.45,16.97 17.46,16.08C17.5,15.08 16.65,15.08 16.5,15.08C16.37,15.08 15.43,15.13 15.43,15.95H13.91C13.91,15.95 13.95,13.89 16.5,13.89C19.1,13.89 18.96,15.91 18.96,15.91C18.96,15.91 19,17.16 17.85,17.63L18.37,18H20M8.92,16H7.42V10.2L5.62,10.76V9.53L8.76,8.41H8.92V16Z",
 };
 
 function normalizeLanguage(value) {
@@ -1397,7 +1404,7 @@ function formatPercent(pct, lang) {
   return `${lang === "pl" ? fixed.replace(".", ",") : fixed}%`;
 }
 
-const AVAILABILITY_RING_RADII = { today: 50, month: 36, year: 22 };
+const AVAILABILITY_RING_RADII = { today: 22, month: 36, year: 50 };
 const AVAILABILITY_RING_STROKE_WIDTH = 8;
 
 function clampPercent(value) {
@@ -1694,10 +1701,13 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
   const periods = ["today", "month", "year"].map((key) => {
     const data = model.periods[key] || {};
     const label = periodLabel(key, lang, calendar);
+    const rawCount = data.count !== null && data.count !== undefined ? Number(data.count) : null;
+    const countValue = rawCount !== null && Number.isFinite(rawCount) && rawCount >= 0
+      ? Math.floor(rawCount)
+      : null;
+    const countLabel = countValue !== null ? formatOutageCountLabel(countValue, lang) : "—";
+    const countText = t(lang, "period_outages", { period: label, count: countLabel });
     if (!data.available) {
-      const countLabel = data.count !== null && data.count !== undefined
-        ? formatOutageCountLabel(data.count, lang)
-        : "";
       return {
         key,
         label,
@@ -1708,19 +1718,22 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
         pctNumber: "—",
         pctUnit: "",
         tone: "neutral",
-        summary: countLabel || s.availability_unavailable,
+        count: countValue,
+        countLabel,
+        countText,
+        summary: countValue !== null ? countLabel : s.availability_unavailable,
       };
     }
     const pct = Number(data.pct);
     const pctText = data.pctText || formatPercent(pct, lang);
     const pctParts = splitPercentText(pctText);
     const tone = pct >= 99 ? "ok" : pct >= 95 ? "warn" : "bad";
-    const count = data.count !== null && data.count !== undefined ? data.count : 0;
-    const countLabel = formatOutageCountLabel(count, lang);
+    const count = countValue !== null ? countValue : 0;
+    const periodCountLabel = formatOutageCountLabel(count, lang);
     const durationSeconds = numberOrNull(data.outageSeconds);
     const summary = count > 0 && durationSeconds !== null && durationSeconds >= 0
-      ? `${countLabel} (${formatHms(durationSeconds)})`
-      : countLabel;
+      ? `${periodCountLabel} (${formatHms(durationSeconds)})`
+      : periodCountLabel;
     return {
       key,
       label,
@@ -1733,6 +1746,8 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
       tone,
       outageSeconds: durationSeconds,
       count,
+      countLabel: periodCountLabel,
+      countText: t(lang, "period_outages", { period: label, count: periodCountLabel }),
       summary,
     };
   });
@@ -1751,10 +1766,7 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
     const lastSeconds = model.lastSeconds !== null
       ? model.lastSeconds
       : (model.lastStatus === "ongoing" ? model.currentSeconds : null);
-    const lastCountLabel = formatOutageCountLabel(1, lang);
-    lastSub = lastSeconds !== null && lastSeconds >= 0
-      ? `${lastCountLabel} (${formatHms(lastSeconds)})`
-      : lastCountLabel;
+    lastSub = lastSeconds !== null && lastSeconds >= 0 ? formatHms(lastSeconds) : "";
   } else if (model.totalCount === 0) {
     lastSub = formatOutageCountLabel(0, lang);
   }
@@ -1771,6 +1783,7 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
   const stats = [
     {
       key: "last",
+      icon: "mdi:history",
       label: s.stat_last,
       date: lastDate,
       time: lastTime,
@@ -1779,6 +1792,7 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
     },
     {
       key: "average",
+      icon: "mdi:timer-outline",
       label: s.stat_average,
       parts: model.avgSeconds !== null ? clockParts(model.avgSeconds, lang) : null,
       text: model.avgSeconds !== null ? formatHms(model.avgSeconds) : "—",
@@ -1789,6 +1803,7 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
     },
     {
       key: "total",
+      icon: "mdi:counter",
       label: s.stat_total,
       count: totalCount,
       totalText: model.totalSeconds !== null ? formatHms(model.totalSeconds) : "—",
@@ -1940,24 +1955,32 @@ function renderAvailabilityMarkup(vm, elementClass) {
     const parts = period.pctNumber !== undefined
       ? { number: period.pctNumber, unit: period.pctUnit || "" }
       : splitPercentText(period.pctText);
-    return `<div class="po-availability-item po-availability-item--${escapeHtml(period.key)}" role="listitem" data-period="${escapeHtml(period.key)}" data-tone="${period.tone}" data-state="${period.available ? "ok" : "unavailable"}">`
+    const countAttr = period.count !== null && period.count !== undefined ? String(period.count) : "";
+    return `<div class="po-availability-item po-availability-item--${escapeHtml(period.key)}" role="listitem" tabindex="0" data-period="${escapeHtml(period.key)}" data-tone="${period.tone}" data-state="${period.available ? "ok" : "unavailable"}" data-count="${escapeHtml(countAttr)}">`
       + `<span class="po-availability-value"><span class="po-availability-number">${escapeHtml(parts.number)}</span>`
       + (parts.unit ? `<span class="po-availability-unit">${escapeHtml(parts.unit)}</span>` : "")
       + "</span>"
       + `<span class="po-availability-label">${escapeHtml(period.label)}</span>`
+      + `<span class="po-availability-count">${escapeHtml(period.countText || "")}</span>`
       + "</div>";
   }).join("");
-  return `<section class="po-section po-availability-section ${elementClass("availability")}" data-role="availability" aria-label="${escapeHtml(s.availability_title)}">`
+  return `<section class="po-section po-availability-section ${elementClass("availability")}" data-role="availability" aria-labelledby="po-availability-title">`
     + '<div class="po-availability">'
+    + '<div class="po-availability-head">'
+    + `<span class="po-availability-icon po-icon-well">${mdiIcon("mdi:chart-donut", "po-tile-icon")}</span>`
+    + `<h3 class="po-panel-title" id="po-availability-title">${escapeHtml(s.availability_heading)}</h3>`
+    + "</div>"
+    + '<div class="po-availability-body">'
     + `<div class="po-availability-chart" aria-hidden="true"><svg class="po-availability-rings" viewBox="0 0 120 120" aria-hidden="true" focusable="false">${rings}</svg></div>`
+    + '<span class="po-availability-divider" aria-hidden="true"></span>'
     + `<div class="po-availability-legend" role="list">${legend}</div>`
+    + "</div>"
     + "</div>"
     + (vm.availability.notes.length
       ? `<ul class="po-notes" role="status">${vm.availability.notes.map((note) => `<li>${iconSvg("alert", "po-note-icon")}<span>${escapeHtml(note)}</span></li>`).join("")}</ul>`
       : "")
     + "</section>";
 }
-
 function renderMarkup(vm, config, historyExpanded = true, runtimeDetailsExpanded = true) {
   void config;
   const s = STRINGS[vm.language] || STRINGS.en;
@@ -2023,13 +2046,14 @@ function renderMarkup(vm, config, historyExpanded = true, runtimeDetailsExpanded
 
   const periods = renderAvailabilityMarkup(vm, elementClass);
 
+  const statHead = (stat) => `<span class="po-tile-head"><span class="po-stat-icon po-icon-well">${mdiIcon(stat.icon, "po-tile-icon")}</span><span class="po-tile-name">${escapeHtml(stat.label)}</span></span>`;
   const statTiles = vm.stats.map((stat) => {
     if (stat.key === "last") {
       const value = stat.empty
         ? `<span class="po-stat-empty">—</span>`
         : `<span class="po-stat-date">${escapeHtml(stat.date)}</span><span class="po-stat-time">${escapeHtml(stat.time)}</span>`;
       return `<article class="po-stat po-stat--last" data-stat="last" data-state="${stat.empty ? "empty" : "ok"}">`
-        + `<span class="po-tile-head"><span class="po-tile-name">${escapeHtml(stat.label)}</span></span>`
+        + statHead(stat)
         + `<span class="po-stat-reading po-stat-reading--last">${value}</span>`
         + (stat.sub ? `<span class="po-stat-sub">${escapeHtml(stat.sub)}</span>` : "")
         + "</article>";
@@ -2039,7 +2063,7 @@ function renderMarkup(vm, config, historyExpanded = true, runtimeDetailsExpanded
         ? renderClock(stat.parts, "po-stat-clock", stat.text)
         : `<span class="po-stat-empty">—</span><span class="po-stat-sub">${escapeHtml(stat.sub)}</span>`;
       return `<article class="po-stat po-stat--average" data-stat="average" data-state="${stat.empty ? "empty" : "ok"}">`
-        + `<span class="po-tile-head"><span class="po-tile-name">${escapeHtml(stat.label)}</span></span>`
+        + statHead(stat)
         + `<span class="po-stat-reading">${value}</span>`
         + "</article>";
     }
@@ -2050,7 +2074,7 @@ function renderMarkup(vm, config, historyExpanded = true, runtimeDetailsExpanded
       ? `<span class="po-stat-sub">${escapeHtml(stat.sub)}</span>`
       : (stat.sub ? `<span class="po-stat-total-time">${escapeHtml(stat.sub)}</span>` : "");
     return `<article class="po-stat po-stat--total" data-stat="total" data-state="${stat.empty ? "empty" : "ok"}">`
-      + `<span class="po-tile-head"><span class="po-tile-name">${escapeHtml(stat.label)}</span></span>`
+      + statHead(stat)
       + `<span class="po-stat-reading po-stat-reading--total">${reading}</span>`
       + time
       + "</article>";
