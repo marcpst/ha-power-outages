@@ -1,7 +1,7 @@
 # Migrating from the legacy outage archive
 
 This short guide is for installations that used the earlier YAML/script outage solution. It
-maps that solution to the `power_outages` integration (current version **3.1.1**) and shows how
+maps that solution to the `power_outages` integration (current version **3.1.2**) and shows how
 to migrate without losing history or sending duplicate notifications. Examples use synthetic
 entity names; use your own entities in Home Assistant.
 
@@ -349,3 +349,38 @@ Home Assistant Companion `mobile_app_*` services; all other messages remain non-
   390/430/768/1024/1440/360) plus runtime disclosure interactions, contrast and overflow checks,
   and eight new synthetic screenshots. The 23-profile extended matrix (1,740 card renders) and
   backend pytest suite remain in CI.
+
+## Changes in 3.1.2
+
+- **Frontend-only refinement.** No Python backend module, entity, service, event, archive format,
+  detection state machine, `OutageManager`, uptime/downtime definition, statistics calculation,
+  runtime formula, notification mechanism, migration or config entry version changed; existing
+  history, entity IDs, `unique_id` values, units and configuration compatibility remain untouched.
+  Nothing is deployed to production Home Assistant and no user data is modified.
+- **Recent outages header and persistence.** The `mdi:history` icon uses the same 40 px circular
+  `.po-icon-well` pattern as the metric tiles. The whole header remains a keyboard-accessible
+  button with `aria-expanded`, animated chevron, visible focus and reduced-motion support; its
+  expanded/collapsed state now persists per card instance in browser `localStorage`
+  (`power-outages-card.ui.v1.<instance_id>.history`) across refresh and view switches, with an
+  auto-generated `instance_id` preserved in card configuration. State is independent between cards,
+  never written to Home Assistant backend storage/entities, and safely defaults to expanded when
+  storage is blocked, corrupt or cleared. History fetching and rows are unchanged and no refetch
+  occurs on toggle.
+- **Local runtime clock.** The `HH:MM:SS` clock counts down locally once per second from the
+  accepted runtime result timestamp: one interval per visible card, updates limited to clock digits
+  and accessible labels, no full-card render, no `setConfig`, no WebSocket call per tick, scroll
+  position preserved, pause while hidden with catch-up on return, cleanup on disconnect and no
+  duplicate timer on reconnect. Backend runtime calculation, statuses and legacy contracts are
+  unchanged.
+- **Supply availability.** Rebuilt as one shared tile with three independent concentric SVG rings
+  (today outer, month middle, year inner) on the left and three matching value/label text rows on
+  the right, using Halcyon chart/palette tokens with HA/semantic fallbacks. The decorative SVG is
+  `aria-hidden`; the text list exposes the same percentages. Statistics, outage cards, historical
+  data and height/spacing of the rest of the card are preserved.
+- **Tests and screenshots.** Node tests expanded to 857 functional + 303 runtime assertions; the
+  targeted Firefox 3.1.2 matrix covers 48 card renders (4 themes × 2 states × six widths
+  390/430/768/1024/1440/360), real clock probe (node identity, scroll, interval count, WebSocket
+  count, hidden/visible, disconnect/reconnect, disabled neighbour isolation), real persistence
+  flow (collapse, reload, view switch, two instances, config edit, clear storage), contrast and
+  overflow checks, and twelve new synthetic screenshots. The 23-profile extended matrix (1,740
+  card renders, 24 editor layouts) and backend pytest suite remain in CI.

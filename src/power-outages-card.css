@@ -598,15 +598,12 @@ ha-card.po-card {
   outline: 2px solid var(--po-focus);
   outline-offset: 2px;
 }
-.po-history-icon,
 .po-history-chevron {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: none;
 }
-.po-history-icon { color: var(--po-accent-ink); }
-.po-history-icon svg { width: 19px; height: 19px; display: block; }
 .po-history-chevron {
   width: 28px;
   height: 28px;
@@ -742,8 +739,8 @@ ha-card.po-card {
   text-align: right;
 }
 
-/* Supply availability and outage statistics: one shared construction with three equal
- * areas, synchronized subgrid rows, unified padding and subtle vertical separators. */
+/* Supply availability: one shared tile with three independent concentric rings
+ * (Halcyon Energy Today pattern) on the left and three value/label rows on the right. */
 .po-availability,
 .po-stats {
   --po-panel-pad-block: calc(10px * var(--halcyon-pad, 1));
@@ -751,18 +748,131 @@ ha-card.po-card {
   --po-panel-row-head: calc(var(--po-fs-m) * 1.25);
   --po-panel-row-reading: calc(var(--po-fs-xl) * 2.25);
   --po-panel-row-caption: calc(var(--po-fs-s) * 2.6);
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-template-rows: auto auto auto;
-  gap: 0;
-  align-items: stretch;
   min-width: 0;
   border-radius: var(--po-radius-tile);
   background: var(--po-surface-tile);
   box-shadow: var(--po-tile-shadow);
   overflow: hidden;
 }
-.po-period,
+.po-availability {
+  --po-ring-today: var(--halcyon-chart-orange, var(--halcyon-orange, var(--accent-color, var(--po-tone-battery))));
+  --po-ring-month: var(--halcyon-chart-green, var(--halcyon-green, var(--success-color, var(--po-tone-ok))));
+  --po-ring-year: var(--halcyon-chart-blue, var(--halcyon-blue, var(--primary-color, var(--po-tone-grid))));
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: calc(clamp(12px, 4.2cqw, 24px) * var(--halcyon-gap, 1));
+  padding: var(--po-panel-pad-block) var(--po-panel-pad-inline);
+}
+.po-availability-chart {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: clamp(126px, 34cqw, 168px);
+  max-width: 100%;
+  aspect-ratio: 1 / 1;
+  min-width: 0;
+}
+.po-availability-rings {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.po-ring--today,
+.po-availability-item--today {
+  --po-ring-color: var(--po-ring-today);
+  --po-ring-ink: color-mix(in srgb, var(--po-ring-today) 55%, var(--po-ink-strong));
+}
+.po-ring--month,
+.po-availability-item--month {
+  --po-ring-color: var(--po-ring-month);
+  --po-ring-ink: color-mix(in srgb, var(--po-ring-month) 55%, var(--po-ink-strong));
+}
+.po-ring--year,
+.po-availability-item--year {
+  --po-ring-color: var(--po-ring-year);
+  --po-ring-ink: color-mix(in srgb, var(--po-ring-year) 55%, var(--po-ink-strong));
+}
+.po-ring-track {
+  fill: none;
+  stroke: color-mix(in srgb, var(--po-ring-color) 14%, transparent);
+  stroke-width: 8;
+}
+.po-ring-arc {
+  fill: none;
+  stroke: var(--po-ring-color);
+  stroke-width: 8;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--po-ring-color) 38%, transparent));
+}
+.po-ring-arc--full { stroke-linecap: butt; }
+.po-ring[data-state="unavailable"] .po-ring-track {
+  stroke: color-mix(in srgb, var(--po-ink-muted) 14%, transparent);
+}
+.po-availability-legend {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: calc(clamp(8px, 2.4cqw, 14px) * var(--halcyon-gap, 1));
+  min-width: 0;
+}
+.po-availability-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+}
+.po-availability-value {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
+  max-width: 100%;
+  min-width: 0;
+  color: var(--po-ring-ink);
+  font-family: var(--po-font-number-role);
+  font-size: clamp(calc(var(--po-fs-xl) * 1.2), 5.8cqw, var(--po-fs-4xl, 32px));
+  font-weight: var(--po-fw-number);
+  line-height: 1;
+  letter-spacing: var(--po-letter-number);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.po-availability-number { color: inherit; font: inherit; }
+.po-availability-unit {
+  flex: none;
+  color: var(--po-ink-muted);
+  font-family: var(--po-label-font);
+  font-size: var(--po-fs-m);
+  font-weight: var(--po-fw-semibold);
+  line-height: 1.1;
+  letter-spacing: var(--po-letter-label);
+}
+.po-availability-label {
+  max-width: 100%;
+  color: var(--po-ink-muted);
+  font-family: var(--po-label-font);
+  font-size: var(--po-fs-m);
+  font-weight: var(--po-fw-medium);
+  line-height: 1.25;
+  letter-spacing: var(--po-letter-label);
+  text-transform: var(--po-label-case);
+  overflow-wrap: anywhere;
+}
+.po-availability-item[data-state="unavailable"] .po-availability-value {
+  color: var(--po-ink-muted);
+  font-weight: var(--po-fw-body);
+}
+
+/* Outage statistics: one shared surface with three equal aligned areas. */
+.po-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: auto auto auto;
+  gap: 0;
+  align-items: stretch;
+}
 .po-stat {
   position: relative;
   display: grid;
@@ -783,9 +893,7 @@ ha-card.po-card {
   container-type: inline-size;
   container-name: po-tile;
 }
-.po-period + .po-period { border-left: var(--po-border-width) solid var(--po-line-soft); }
 .po-stat + .po-stat { border-left: var(--po-border-width) solid var(--po-line-soft); }
-.po-period .po-tile-head,
 .po-stat .po-tile-head {
   align-self: start;
   color: var(--po-ink-muted);
@@ -796,69 +904,6 @@ ha-card.po-card {
   letter-spacing: var(--po-letter-label);
   text-transform: var(--po-label-case);
 }
-.po-period .po-tile-name { overflow-wrap: normal; }
-.po-period-reading {
-  display: inline-flex;
-  align-items: baseline;
-  align-self: center;
-  gap: 2px;
-  min-width: 0;
-  max-width: 100%;
-  color: inherit;
-  line-height: 1;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.po-period-value {
-  color: inherit;
-  font-family: var(--po-font-number-role);
-  font-size: clamp(calc(var(--po-fs-xl) * 1.05), 20cqw, var(--po-fs-4xl, 32px));
-  font-weight: var(--po-fw-number);
-  line-height: 1;
-  letter-spacing: var(--po-letter-number);
-  font-variant-numeric: tabular-nums;
-}
-.po-period-unit {
-  flex: none;
-  color: var(--po-ink-muted);
-  font-family: var(--po-label-font);
-  font-size: var(--po-fs-m);
-  font-weight: var(--po-fw-semibold);
-  line-height: 1.1;
-  letter-spacing: var(--po-letter-label);
-}
-.po-period[data-state="unavailable"] .po-period-value {
-  color: var(--po-ink-muted);
-  font-weight: var(--po-fw-body);
-}
-.po-period-summary {
-  display: flex;
-  align-items: flex-start;
-  align-self: start;
-  gap: calc(6px * var(--halcyon-gap, 1));
-  min-width: 0;
-  max-width: 100%;
-  color: var(--po-ink);
-  font-family: var(--po-font-role);
-  font-size: var(--po-fs-s);
-  font-weight: var(--po-fw-medium);
-  line-height: 1.3;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.po-period-summary-text { min-width: 0; overflow-wrap: anywhere; }
-.po-status-dot {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  margin-top: 0.36em;
-  border-radius: 50%;
-  background: var(--po-tone-neutral);
-}
-.po-period[data-tone="ok"] .po-status-dot { background: var(--po-tone-ok); }
-.po-period[data-tone="warn"] .po-status-dot { background: var(--po-tone-battery); }
-.po-period[data-tone="bad"] .po-status-dot { background: var(--po-tone-outage); }
-.po-period[data-state="unavailable"] .po-status-dot { background: var(--po-tone-neutral); }
 .po-notes {
   display: flex;
   flex-direction: column;
@@ -1002,7 +1047,6 @@ ha-card.po-card {
   --po-panel-pad-block: calc(8px * var(--halcyon-pad, 1));
   --po-panel-pad-inline: calc(8px * var(--halcyon-pad, 1));
 }
-.po-card--compact .po-period,
 .po-card--compact .po-stat { min-height: 108px; }
 .po-card--compact .po-runtime-tile { min-height: 84px; }
 .po-card--compact .po-content { gap: calc(12px * var(--halcyon-gap, 1)); }
@@ -1026,7 +1070,7 @@ ha-card.po-card {
 
 /* Local responsive layout driven only by the card's own width. */
 @container po-card (max-width: 390px) {
-  .po-availability,
+  .po-availability { --po-panel-pad-inline: calc(8px * var(--halcyon-pad, 1)); }
   .po-stats { --po-panel-pad-inline: calc(5px * var(--halcyon-pad, 1)); }
   .po-stat-clock {
     --po-clock-size: clamp(calc(var(--po-fs-xl) * 0.9), 11.5cqw, calc(var(--po-fs-xl) * 1.5));
@@ -1046,23 +1090,22 @@ ha-card.po-card {
 @container po-card (max-width: 340px) {
   .po-layout { grid-template-columns: minmax(0, 1fr); }
   .po-element--half { grid-column: 1 / -1; }
-  .po-availability,
   .po-stats { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-auto-rows: auto; }
-  .po-period,
   .po-stat { grid-template-rows: var(--po-panel-row-head) minmax(var(--po-panel-row-reading), 1fr) var(--po-panel-row-caption); min-height: 88px; }
-  .po-period + .po-period,
   .po-stat + .po-stat { border-left: 0; border-top: var(--po-border-width) solid var(--po-line-soft); }
   .po-runtime-details { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-auto-rows: auto; }
   .po-runtime-detail { grid-column: 1 !important; grid-row: auto !important; }
 }
 @container po-tile (max-width: 150px) {
-  .po-period .po-tile-head,
   .po-stat .po-tile-head {
     font-size: clamp(var(--po-fs-s), 11cqw, var(--po-fs-m));
     line-height: var(--po-lh-condensed);
   }
-  .po-period .po-tile-name,
   .po-stat .po-tile-name { overflow-wrap: anywhere; }
+}
+@container po-card (max-width: 280px) {
+  .po-availability { grid-template-columns: minmax(0, 1fr); justify-items: center; row-gap: calc(10px * var(--halcyon-gap, 1)); }
+  .po-availability-legend { width: 100%; }
 }
 
 @media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
@@ -1090,10 +1133,12 @@ ha-card.po-card {
   .po-runtime-toggle:focus-visible { outline-color: Highlight !important; }
   .po-runtime-toggle-disc { background: ButtonFace !important; color: ButtonText !important; box-shadow: none !important; border: 1px solid ButtonText; }
   .po-pill--ok .po-pill-dot { background: Highlight !important; }
+  .po-ring-track { stroke: CanvasText !important; }
+  .po-ring-arc { stroke: Highlight !important; filter: none !important; }
+  .po-availability-label { color: CanvasText !important; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .po-tile,
-  .po-period,
   .po-stat,
   .po-event,
   .po-input,
@@ -1107,10 +1152,10 @@ ha-card.po-card {
   .po-history-toggle { transition: background-color 160ms ease, border-radius 160ms ease; }
   .po-runtime-toggle-icon { transition: transform var(--po-motion-duration) var(--po-motion-ease); }
   .po-runtime-toggle-disc { transition: background-color 160ms ease; }
+  .po-ring-arc { transition: stroke-dashoffset 0.9s linear, stroke 0.4s ease; }
 }
 @media (prefers-reduced-motion: reduce) {
   .po-tile,
-  .po-period,
   .po-stat,
   .po-event,
   .po-input,
@@ -1121,6 +1166,7 @@ ha-card.po-card {
   .po-history-toggle { transition: none !important; }
   .po-runtime-toggle-icon { transition: none !important; }
   .po-runtime-toggle-disc { transition: none !important; }
+  .po-ring-arc { transition: none !important; }
   .po-badge--ongoing .po-badge-dot { animation: none !important; }
 }
 @keyframes po-pulse {

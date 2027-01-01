@@ -418,12 +418,17 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
   ok(html.includes("Zakończona"), "finished badge label PL");
   ok(html.includes('role="list"') && html.includes('role="listitem"'), "history exposes list semantics");
 
-  // Availability: three tiles, no progress bars.
-  equal(count(html, 'class="po-period"'), 3, "three availability tiles rendered");
-  equal(count(html, 'data-period="'), 3, "availability period keys");
+  // Availability: one shared tile with three independent concentric rings and legend rows.
+  equal(count(html, 'class="po-availability-item '), 3, "three availability legend rows rendered");
+  equal(count(html, 'class="po-ring '), 3, "three concentric availability rings rendered");
+  equal(count(html, 'class="po-ring-track"'), 3, "each availability ring has a track circle");
+  equal(count(html, 'class="po-ring-arc'), 3, "each available period has its own arc");
+  ok(html.includes('class="po-availability-chart" aria-hidden="true"><svg class="po-availability-rings" viewBox="0 0 120 120" aria-hidden="true" focusable="false">'), "availability SVG chart is decorative and hidden from assistive technology");
+  ok(html.includes('class="po-availability-legend" role="list"'), "availability legend exposes text rows as a list");
   ok(html.includes('data-period="today"') && html.includes('data-period="month"') && html.includes('data-period="year"'), "all availability periods rendered");
   ok(html.includes(">Dzisiaj<") && html.includes(">Grudzień<") && html.includes(">2026<"), "dynamic period names rendered");
-  ok(!html.includes("Ten miesiąc") && !html.includes("Ten rok"), "old month/year captions removed");
+  ok(!html.includes(">Ten miesiąc<") && !html.includes(">Ten rok<"), "old month/year captions removed");
+  ok(!html.includes("po-period-summary") && !html.includes("po-status-dot"), "availability panel renders no extra captions or status dots");
 
   // Statistics: three tiles with new labels.
   equal(count(html, 'class="po-stat po-stat--'), 3, "three statistics tiles rendered");
@@ -438,7 +443,7 @@ ok(overridden.power_source.override && !overridden.power_source.available, "unav
   ok(!html.includes('<h3 class="po-section-title"'), "standalone availability and statistics headings removed");
   ok(html.includes('aria-label="Statystyki awarii"') && html.includes('aria-label="Dostępność zasilania"'), "panels keep accessible names without visible headings");
   ok(html.includes('class="po-availability"') && html.includes('class="po-stats"'), "unified availability and statistics panels rendered");
-  ok(html.includes('class="po-period-value">99,98</span><span class="po-period-unit">%</span>'), "percentage value and unit rendered separately");
+  ok(html.includes('class="po-availability-number">99,98</span><span class="po-availability-unit">%</span>'), "percentage value and unit rendered separately");
   ok(!html.includes("undefined") && !html.includes("NaN") && !html.includes("[object Object]"), "no rendering artefacts");
 
   // Dynamic period names follow the injected calendar.
@@ -807,7 +812,14 @@ ok(/@container\s+po-card\b/.test(css) && /@container\s+po-tile\b/.test(css) && /
 ok(css.includes(".po-layout") && !css.includes(".po-col"), "configurable layout grid replaces the old fixed hero wrapper");
 ok(/\.po-layout\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/.test(css), "layout grid pairs the source and outage tiles");
 ok(!css.includes(".po-hero") && !css.includes(".po-runtime-tag"), "legacy fixed hero wrapper and estimate tag styles removed");
-ok(/\.po-availability,\s*\.po-stats\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/.test(css), "availability and statistics panels use three equal columns");
+ok(/\.po-availability\s*\{[^}]*grid-template-columns:\s*auto minmax\(0,\s*1fr\)/.test(css), "availability panel pairs chart and legend columns");
+ok(/\.po-stats\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/.test(css), "statistics panel keeps three equal columns");
+ok(/\.po-ring-track\s*\{[^}]*fill:\s*none[^}]*stroke:\s*color-mix\([^}]*14%[^}]*\)[^}]*stroke-width:\s*8/.test(css) && /\.po-ring-arc\s*\{[^}]*fill:\s*none[^}]*stroke:\s*var\(--po-ring-color\)[^}]*stroke-width:\s*8[^}]*stroke-linecap:\s*round/.test(css), "concentric rings use token colours, equal stroke width and rounded caps");
+ok(/\.po-ring-arc--full\s*\{[^}]*stroke-linecap:\s*butt/.test(css), "full 100% ring closes cleanly without round-cap overlap");
+ok(/\.po-ring--today,[\s\S]*?\.po-availability-item--today\s*\{[^}]*--po-ring-color:\s*var\(--po-ring-today\)/.test(css) && /\.po-ring--month,[\s\S]*?\.po-availability-item--month\s*\{[^}]*--po-ring-color:\s*var\(--po-ring-month\)/.test(css) && /\.po-ring--year,[\s\S]*?\.po-availability-item--year\s*\{[^}]*--po-ring-color:\s*var\(--po-ring-year\)/.test(css), "each ring and its legend row share its own period colour token");
+ok(/--po-ring-today:\s*var\(--halcyon-chart-orange,\s*var\(--halcyon-orange,\s*var\(--accent-color,\s*var\(--po-tone-battery\)\)\)\)/.test(css) && /--po-ring-month:\s*var\(--halcyon-chart-green,\s*var\(--halcyon-green,\s*var\(--success-color,\s*var\(--po-tone-ok\)\)\)\)/.test(css) && /--po-ring-year:\s*var\(--halcyon-chart-blue,\s*var\(--halcyon-blue,\s*var\(--primary-color,\s*var\(--po-tone-grid\)\)\)\)/.test(css), "ring colours follow Halcyon chart/semantic, Home Assistant and local token priority");
+ok(/\.po-availability-value\s*\{[^}]*font-variant-numeric:\s*tabular-nums/.test(css) && /\.po-availability-label\s*\{[^}]*color:\s*var\(--po-ink-muted\)[^}]*font-size:\s*var\(--po-fs-m\)/.test(css), "legend values use tabular numerals and labels are smaller and muted");
+ok(/@container po-card \(max-width: 390px\)[\s\S]*?\.po-availability\s*\{[^}]*--po-panel-pad-inline/.test(css), "availability keeps its responsive padding token at mobile width");
 ok(/\.po-runtime-tile\s*\{[^}]*min-height:\s*96px/.test(css), "runtime tile keeps the PowerWalker-like proportions");
 ok(/\.po-tile--source,\s*\.po-tile--status\s*\{[^}]*gap:\s*calc\(8px \* var\(--halcyon-gap,\s*1\)\)[^}]*min-height:\s*84px[^}]*padding:\s*calc\(10px \* var\(--halcyon-pad,\s*1\)\) calc\(12px \* var\(--halcyon-pad,\s*1\)\)/.test(css), "source/status tiles use the PowerWalker metric-tile gap, min-height and padding");
 ok(/\.po-runtime-tile\s*\{[^}]*gap:\s*calc\(5px \* var\(--halcyon-gap,\s*1\)\)[^}]*min-height:\s*96px/.test(css), "runtime tile mirrors the PowerWalker 5px flex gap and 96px minimum height");
@@ -820,7 +832,7 @@ for (const [key, column, row] of [["capacity", 1, 1], ["soc", 1, 2], ["load", 1,
 }
 ok(/\.po-runtime-toggle:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--po-focus\)/.test(css) && /prefers-reduced-motion:\s*reduce[\s\S]*?\.po-runtime-toggle-icon\s*\{[^}]*transition:\s*none !important/.test(css), "runtime toggle has visible focus and reduced-motion support");
 ok(!css.includes(".po-runtime-body") && !css.includes(".po-runtime-divider"), "obsolete vertical runtime divider removed");
-ok(/\.po-period,\s*\.po-stat\s*\{[^}]*min-height:\s*132px/.test(css), "availability and statistics tiles keep matching proportions");
+ok(/\.po-stat\s*\{[^}]*min-height:\s*132px/.test(css), "statistics tiles keep their proportions");
 ok(/\.po-tile--active\s*\{[^}]*background-color:\s*var\(--po-on\)[^}]*background-image:\s*var\(--po-active-gradient\)[^}]*box-shadow:\s*var\(--po-active-shadow\)[^}]*color:\s*var\(--po-on-ink\)/.test(css), "active role uses Halcyon on/gradient/shadow/ink tokens");
 ok(/\.po-tile--active \.po-tile-head,\s*\.po-tile--active \.po-tile-value,\s*\.po-tile--active \.po-tile-sub\s*\{\s*color:\s*var\(--po-on-ink\)/.test(css), "active role recolours tile text");
 ok(!/\.po-tile\s*\{[^}]*background-image:\s*var\(--po-active-gradient\)/.test(css), "standard tiles have no decorative gradient");
@@ -1130,7 +1142,8 @@ ok(!/^\s*(?:import|export)\s/m.test(source) && !/\brequire\s*\(/.test(source), "
   const healthy = viewFor(makeHass(), {});
   ok(healthy.html.includes('<header class="po-head"><h2 class="po-title">Awarie zasilania</h2></header>'), "header stays left aligned with editable title");
   ok(healthy.html.includes('data-role="grid-pill" data-tone="ok"') && healthy.html.includes('class="po-pill-dot"'), "grid pill and dot preserved");
-  ok(healthy.html.includes('class="po-icon-well"') && count(healthy.html, 'class="po-icon-well"') === 2, "source and outage tiles use circular icon wells");
+  ok(count(healthy.html, 'po-icon-well') === 3, "source, outage and history icons share circular icon wells");
+  ok(healthy.html.includes('<span class="po-history-icon po-icon-well"><svg class="po-tile-icon" data-icon="mdi:history"'), "history icon uses the same icon-well construction as source/outage tiles");
   ok(!healthy.html.includes("Zasilanie z sieci energetycznej") && !healthy.html.includes("Brak aktywnego zdarzenia awarii"), "source and outage helper descriptions removed");
   ok(!healthy.html.includes("po-tile-sub"), "no helper sub-lines rendered inside source/outage tiles");
   const sourceTile = healthy.html.match(/<article[^>]*data-role="power-source"[\s\S]*?<\/article>/)[0];
@@ -1161,28 +1174,31 @@ ok(!/^\s*(?:import|export)\s/m.test(source) && !/\brequire\s*\(/.test(source), "
   ok(!/<h3 class="po-section-title"/.test(healthy.html), "availability and statistics have no standalone visible headings");
   ok(!healthy.html.includes(">Dostępność zasilania<") && !healthy.html.includes(">Statystyki awarii<"), "removed heading text is not rendered");
   ok(healthy.html.includes('class="po-availability"') && healthy.html.includes('class="po-stats"'), "shared availability and statistics containers rendered");
-  ok(healthy.html.includes('class="po-period-value">99,98</span><span class="po-period-unit">%</span>'), "availability percentage number and smaller unit split");
-  const periodReadings = healthy.html.match(/<span class="po-period-reading">[\s\S]*?<\/span><\/span>/g) || [];
-  equal(periodReadings.length, 3, "all availability readings use the split numeric/unit wrapper");
-  ok(periodReadings.every((block) => /po-period-value/.test(block) && /po-period-unit/.test(block)), "every availability reading contains value and unit spans");
+  ok(healthy.html.includes('class="po-availability-number">99,98</span><span class="po-availability-unit">%</span>'), "availability percentage number and smaller unit split");
+  const availReadings = healthy.html.match(/<span class="po-availability-value"><span class="po-availability-number">[^<]+<\/span><span class="po-availability-unit">%<\/span><\/span>/g) || [];
+  equal(availReadings.length, 3, "all availability legend rows use the split numeric/unit wrapper");
+  ok(healthy.html.includes('class="po-availability-item po-availability-item--today"') && healthy.html.includes('class="po-availability-item po-availability-item--month"') && healthy.html.includes('class="po-availability-item po-availability-item--year"'), "legend rows keep today/month/year order");
+  ok(healthy.html.includes('data-period="today" data-state="ok" data-percent="99.98"') && healthy.html.includes('data-period="month" data-state="ok" data-percent="99.91"') && healthy.html.includes('data-period="year" data-state="ok" data-percent="99.87"'), "ring groups expose the same availability values as the text legend");
+  ok(I.clampPercent(0) === 0 && I.clampPercent(50) === 50 && I.clampPercent(99.85) === 99.85 && I.clampPercent(100) === 100 && I.clampPercent(100.5) === 100 && I.clampPercent(-3) === 0 && I.clampPercent("bad") === null, "ring percent clamping handles 0, partial, 100, over-range and invalid inputs");
+  ok(I.AVAILABILITY_RING_RADII.today > I.AVAILABILITY_RING_RADII.month && I.AVAILABILITY_RING_RADII.month > I.AVAILABILITY_RING_RADII.year, "today/month/year rings are concentric from largest to smallest");
   const availabilityCss = (css.match(/\.po-availability,\s*\.po-stats\s*\{([^}]*)\}/) || [])[1] || "";
-  const periodCss = (css.match(/\.po-period,\s*\.po-stat\s*\{([^}]*)\}/) || [])[1] || "";
-  const periodReadingCss = (css.match(/\.po-period-reading\s*\{([^}]*)\}/) || [])[1] || "";
-  const periodUnitCss = (css.match(/\.po-period-unit\s*\{([^}]*)\}/) || [])[1] || "";
+  const availabilityPanelCss = (css.match(/\.po-availability\s*\{([^}]*)\}/) || [])[1] || "";
+  const statCss = (css.match(/\.po-stat\s*\{([^}]*)\}/) || [])[1] || "";
+  const availabilityValueCss = (css.match(/\.po-availability-value\s*\{([^}]*)\}/) || [])[1] || "";
+  const availabilityUnitCss = (css.match(/\.po-availability-unit\s*\{([^}]*)\}/) || [])[1] || "";
   ok(/background:\s*var\(--po-surface-tile\)/.test(availabilityCss) && /box-shadow:\s*var\(--po-tile-shadow\)/.test(availabilityCss), "availability uses one shared Halcyon tile surface");
-  ok(/background:\s*transparent/.test(periodCss) && /box-shadow:\s*none/.test(periodCss), "availability cells do not paint separate tiles");
-  ok(/border-left:\s*var\(--po-border-width\) solid var\(--po-line-soft\)/.test(css), "availability and stats cells use Halcyon border tokens as subtle separators");
-  ok(/align-self:\s*center/.test(periodReadingCss), "availability percentage is vertically centered");
-  ok(/--po-panel-pad-block:\s*calc\(10px \* var\(--halcyon-pad,\s*1\)\)/.test(availabilityCss) && /--po-panel-pad-inline:\s*calc\(12px \* var\(--halcyon-pad,\s*1\)\)/.test(availabilityCss), "shared panel padding tokens use the PowerWalker 10px/12px geometry");
-  ok(/\.po-period,\s*\.po-stat\s*\{[^}]*padding:\s*var\(--po-panel-pad-block\) var\(--po-panel-pad-inline\)/.test(css), "availability and statistics cells share identical padding variables");
-  ok(/--po-panel-row-head:\s*calc\(var\(--po-fs-m\) \* 1\.25\)/.test(availabilityCss) && /--po-panel-row-reading:\s*calc\(var\(--po-fs-xl\) \* 2\.25\)/.test(availabilityCss) && /--po-panel-row-caption:\s*calc\(var\(--po-fs-s\) \* 2\.6\)/.test(availabilityCss) && /\.po-period,\s*\.po-stat\s*\{[^}]*grid-template-rows:\s*var\(--po-panel-row-head\)\s+minmax\(var\(--po-panel-row-reading\),\s*1fr\)\s+var\(--po-panel-row-caption\)/.test(css), "panel rows use shared track sizes so values and captions share common lines");
-  ok(/font-family:\s*var\(--po-label-font\)/.test(periodUnitCss) && /font-size:\s*var\(--po-fs-m\)/.test(periodUnitCss) && /color:\s*var\(--po-ink-muted\)/.test(periodUnitCss), "percent sign uses smaller muted Halcyon unit typography");
-  ok(/\.po-period-summary,\s*\.po-stat-total-time,[\s\S]*?\.po-stat-sub,\s*\.po-stat-total-time\s*\{[^}]*font-size:\s*var\(--po-fs-s\)/.test(css) || /\.po-stat-total-time,\s*\.po-stat-sub\s*\{[^}]*font-size:\s*var\(--po-fs-s\)/.test(css), "availability and statistics captions share one compact caption typography");
-  const statsCss = availabilityCss;
-  const statCss = periodCss;
-  const statReadingCss = (css.match(/\.po-stat-reading\s*\{([^}]*)\}/) || [])[1] || "";
-  ok(/background:\s*var\(--po-surface-tile\)/.test(statsCss) && /box-shadow:\s*var\(--po-tile-shadow\)/.test(statsCss), "statistics uses one shared Halcyon tile surface");
   ok(/background:\s*transparent/.test(statCss) && /box-shadow:\s*none/.test(statCss), "statistics cells do not paint separate tiles");
+  ok(/border-left:\s*var\(--po-border-width\) solid var\(--po-line-soft\)/.test(css), "statistics cells use Halcyon border tokens as subtle separators");
+  ok(/--po-panel-pad-block:\s*calc\(10px \* var\(--halcyon-pad,\s*1\)\)/.test(availabilityCss) && /--po-panel-pad-inline:\s*calc\(12px \* var\(--halcyon-pad,\s*1\)\)/.test(availabilityCss), "shared panel padding tokens use the PowerWalker 10px/12px geometry");
+  ok(/\.po-stat\s*\{[^}]*padding:\s*var\(--po-panel-pad-block\) var\(--po-panel-pad-inline\)/.test(css), "statistics cells use shared padding variables");
+  ok(/\.po-availability\s*\{[^}]*padding:\s*var\(--po-panel-pad-block\) var\(--po-panel-pad-inline\)/.test(css), "availability tile uses the shared padding variables");
+  ok(/--po-panel-row-head:\s*calc\(var\(--po-fs-m\) \* 1\.25\)/.test(availabilityCss) && /--po-panel-row-reading:\s*calc\(var\(--po-fs-xl\) \* 2\.25\)/.test(availabilityCss) && /--po-panel-row-caption:\s*calc\(var\(--po-fs-s\) \* 2\.6\)/.test(availabilityCss) && /\.po-stat\s*\{[^}]*grid-template-rows:\s*var\(--po-panel-row-head\)\s+minmax\(var\(--po-panel-row-reading\),\s*1fr\)\s+var\(--po-panel-row-caption\)/.test(css), "statistics rows use shared track sizes so values and captions share common lines");
+  ok(/font-family:\s*var\(--po-label-font\)/.test(availabilityUnitCss) && /font-size:\s*var\(--po-fs-m\)/.test(availabilityUnitCss) && /color:\s*var\(--po-ink-muted\)/.test(availabilityUnitCss), "percent sign uses smaller muted Halcyon unit typography");
+  ok(/font-family:\s*var\(--po-font-number-role\)/.test(availabilityValueCss) && /font-weight:\s*var\(--po-fw-number\)/.test(availabilityValueCss) && /color:\s*var\(--po-ring-ink\)/.test(availabilityValueCss), "availability values use the shared numeric typography with per-period colour");
+  ok(/\.po-stat-total-time,\s*\n?\.po-stat-sub\s*\{[^}]*font-size:\s*var\(--po-fs-s\)/.test(css) || /\.po-stat-total-time,\s*[\s\S]*?\.po-stat-sub[^{]*\{[^}]*font-size:\s*var\(--po-fs-s\)/.test(css), "statistics captions keep compact caption typography");
+  ok(!css.includes(".po-period") && !css.includes("po-period-summary") && !css.includes("po-status-dot"), "obsolete three-tile availability styles removed");
+  const statReadingCss = (css.match(/\.po-stat-reading\s*\{([^}]*)\}/) || [])[1] || "";
+  ok(/background:\s*var\(--po-surface-tile\)/.test(availabilityCss) && /box-shadow:\s*var\(--po-tile-shadow\)/.test(availabilityCss), "statistics uses one shared Halcyon tile surface");
   ok(/align-self:\s*center/.test(statReadingCss), "statistics readings are vertically centered");
   ok(/\.po-stat-unit\s*\{[^}]*color:\s*var\(--po-ink-muted\)[^}]*font-family:\s*var\(--po-label-font\)[^}]*font-size:\s*var\(--po-fs-m\)/.test(css), "statistics units follow smaller unit typography");
   ok(/\.po-icon-well\s*\{[^}]*width:\s*40px[^}]*height:\s*40px[^}]*border-radius:\s*var\(--po-radius-circle\)[^}]*background:\s*var\(--po-surface-well\)[^}]*color:\s*var\(--po-ink-secondary\)[^}]*box-shadow:\s*var\(--po-well-shadow\)/.test(css), "icon wells follow PowerWalker geometry and Halcyon/HA tokens");
@@ -1244,6 +1260,218 @@ ok(!/^\s*(?:import|export)\s/m.test(source) && !/\brequire\s*\(/.test(source), "
   ok(/\.po-layout-editor-row\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s+auto\s+72px/.test(css), "editor layout row fits name, checkbox and select in one row");
   ok(/@container po-editor \(max-width: 380px\)[\s\S]*?\.po-layout-editor-row/.test(css), "editor layout row tightens on mobile widths");
   ok(/@container po-card \(max-width: 340px\)[\s\S]*?\.po-runtime-details\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/.test(css), "runtime parameters can stack on very narrow cards while keeping two columns on mobile 390px");
+}
+
+
+// ---------------------------------------------------------------------------
+// 3.1.2: persistent, per-instance history disclosure state + safe local storage
+// ---------------------------------------------------------------------------
+{
+  function memoryStorage() {
+    const map = new Map();
+    return {
+      map,
+      getItem(key) { return map.has(key) ? map.get(key) : null; },
+      setItem(key, value) { map.set(String(key), String(value)); },
+      removeItem(key) { map.delete(key); },
+      clear() { map.clear(); },
+    };
+  }
+  const previousStorageDescriptor = Object.getOwnPropertyDescriptor(context.window, "localStorage");
+  const storage = memoryStorage();
+  context.window.localStorage = storage;
+
+  ok(I.normalizeInstanceId("po-abc12345") === "po-abc12345", "valid generated instance ID accepted");
+  equal([I.normalizeInstanceId(""), I.normalizeInstanceId("short"), I.normalizeInstanceId("BAD ID!"), I.normalizeInstanceId(null), I.normalizeInstanceId("x".repeat(70))], ["", "", "", "", ""], "malformed instance IDs ignored");
+  const generatedA = I.generateInstanceId();
+  const generatedB = I.generateInstanceId();
+  ok(/^po-[a-z0-9-]{8,61}$/.test(generatedA) && /^po-[a-z0-9-]{8,61}$/.test(generatedB) && generatedA !== generatedB, "instance IDs are generated automatically and uniquely");
+  ok(I.historyStateStorageKey("po-card-a") !== I.historyStateStorageKey("po-card-b"), "each instance has its own local storage key");
+  ok(I.historyStateStorageKey("po-card-a").startsWith("power-outages-card.ui.v1."), "UI state storage is namespaced in the browser");
+  equal([I.readPersistedHistoryExpanded("po-missing-card")], [true], "missing persisted state defaults to expanded");
+  ok(I.writePersistedHistoryExpanded("po-state-card", false, storage) && I.readPersistedHistoryExpanded("po-state-card", storage) === false, "collapsed state written and read back");
+  ok(I.writePersistedHistoryExpanded("po-state-card", true, storage) && I.readPersistedHistoryExpanded("po-state-card", storage) === true, "expanded state written and read back");
+  storage.setItem(I.historyStateStorageKey("po-corrupt-card"), "{not json");
+  equal(I.readPersistedHistoryExpanded("po-corrupt-card", storage), true, "corrupt local storage value falls back to expanded");
+  storage.setItem(I.historyStateStorageKey("po-wrong-shape"), JSON.stringify({ historyExpanded: "no" }));
+  equal(I.readPersistedHistoryExpanded("po-wrong-shape", storage), true, "wrongly typed local storage value falls back to expanded");
+  const throwingStorage = { getItem() { throw new Error("blocked"); }, setItem() { throw new Error("quota"); } };
+  equal(I.readPersistedHistoryExpanded("po-throw-card", throwingStorage), true, "throwing storage read falls back to expanded");
+  equal(I.writePersistedHistoryExpanded("po-throw-card", false, throwingStorage), false, "throwing storage write is swallowed");
+
+  // Card instance: generated ID, preserved on config edits and advertised through config-changed.
+  const cardA = new I.PowerOutagesCard();
+  cardA.setConfig({ title: "History A", language: "pl" });
+  const idA = cardA.getConfig().instance_id;
+  ok(/^po-[a-z0-9-]{8,61}$/.test(idA), "card gets an automatic instance_id in its exported config");
+  cardA._isConnected = true;
+  cardA.lastEvent = null;
+  cardA.setConfig({ title: "History A edited", language: "pl" });
+  equal(cardA.getConfig().instance_id, idA, "editing card configuration preserves the generated instance ID");
+  ok(cardA.lastEvent && cardA.lastEvent.type === "config-changed" && cardA.lastEvent.detail.config.instance_id === idA, "card advertises generated instance_id to Lovelace via config-changed");
+  cardA.setConfig(cardA.getConfig());
+  equal(cardA.getConfig().instance_id, idA, "config round-trip preserves the instance ID");
+  cardA.hass = makeHass();
+  const toggleA = cardA.shadowRoot.querySelector("[data-action='toggle-history']");
+  toggleA.listeners.click();
+  equal(cardA._historyExpanded, false, "click collapses history on instance A");
+  equal(I.readPersistedHistoryExpanded(idA, storage), false, "collapsed state persisted in localStorage for instance A");
+
+  // Simulated refresh: old instance gone, new card with the same original config (no saved ID).
+  cardA.disconnectedCallback();
+  const cardAReloaded = new I.PowerOutagesCard();
+  cardAReloaded.setConfig({ title: "History A", language: "pl" });
+  cardAReloaded.hass = makeHass();
+  equal(cardAReloaded._historyExpanded, false, "history remains collapsed after simulated page refresh");
+  ok(cardAReloaded.shadowRoot.innerHTML.includes('aria-expanded="false"') && cardAReloaded.shadowRoot.innerHTML.includes('id="po-history-body" role="region" aria-labelledby="po-history-title" hidden'), "reloaded collapsed history body is hidden");
+  equal(cardAReloaded.getConfig().instance_id, idA, "reload adopts the persisted instance identity when config was not yet saved");
+
+  // Expand again, save, refresh with explicit saved config.
+  const toggleAReloaded = cardAReloaded.shadowRoot.querySelector("[data-action='toggle-history']");
+  toggleAReloaded.listeners.click();
+  equal(cardAReloaded._historyExpanded, true, "second click expands persisted history");
+  equal(I.readPersistedHistoryExpanded(idA, storage), true, "expanded state persisted in localStorage");
+  const savedConfig = cardAReloaded.getConfig();
+  cardAReloaded.disconnectedCallback();
+  const cardASaved = new I.PowerOutagesCard();
+  cardASaved.setConfig(savedConfig);
+  cardASaved.hass = makeHass();
+  ok(cardASaved._historyExpanded === true && cardASaved.getConfig().instance_id === idA, "explicit saved config restores expanded state and identity");
+
+  // Collapsed with explicit saved config; separate instance B stays expanded; different keys.
+  const idB = "po-independent-card-b";
+  const cardB = new I.PowerOutagesCard();
+  cardB.setConfig({ title: "History B", language: "pl", instance_id: idB });
+  cardB.hass = makeHass();
+  equal(cardB._historyExpanded, true, "second independent instance starts expanded");
+  cardASaved.hass = makeHass();
+  cardASaved.shadowRoot.querySelector("[data-action='toggle-history']").listeners.click();
+  equal(cardASaved._historyExpanded, false, "instance A collapsed with saved config");
+  equal(cardB._historyExpanded, true, "collapsing instance A does not affect instance B");
+  equal(I.readPersistedHistoryExpanded(idB, storage), true, "instance B storage unchanged");
+  cardB.shadowRoot.querySelector("[data-action='toggle-history']").listeners.click();
+  equal(cardB._historyExpanded, false, "instance B can be collapsed independently");
+  equal(I.readPersistedHistoryExpanded(idA, storage), false, "instance A remains collapsed while B changes");
+  cardASaved.disconnectedCallback();
+  cardB.disconnectedCallback();
+  const cardBReloaded = new I.PowerOutagesCard();
+  cardBReloaded.setConfig({ title: "History B", language: "pl", instance_id: idB });
+  cardBReloaded.hass = makeHass();
+  equal(cardBReloaded._historyExpanded, false, "instance B's independent collapsed state survives reload");
+  cardBReloaded.disconnectedCallback();
+
+  // Two simultaneous cards with identical configs receive different identities and states.
+  const twinA = new I.PowerOutagesCard();
+  const twinB = new I.PowerOutagesCard();
+  twinA.setConfig({ title: "Twin card", language: "pl" });
+  twinB.setConfig({ title: "Twin card", language: "pl" });
+  ok(twinA.getConfig().instance_id !== twinB.getConfig().instance_id, "identical concurrent cards receive distinct instance IDs");
+  twinA.hass = makeHass();
+  twinB.hass = makeHass();
+  twinA.shadowRoot.querySelector("[data-action='toggle-history']").listeners.click();
+  equal(twinA._historyExpanded, false, "twin card A collapses");
+  equal(twinB._historyExpanded, true, "twin card B remains expanded");
+  twinA.disconnectedCallback();
+  twinB.disconnectedCallback();
+
+  // Saved config with collapsed state survives reload.
+  const explicitId = "po-explicit-check-001";
+  const explicitCard = new I.PowerOutagesCard();
+  explicitCard.setConfig({ title: "Explicit", language: "pl", instance_id: explicitId });
+  explicitCard.hass = makeHass();
+  explicitCard.shadowRoot.querySelector("[data-action='toggle-history']").listeners.click();
+  explicitCard.disconnectedCallback();
+  const explicitReloaded = new I.PowerOutagesCard();
+  explicitReloaded.setConfig({ title: "Explicit edited", language: "pl", instance_id: explicitId });
+  explicitReloaded.hass = makeHass();
+  equal(explicitReloaded._historyExpanded, false, "saved collapsed state restored for explicit instance after config edit");
+  explicitReloaded.shadowRoot.querySelector("[data-action='toggle-history']").listeners.click();
+  explicitReloaded.disconnectedCallback();
+
+  // Browser storage removed entirely -> default expanded.
+  storage.clear();
+  const clearedCard = new I.PowerOutagesCard();
+  clearedCard.setConfig({ title: "Explicit", language: "pl", instance_id: explicitId });
+  equal(clearedCard._historyExpanded, true, "cleared browser storage falls back to default expanded");
+  clearedCard.disconnectedCallback();
+
+  // Blocked localStorage (private mode / SecurityError) never blocks rendering or toggling.
+  Object.defineProperty(context.window, "localStorage", { configurable: true, get() { throw new Error("SecurityError"); } });
+  let blockedError = null;
+  try {
+    const blockedCard = new I.PowerOutagesCard();
+    blockedCard.setConfig({ title: "Blocked storage", language: "pl" });
+    blockedCard.hass = makeHass();
+    ok(blockedCard.shadowRoot.innerHTML.includes("Ostatnie awarie"), "card renders with localStorage blocked");
+    blockedCard.shadowRoot.querySelector("[data-action='toggle-history']").listeners.click();
+    equal(blockedCard._historyExpanded, false, "toggle still works in memory when localStorage is blocked");
+    blockedCard.shadowRoot.querySelector("[data-action='toggle-history']").listeners.click();
+    equal(blockedCard._historyExpanded, true, "expand works in memory when localStorage is blocked");
+    blockedCard.disconnectedCallback();
+  } catch (error) {
+    blockedError = error;
+  }
+  ok(blockedError === null, "blocked localStorage does not throw during card render or toggle");
+  if (previousStorageDescriptor) Object.defineProperty(context.window, "localStorage", previousStorageDescriptor);
+  else delete context.window.localStorage;
+  ok(I.exportCardConfig({ instance_id: "po-editor-keep-001", title: "Kept" }).instance_id === "po-editor-keep-001", "editor/export round-trip preserves instance_id");
+  equal(I.normalizeConfig({ instance_id: "not valid!" }).instance_id, undefined, "invalid instance_id is ignored by configuration normalization");
+}
+
+// ---------------------------------------------------------------------------
+// 3.1.2: local runtime countdown helpers (no backend requests per second)
+// ---------------------------------------------------------------------------
+{
+  const card = new I.PowerOutagesCard();
+  card.setConfig({ title: "Countdown", language: "pl", runtime: { capacity_source: "manual", capacity_value: 16 } });
+  const baseNow = 100000;
+  card._setRuntimeAnchorFromData({ available: true, seconds: 20160, mode: "calculated" }, baseNow);
+  ok(card._runtimeAnchor && card._runtimeAnchor.deadlineMs === baseNow + 20160 * 1000, "runtime result sets a local countdown endpoint from the receipt timestamp");
+  equal([card._remainingRuntimeSeconds(baseNow), card._remainingRuntimeSeconds(baseNow + 500), card._remainingRuntimeSeconds(baseNow + 1000), card._remainingRuntimeSeconds(baseNow + 1500)], [20160, 20160, 20159, 20159], "countdown is derived from the anchor and changes once per second");
+  equal(card._withRuntimeCountdown({ available: true, seconds: 20160 }, baseNow + 2000).seconds, 20158, "displayed runtime seconds follow local elapsed time");
+  equal(card._remainingRuntimeSeconds(baseNow + 20160 * 1000), 0, "countdown reaches zero at the endpoint");
+  equal(card._remainingRuntimeSeconds(baseNow + 20160 * 1000 + 5000), 0, "countdown never goes negative");
+  card._setRuntimeAnchorFromData({ available: false, seconds: null }, baseNow);
+  equal([card._runtimeAnchor, card._remainingRuntimeSeconds(baseNow)], [null, null], "unavailable runtime clears the local countdown");
+  equal(card._withRuntimeCountdown({ available: false, seconds: null }, baseNow).available, false, "unavailable data unchanged by countdown");
+}
+
+// ---------------------------------------------------------------------------
+// 3.1.2: availability ring edge cases derive from the same period values as text
+// ---------------------------------------------------------------------------
+{
+  const ringStates = {
+    "sensor.power_outages_uptime_today": state("0", { uptime_text: "0,00%", outage_seconds: 86400, count: 1, warnings: [] }),
+    "sensor.power_outages_uptime_month": state("50", { uptime_text: "50,00%", outage_seconds: 100, count: 1, warnings: [] }),
+    "sensor.power_outages_uptime_year": state("100", { uptime_text: "100,00%", outage_seconds: 0, count: 0, warnings: [] }),
+  };
+  const edge = viewFor(makeHass(ringStates), {});
+  const ringGroups = edge.html.match(/<g class="po-ring[^>]*>[\s\S]*?<\/g>/g) || [];
+  equal(ringGroups.length, 3, "three ring groups rendered");
+  ok(ringGroups[0].includes('data-period="today"') && ringGroups[0].includes('data-percent="0"') && !ringGroups[0].includes("po-ring-arc"), "0% ring draws no filled arc");
+  ok(ringGroups[1].includes('data-period="month"') && ringGroups[1].includes('data-percent="50"') && ringGroups[1].includes('stroke-dashoffset="50.000"') && !ringGroups[1].includes("po-ring-arc--full"), "50% ring draws a half-circle rounded arc");
+  ok(ringGroups[2].includes('data-period="year"') && ringGroups[2].includes('data-percent="100"') && ringGroups[2].includes('stroke-dashoffset="0.000"') && ringGroups[2].includes("po-ring-arc--full") && ringGroups[2].includes("stroke-linecap") === false, "100% ring is full and closes with butt caps");
+  ok(ringGroups[0].includes('r="50"') && ringGroups[1].includes('r="36"') && ringGroups[2].includes('r="22"'), "today/month/year radii are ordered outer to inner");
+  ok(edge.html.includes('class="po-availability-number">0,00</span>') && edge.html.includes('class="po-availability-number">50,00</span>') && edge.html.includes('class="po-availability-number">100,00</span>'), "legend text uses the same source percentages as rings");
+
+  const nearFull = viewFor(makeHass({
+    "sensor.power_outages_uptime_today": state("99.85", { uptime_text: "99,85%", outage_seconds: 1, count: 1, warnings: [] }),
+  }), {});
+  ok(nearFull.html.includes('data-period="today" data-state="ok" data-percent="99.85"') && nearFull.html.includes('stroke-dashoffset="0.150"'), "near-100% value produces a proportional almost-full arc");
+  const overFull = viewFor(makeHass({
+    "sensor.power_outages_uptime_today": state("100.5", { uptime_text: "100,50%", outage_seconds: 0, count: 0, warnings: [] }),
+  }), {});
+  ok(overFull.html.includes('data-period="today" data-state="ok" data-percent="100"') && overFull.html.includes("po-ring-arc--full"), "values above 100% clamp the ring to a full circle without overflow");
+  const negative = viewFor(makeHass({
+    "sensor.power_outages_uptime_today": state("-5", { uptime_text: "-5,00%", outage_seconds: 0, count: 0, warnings: [] }),
+  }), {});
+  const negativeGroups = negative.html.match(/<g class="po-ring[^>]*>[\s\S]*?<\/g>/g) || [];
+  ok(negativeGroups[0].includes('data-period="today" data-state="ok" data-percent="0"') && !negativeGroups[0].includes("po-ring-arc"), "negative values clamp the ring to 0% with no arc");
+  const unavailable = viewFor(makeHass({
+    "sensor.power_outages_uptime_today": state("unavailable", { warnings: [] }),
+  }), {});
+  ok(unavailable.html.includes('class="po-ring po-ring--today" data-period="today" data-state="unavailable"><circle class="po-ring-track" cx="60" cy="60" r="50"/></g>'), "unavailable period renders only its empty track");
+  ok(unavailable.html.includes('<span class="po-availability-number">—</span></span><span class="po-availability-label">Dzisiaj</span>'), "unavailable period text remains an em dash with its label");
 }
 
 console.log(`OK Power Outages Card ${I.VERSION}: ${assertions} functional assertions passed`);

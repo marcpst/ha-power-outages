@@ -3,7 +3,7 @@
  * Home Assistant / local fallbacks. Battery runtime is configured per card and
  * calculated by the integration through the dedicated power_outages/runtime_calculate
  * WebSocket operation; this file never implements the runtime formula. */
-const CARD_VERSION = "3.1.1";
+const CARD_VERSION = "3.1.2";
 const CARD_TYPE = "power-outages-card";
 const EDITOR_TYPE = "power-outages-card-editor";
 const STYLE = "__PO_STYLES__";
@@ -11,6 +11,10 @@ const RUNTIME_WS_TYPE = "power_outages/runtime_calculate";
 const SETTINGS_GET_WS_TYPE = "power_outages/settings_get";
 const SETTINGS_SAVE_WS_TYPE = "power_outages/settings_save";
 const RUNTIME_SCHEMA_VERSION = 3;
+const HISTORY_UI_STORAGE_PREFIX = "power-outages-card.ui.v1.";
+const CARD_INSTANCE_ID_PATTERN = /^[a-z0-9][a-z0-9-]{7,63}$/;
+const activeInstanceOwners = new Map();
+const anonymousInstanceSlots = new Map();
 const RUNTIME_DEBOUNCE_MS = 80;
 const RUNTIME_EXPIRY_MARGIN_MS = 1000;
 const RUNTIME_DEFAULT_MIN_SOC = 10;
@@ -573,6 +577,120 @@ function layoutVisibility(config) {
   return { layout, hidden: new Set(layout.hidden) };
 }
 
+function normalizeInstanceId(value) {
+  return typeof value === "string" && CARD_INSTANCE_ID_PATTERN.test(value.trim()) ? value.trim() : "";
+}
+
+function generateInstanceId() {
+  let random = "";
+  try {
+    if (typeof crypto !== "undefined" && crypto && typeof crypto.randomUUID === "function") {
+      random = crypto.randomUUID();
+    }
+  } catch (error) {
+    random = "";
+  }
+  if (!random) random = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+  const candidate = `po-${String(random).toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 48)}`;
+  if (CARD_INSTANCE_ID_PATTERN.test(candidate)) return candidate;
+  return `po-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e9).toString(36)}`;
+}
+
+function getBrowserStorage() {
+  try {
+    if (typeof window !== "undefined" && window && window.localStorage) return window.localStorage;
+  } catch (error) {
+    /* localStorage may be blocked (private mode / third-party context) */
+  }
+  try {
+    if (typeof localStorage !== "undefined" && localStorage) return localStorage;
+  } catch (error) {
+    /* storage access can throw; the card falls back to default UI state */
+  }
+  return null;
+}
+
+function historyStateStorageKey(instanceId) {
+  return `${HISTORY_UI_STORAGE_PREFIX}${instanceId}.history`;
+}
+
+function historyAliasStorageKey(fingerprint, slot) {
+  return `${HISTORY_UI_STORAGE_PREFIX}alias.${fingerprint}.${slot}`;
+}
+
+function configInstanceFingerprint(config) {
+  try {
+    const normalized = normalizeConfig(config);
+    const copy = Object.assign({}, normalized);
+    delete copy.instance_id;
+    const text = JSON.stringify(copy);
+    let hash = 5381;
+    for (let index = 0; index < text.length; index += 1) {
+      hash = ((hash * 33) ^ text.charCodeAt(index)) >>> 0;
+    }
+    return hash.toString(36);
+  } catch (error) {
+    return "unknown";
+  }
+}
+
+function readStoredHistoryState(instanceId, storage) {
+  if (!instanceId) return { found: false, expanded: true };
+  const store = storage || getBrowserStorage();
+  if (!store || typeof store.getItem !== "function") return { found: false, expanded: true };
+  try {
+    const raw = store.getItem(historyStateStorageKey(instanceId));
+    if (!raw) return { found: false, expanded: true };
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && typeof parsed.historyExpanded === "boolean") {
+      return { found: true, expanded: parsed.historyExpanded };
+    }
+  } catch (error) {
+    /* corrupt or inaccessible entry falls back to the default expanded state */
+  }
+  return { found: false, expanded: true };
+}
+
+function readPersistedHistoryExpanded(instanceId, storage) {
+  return readStoredHistoryState(instanceId, storage).expanded;
+}
+
+function writePersistedHistoryExpanded(instanceId, expanded, storage) {
+  if (!instanceId) return false;
+  const store = storage || getBrowserStorage();
+  if (!store || typeof store.setItem !== "function") return false;
+  try {
+    store.setItem(historyStateStorageKey(instanceId), JSON.stringify({ historyExpanded: expanded === true }));
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
+function readStoredAlias(aliasKey, storage) {
+  if (!aliasKey) return "";
+  const store = storage || getBrowserStorage();
+  if (!store || typeof store.getItem !== "function") return "";
+  try {
+    const raw = store.getItem(aliasKey);
+    return normalizeInstanceId(raw || "");
+  } catch (error) {
+    return "";
+  }
+}
+
+function writeStoredAlias(aliasKey, instanceId, storage) {
+  if (!aliasKey || !instanceId) return false;
+  const store = storage || getBrowserStorage();
+  if (!store || typeof store.setItem !== "function") return false;
+  try {
+    store.setItem(aliasKey, instanceId);
+    return true;
+  } catch (error) {
+    return false;
+  }
+}
+
 function normalizeConfig(config) {
   if (!config || typeof config !== "object" || Array.isArray(config)) {
     throw new Error("Power Outages card configuration must be an object");
@@ -599,6 +717,8 @@ function normalizeConfig(config) {
       if (typeof value === "string" && value.trim()) normalized.entities[role] = value.trim();
     }
   }
+  const instanceId = normalizeInstanceId(config.instance_id);
+  if (instanceId) normalized.instance_id = instanceId;
   return normalized;
 }
 
@@ -788,6 +908,7 @@ function exportCardConfig(config) {
     notifications: normalized.notifications ? normalizeNotificationConfig(normalized.notifications) : null,
   };
   if (normalized.grid_entity) result.grid_entity = normalized.grid_entity;
+  if (normalized.instance_id) result.instance_id = normalized.instance_id;
   return result;
 }
 
@@ -1276,6 +1397,15 @@ function formatPercent(pct, lang) {
   return `${lang === "pl" ? fixed.replace(".", ",") : fixed}%`;
 }
 
+const AVAILABILITY_RING_RADII = { today: 50, month: 36, year: 22 };
+const AVAILABILITY_RING_STROKE_WIDTH = 8;
+
+function clampPercent(value) {
+  const number = numberOrNull(value);
+  if (number === null) return null;
+  return Math.min(100, Math.max(0, number));
+}
+
 function splitPercentText(text) {
   const raw = typeof text === "string" ? text.trim() : "";
   if (!raw || raw === "—") return { number: "—", unit: "" };
@@ -1572,6 +1702,8 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
         key,
         label,
         available: false,
+        pct: null,
+        ringPct: null,
         pctText: "—",
         pctNumber: "—",
         pctUnit: "",
@@ -1593,6 +1725,8 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
       key,
       label,
       available: true,
+      pct,
+      ringPct: clampPercent(pct),
       pctText,
       pctNumber: pctParts.number,
       pctUnit: pctParts.unit,
@@ -1739,38 +1873,20 @@ function renderClock(parts, className, label) {
     + "</span>";
 }
 
-function renderMarkup(vm, config, historyExpanded = true, runtimeDetailsExpanded = true) {
-  void config;
-  const s = STRINGS[vm.language] || STRINGS.en;
-  const cardClass = `po-card${vm.compact ? " po-card--compact" : ""}`;
-  if (!vm.found) {
-    return `<ha-card class="${cardClass}"><div class="po-shell po-unavailable" role="status">`
-      + `<span class="po-empty-icon">${iconSvg("help")}</span>`
-      + `<h2 class="po-title">${escapeHtml(vm.title)}</h2>`
-      + `<p class="po-empty-title">${escapeHtml(vm.noIntegration.title)}</p>`
-      + `<p class="po-empty-hint">${escapeHtml(vm.noIntegration.hint)}</p>`
-      + "</div></ha-card>";
-  }
-
+function resolveLayoutElements(vm, config) {
   const layout = normalizeLayoutConfig(vm.layout || (config && config.layout), config ? config.show_history !== false : true);
   const hidden = new Set(layout.hidden);
   const visibleOrder = layout.order.filter((id) => !hidden.has(id));
   const visibleHalves = visibleOrder.filter((id) => LAYOUT_HALF_IDS.has(id)).length;
   const elementClass = (id) => `po-element ${LAYOUT_HALF_IDS.has(id) ? "po-element--half" : "po-element--full"}${LAYOUT_HALF_IDS.has(id) && visibleHalves === 1 ? " po-element--solo" : ""}`;
+  return { layout, hidden, visibleOrder, elementClass };
+}
 
-  const header = `<header class="po-head"><h2 class="po-title">${escapeHtml(vm.title)}</h2></header>`;
-  const topRow = `<div class="po-top-row"><span class="po-pill po-pill--${vm.pill.tone}" data-role="grid-pill" data-tone="${vm.pill.tone}" role="status">`
-    + `<span class="po-pill-dot" aria-hidden="true"></span><span class="po-pill-text">${escapeHtml(vm.pill.label)}</span></span></div>`;
-
-  const source = `<article class="po-tile po-tile--source ${elementClass("power_source")}${vm.source.active ? " po-tile--active" : ""}" data-role="power-source" data-state="${vm.source.key}" data-active="${vm.source.active ? "true" : "false"}">`
-    + `<span class="po-tile-head"><span class="po-icon-well">${iconSvg(vm.source.icon, "po-tile-icon")}</span><span class="po-tile-name">${escapeHtml(s.source_label)}</span></span>`
-    + `<strong class="po-tile-value">${escapeHtml(vm.source.label)}</strong>`
-    + "</article>";
-  const status = `<article class="po-tile po-tile--status ${elementClass("outage_status")}${vm.status.active ? " po-tile--active" : ""}" data-role="outage-status" data-state="${vm.status.key}" data-active="${vm.status.active ? "true" : "false"}">`
-    + `<span class="po-tile-head"><span class="po-icon-well">${iconSvg(vm.status.icon, "po-tile-icon")}</span><span class="po-tile-name">${escapeHtml(s.status_label)}</span></span>`
-    + `<strong class="po-tile-value">${escapeHtml(vm.status.label)}</strong>`
-    + "</article>";
-
+function renderRuntimeTileMarkup(vm, config, runtimeDetailsExpanded = true) {
+  if (!vm.runtime || !vm.runtime.visible) return "";
+  const { hidden, elementClass } = resolveLayoutElements(vm, config);
+  if (hidden.has("battery_runtime")) return "";
+  const s = STRINGS[vm.language] || STRINGS.en;
   const runtimeAvailable = vm.runtime.visible && vm.runtime.available;
   const runtimeHighlighted = vm.runtime.visible && Boolean(vm.outageActive);
   const runtimeHead = `<span class="po-tile-head">${iconSvg("timer", "po-tile-icon")}<span class="po-tile-name">${escapeHtml(s.runtime_label)}</span></span>`;
@@ -1804,10 +1920,73 @@ function renderMarkup(vm, config, historyExpanded = true, runtimeDetailsExpanded
     ["data-max-soc-percent", vm.runtime.maxSocPercent],
     ["data-load-w", vm.runtime.loadPowerW],
   ].map(([name, value]) => numberOrNull(value) === null ? "" : ` ${name}="${escapeHtml(String(numberOrNull(value)))}"`).join("");
-  const runtime = vm.runtime.visible
-    ? `<article class="po-tile po-runtime-tile ${elementClass("battery_runtime")}${runtimeHighlighted ? " po-tile--active" : ""}" data-role="battery-runtime" data-state="${escapeHtml(vm.runtime.state)}" data-active="${runtimeHighlighted ? "true" : "false"}" data-available="${runtimeAvailable ? "true" : "false"}" data-source="${escapeHtml(vm.runtime.source)}" data-mode="${escapeHtml(vm.runtime.mode || "")}" data-estimate="${vm.runtime.estimate ? "true" : "false"}" data-capacity-source="${escapeHtml(vm.runtime.capacitySource || "")}" data-soc-source="${escapeHtml((vm.runtime.sources.soc && vm.runtime.sources.soc.source) || "")}" data-grid-source="${escapeHtml(vm.runtime.gridSource || "")}"${runtimeNumAttrs}${vm.runtime.tooltip ? ` title="${escapeHtml(vm.runtime.tooltip)}"` : ""} aria-label="${escapeHtml(s.runtime_aria)}: ${escapeHtml(runtimeAvailable ? vm.runtime.text : vm.runtime.message)}">`
-      + runtimeHead + runtimeBody + "</article>"
-    : "";
+  return `<article class="po-tile po-runtime-tile ${elementClass("battery_runtime")}${runtimeHighlighted ? " po-tile--active" : ""}" data-role="battery-runtime" data-state="${escapeHtml(vm.runtime.state)}" data-active="${runtimeHighlighted ? "true" : "false"}" data-available="${runtimeAvailable ? "true" : "false"}" data-source="${escapeHtml(vm.runtime.source)}" data-mode="${escapeHtml(vm.runtime.mode || "")}" data-estimate="${vm.runtime.estimate ? "true" : "false"}" data-capacity-source="${escapeHtml(vm.runtime.capacitySource || "")}" data-soc-source="${escapeHtml((vm.runtime.sources.soc && vm.runtime.sources.soc.source) || "")}" data-grid-source="${escapeHtml(vm.runtime.gridSource || "")}"${runtimeNumAttrs}${vm.runtime.tooltip ? ` title="${escapeHtml(vm.runtime.tooltip)}"` : ""} aria-label="${escapeHtml(s.runtime_aria)}: ${escapeHtml(runtimeAvailable ? vm.runtime.text : vm.runtime.message)}">`
+    + runtimeHead + runtimeBody + "</article>";
+}
+
+function renderAvailabilityMarkup(vm, elementClass) {
+  const s = STRINGS[vm.language] || STRINGS.en;
+  const periods = vm.availability.periods;
+  const rings = periods.map((period) => {
+    const radius = AVAILABILITY_RING_RADII[period.key] || AVAILABILITY_RING_RADII.year;
+    const ringPct = period.available ? clampPercent(period.pct) : null;
+    const arc = ringPct !== null && ringPct > 0
+      ? `<circle class="po-ring-arc${ringPct >= 100 ? " po-ring-arc--full" : ""}" cx="60" cy="60" r="${radius}" pathLength="100" stroke-dasharray="100" stroke-dashoffset="${(100 - ringPct).toFixed(3)}" transform="rotate(-90 60 60)"/>`
+      : "";
+    const attrs = `class="po-ring po-ring--${escapeHtml(period.key)}" data-period="${escapeHtml(period.key)}" data-state="${period.available ? "ok" : "unavailable"}"${ringPct === null ? "" : ` data-percent="${escapeHtml(String(ringPct))}"`}`;
+    return `<g ${attrs}><circle class="po-ring-track" cx="60" cy="60" r="${radius}"/>${arc}</g>`;
+  }).join("");
+  const legend = periods.map((period) => {
+    const parts = period.pctNumber !== undefined
+      ? { number: period.pctNumber, unit: period.pctUnit || "" }
+      : splitPercentText(period.pctText);
+    return `<div class="po-availability-item po-availability-item--${escapeHtml(period.key)}" role="listitem" data-period="${escapeHtml(period.key)}" data-tone="${period.tone}" data-state="${period.available ? "ok" : "unavailable"}">`
+      + `<span class="po-availability-value"><span class="po-availability-number">${escapeHtml(parts.number)}</span>`
+      + (parts.unit ? `<span class="po-availability-unit">${escapeHtml(parts.unit)}</span>` : "")
+      + "</span>"
+      + `<span class="po-availability-label">${escapeHtml(period.label)}</span>`
+      + "</div>";
+  }).join("");
+  return `<section class="po-section po-availability-section ${elementClass("availability")}" data-role="availability" aria-label="${escapeHtml(s.availability_title)}">`
+    + '<div class="po-availability">'
+    + `<div class="po-availability-chart" aria-hidden="true"><svg class="po-availability-rings" viewBox="0 0 120 120" aria-hidden="true" focusable="false">${rings}</svg></div>`
+    + `<div class="po-availability-legend" role="list">${legend}</div>`
+    + "</div>"
+    + (vm.availability.notes.length
+      ? `<ul class="po-notes" role="status">${vm.availability.notes.map((note) => `<li>${iconSvg("alert", "po-note-icon")}<span>${escapeHtml(note)}</span></li>`).join("")}</ul>`
+      : "")
+    + "</section>";
+}
+
+function renderMarkup(vm, config, historyExpanded = true, runtimeDetailsExpanded = true) {
+  void config;
+  const s = STRINGS[vm.language] || STRINGS.en;
+  const cardClass = `po-card${vm.compact ? " po-card--compact" : ""}`;
+  if (!vm.found) {
+    return `<ha-card class="${cardClass}"><div class="po-shell po-unavailable" role="status">`
+      + `<span class="po-empty-icon">${iconSvg("help")}</span>`
+      + `<h2 class="po-title">${escapeHtml(vm.title)}</h2>`
+      + `<p class="po-empty-title">${escapeHtml(vm.noIntegration.title)}</p>`
+      + `<p class="po-empty-hint">${escapeHtml(vm.noIntegration.hint)}</p>`
+      + "</div></ha-card>";
+  }
+
+  const { hidden, visibleOrder, elementClass } = resolveLayoutElements(vm, config);
+
+  const header = `<header class="po-head"><h2 class="po-title">${escapeHtml(vm.title)}</h2></header>`;
+  const topRow = `<div class="po-top-row"><span class="po-pill po-pill--${vm.pill.tone}" data-role="grid-pill" data-tone="${vm.pill.tone}" role="status">`
+    + `<span class="po-pill-dot" aria-hidden="true"></span><span class="po-pill-text">${escapeHtml(vm.pill.label)}</span></span></div>`;
+
+  const source = `<article class="po-tile po-tile--source ${elementClass("power_source")}${vm.source.active ? " po-tile--active" : ""}" data-role="power-source" data-state="${vm.source.key}" data-active="${vm.source.active ? "true" : "false"}">`
+    + `<span class="po-tile-head"><span class="po-icon-well">${iconSvg(vm.source.icon, "po-tile-icon")}</span><span class="po-tile-name">${escapeHtml(s.source_label)}</span></span>`
+    + `<strong class="po-tile-value">${escapeHtml(vm.source.label)}</strong>`
+    + "</article>";
+  const status = `<article class="po-tile po-tile--status ${elementClass("outage_status")}${vm.status.active ? " po-tile--active" : ""}" data-role="outage-status" data-state="${vm.status.key}" data-active="${vm.status.active ? "true" : "false"}">`
+    + `<span class="po-tile-head"><span class="po-icon-well">${iconSvg(vm.status.icon, "po-tile-icon")}</span><span class="po-tile-name">${escapeHtml(s.status_label)}</span></span>`
+    + `<strong class="po-tile-value">${escapeHtml(vm.status.label)}</strong>`
+    + "</article>";
+
+  const runtime = renderRuntimeTileMarkup(vm, config, runtimeDetailsExpanded);
 
   let history = "";
   if (vm.history.visible) {
@@ -1833,7 +2012,7 @@ function renderMarkup(vm, config, historyExpanded = true, runtimeDetailsExpanded
       + `<div class="po-panel" data-expanded="${expanded ? "true" : "false"}">`
       + '<h3 class="po-panel-heading"><button type="button" class="po-panel-head po-history-toggle" data-action="toggle-history" aria-expanded="'
       + (expanded ? "true" : "false") + '" aria-controls="po-history-body">'
-      + `<span class="po-history-icon">${mdiIcon("mdi:history", "po-history-icon-svg")}</span>`
+      + `<span class="po-history-icon po-icon-well">${mdiIcon("mdi:history", "po-tile-icon")}</span>`
       + `<span class="po-panel-title" id="po-history-title">${escapeHtml(s.history_title)}</span>`
       + `<span class="po-history-chevron">${mdiIcon("mdi:chevron-down", "po-history-chevron-svg")}</span>`
       + "</button></h3>"
@@ -1842,23 +2021,7 @@ function renderMarkup(vm, config, historyExpanded = true, runtimeDetailsExpanded
       + "</section>";
   }
 
-  const periods = `<section class="po-section po-availability-section ${elementClass("availability")}" data-role="availability" aria-label="${escapeHtml(s.availability_title)}">`
-    + `<div class="po-availability">${vm.availability.periods.map((period) => {
-      const parts = period.pctNumber !== undefined
-        ? { number: period.pctNumber, unit: period.pctUnit || "" }
-        : splitPercentText(period.pctText);
-      return `<article class="po-period" data-period="${escapeHtml(period.key)}" data-tone="${period.tone}" data-state="${period.available ? "ok" : "unavailable"}">`
-        + `<span class="po-tile-head"><span class="po-tile-name">${escapeHtml(period.label)}</span></span>`
-        + `<span class="po-period-reading"><span class="po-period-value">${escapeHtml(parts.number)}</span>`
-        + (parts.unit ? `<span class="po-period-unit">${escapeHtml(parts.unit)}</span>` : "")
-        + "</span>"
-        + `<span class="po-period-summary"><span class="po-status-dot" aria-hidden="true"></span><span class="po-period-summary-text">${escapeHtml(period.summary)}</span></span>`
-        + "</article>";
-    }).join("")}</div>`
-    + (vm.availability.notes.length
-      ? `<ul class="po-notes" role="status">${vm.availability.notes.map((note) => `<li>${iconSvg("alert", "po-note-icon")}<span>${escapeHtml(note)}</span></li>`).join("")}</ul>`
-      : "")
-    + "</section>";
+  const periods = renderAvailabilityMarkup(vm, elementClass);
 
   const statTiles = vm.stats.map((stat) => {
     if (stat.key === "last") {
@@ -1914,13 +2077,60 @@ function renderMarkup(vm, config, historyExpanded = true, runtimeDetailsExpanded
 function stateSignature(hass, config, lang) {
   const entities = discoverEntities(hass, config);
   const states = (hass && hass.states) || {};
-  return `${lang}|${Object.values(entities).map((info) => {
+  const runtimeManaged = Boolean(config && config.runtime);
+  return `${lang}|${Object.entries(entities).map(([role, info]) => {
+    if (runtimeManaged && role === "battery_runtime") return `${info.entityId}:managed`;
     const state = info.available ? states[info.entityId] : null;
     if (!state) return `${info.entityId}:missing`;
     let attrs = "";
     try { attrs = JSON.stringify(state.attributes || {}); } catch (error) { attrs = ""; }
     return `${info.entityId}:${state.state}:${state.last_updated || state.last_changed || ""}:${attrs}`;
   }).join("||")}`;
+}
+
+function canMorphDom() {
+  try {
+    if (typeof document === "undefined" || !document || typeof document.createElement !== "function") return false;
+    const template = document.createElement("template");
+    return Boolean(template && template.content && typeof template.content.querySelector === "function" && typeof template.content.cloneNode === "function");
+  } catch (error) {
+    return false;
+  }
+}
+
+function morphDomNode(current, next) {
+  if (!current || !next) return;
+  if (current.nodeType !== next.nodeType) {
+    current.replaceWith(next.cloneNode(true));
+    return;
+  }
+  if (current.nodeType === 3 || current.nodeType === 8) {
+    if (current.nodeValue !== next.nodeValue) current.nodeValue = next.nodeValue;
+    return;
+  }
+  if (current.nodeType !== 1) return;
+  if (current.tagName !== next.tagName || current.namespaceURI !== next.namespaceURI) {
+    current.replaceWith(next.cloneNode(true));
+    return;
+  }
+  if (current.attributes && next.attributes) {
+    for (const attr of Array.from(current.attributes)) {
+      if (!next.hasAttribute(attr.name)) current.removeAttribute(attr.name);
+    }
+    for (const attr of Array.from(next.attributes)) {
+      if (current.getAttribute(attr.name) !== attr.value) current.setAttribute(attr.name, attr.value);
+    }
+  }
+  const currentChildren = Array.from(current.childNodes || []);
+  const nextChildren = Array.from(next.childNodes || []);
+  const max = Math.max(currentChildren.length, nextChildren.length);
+  for (let index = 0; index < max; index += 1) {
+    const currentChild = currentChildren[index];
+    const nextChild = nextChildren[index];
+    if (currentChild && nextChild) morphDomNode(currentChild, nextChild);
+    else if (nextChild) current.appendChild(nextChild.cloneNode(true));
+    else if (currentChild) current.removeChild(currentChild);
+  }
 }
 
 class PowerOutagesCard extends HTMLElement {
@@ -1933,6 +2143,7 @@ class PowerOutagesCard extends HTMLElement {
     this._rendered = false;
     this._viewModel = null;
     this._historyExpanded = true;
+    this._historyStateId = "";
     this._runtimeDetailsExpanded = true;
     this._isConnected = false;
     this._runtimeResult = null;
@@ -1941,6 +2152,23 @@ class PowerOutagesCard extends HTMLElement {
     this._runtimeDebounceTimer = null;
     this._runtimeExpiryTimer = null;
     this._runtimeRequestSeq = 0;
+    this._clockTimer = null;
+    this._runtimeAnchor = null;
+    this._legacyRuntimeSeconds = null;
+    this._instanceId = "";
+    this._instanceIdAdvertised = "";
+    this._instanceIdConfigured = false;
+    this._anonymousAliasKey = "";
+    this._anonymousFingerprint = "";
+    this._anonymousSlot = null;
+    this._boundControls = new WeakSet();
+    this._templateSupport = undefined;
+    this._visibilityListenerAttached = false;
+    this._onVisibilityChange = () => this._handleVisibilityChange();
+    this._fullReplaceCount = 0;
+    this._domPatchCount = 0;
+    this._clockTickCount = 0;
+    this._clockDomUpdateCount = 0;
   }
 
   static get version() {
@@ -1964,16 +2192,154 @@ class PowerOutagesCard extends HTMLElement {
     return document.createElement(EDITOR_TYPE);
   }
 
+  _canMorphDom() {
+    if (this._templateSupport === undefined) this._templateSupport = canMorphDom();
+    return this._templateSupport;
+  }
+
+  _releaseAnonymousSlot() {
+    if (!this._anonymousFingerprint || this._anonymousSlot === null) return;
+    const slots = anonymousInstanceSlots.get(this._anonymousFingerprint);
+    if (slots && slots.get(this._anonymousSlot) === this) slots.delete(this._anonymousSlot);
+    if (slots && slots.size === 0) anonymousInstanceSlots.delete(this._anonymousFingerprint);
+    this._anonymousSlot = null;
+  }
+
+  _assignAnonymousSlot(fingerprint) {
+    let slots = anonymousInstanceSlots.get(fingerprint);
+    if (!slots) {
+      slots = new Map();
+      anonymousInstanceSlots.set(fingerprint, slots);
+    }
+    let slot = 0;
+    while (slots.has(slot) && slots.get(slot) !== this) slot += 1;
+    slots.set(slot, this);
+    return slot;
+  }
+
+  _claimInstanceOwner(id) {
+    const previous = this._instanceId;
+    activeInstanceOwners.set(id, this);
+    if (previous && previous !== id && activeInstanceOwners.get(previous) === this) {
+      activeInstanceOwners.delete(previous);
+    }
+    this._instanceId = id;
+  }
+
+  _releaseInstanceOwner() {
+    if (this._instanceId && activeInstanceOwners.get(this._instanceId) === this) {
+      activeInstanceOwners.delete(this._instanceId);
+    }
+  }
+
+  _resolveInstance(rawId, rawConfig, previousId) {
+    const explicit = normalizeInstanceId(rawId);
+    let id = "";
+    let needsPersist = false;
+    if (explicit) {
+      this._releaseAnonymousSlot();
+      this._anonymousAliasKey = "";
+      this._anonymousFingerprint = "";
+      this._instanceIdConfigured = true;
+      id = explicit;
+      const owner = activeInstanceOwners.get(id);
+      if (owner && owner !== this) {
+        id = generateInstanceId();
+        needsPersist = true;
+        this._instanceIdConfigured = false;
+      }
+    } else if (previousId && !this._instanceIdConfigured) {
+      id = previousId;
+      const owner = activeInstanceOwners.get(id);
+      if (owner && owner !== this) id = generateInstanceId();
+      needsPersist = true;
+    } else if (previousId && this._instanceIdConfigured) {
+      this._instanceIdConfigured = false;
+      const fingerprint = configInstanceFingerprint(rawConfig);
+      this._releaseAnonymousSlot();
+      this._anonymousFingerprint = fingerprint;
+      this._anonymousSlot = this._assignAnonymousSlot(fingerprint);
+      this._anonymousAliasKey = historyAliasStorageKey(fingerprint, this._anonymousSlot);
+      id = generateInstanceId();
+      needsPersist = true;
+    } else {
+      this._instanceIdConfigured = false;
+      const fingerprint = configInstanceFingerprint(rawConfig);
+      if (fingerprint !== this._anonymousFingerprint || this._anonymousSlot === null) {
+        this._releaseAnonymousSlot();
+        this._anonymousFingerprint = fingerprint;
+        this._anonymousSlot = this._assignAnonymousSlot(fingerprint);
+        this._anonymousAliasKey = historyAliasStorageKey(fingerprint, this._anonymousSlot);
+      }
+      const storage = getBrowserStorage();
+      const aliasId = readStoredAlias(this._anonymousAliasKey, storage);
+      let candidate = aliasId && CARD_INSTANCE_ID_PATTERN.test(aliasId) ? aliasId : "";
+      if (candidate) {
+        const owner = activeInstanceOwners.get(candidate);
+        if ((owner && owner !== this) || (storage && !readStoredHistoryState(candidate, storage).found)) candidate = "";
+      }
+      id = candidate || generateInstanceId();
+      writeStoredAlias(this._anonymousAliasKey, id, storage);
+      needsPersist = true;
+    }
+    if (!id || !CARD_INSTANCE_ID_PATTERN.test(id)) {
+      id = generateInstanceId();
+      needsPersist = true;
+    }
+    let guard = 0;
+    while (activeInstanceOwners.has(id) && activeInstanceOwners.get(id) !== this && guard < 20) {
+      id = generateInstanceId();
+      needsPersist = true;
+      guard += 1;
+    }
+    this._claimInstanceOwner(id);
+    return { id, needsPersist };
+  }
+
+  _advertiseInstanceId() {
+    if (!this._isConnected || !this._config || !this._instanceId) return;
+    if (this._instanceIdAdvertised === this._instanceId) return;
+    this._instanceIdAdvertised = this._instanceId;
+    try {
+      this.dispatchEvent(new CustomEvent("config-changed", {
+        detail: { config: exportCardConfig(this._config) },
+        bubbles: true,
+        composed: true,
+      }));
+    } catch (error) {
+      this._instanceIdAdvertised = "";
+    }
+  }
+
+  _loadHistoryState(instanceId) {
+    this._historyStateId = instanceId || "";
+    this._historyExpanded = readPersistedHistoryExpanded(instanceId);
+  }
+
+  _persistHistoryState() {
+    if (!this._instanceId) return;
+    const storage = getBrowserStorage();
+    writePersistedHistoryExpanded(this._instanceId, this._historyExpanded, storage);
+    if (this._anonymousAliasKey) writeStoredAlias(this._anonymousAliasKey, this._instanceId, storage);
+  }
+
   setConfig(config) {
     const next = normalizeConfig(config);
+    const previousId = this._instanceId || "";
     const previousRuntime = this._config ? JSON.stringify(this._config.runtime) : "";
     const nextRuntime = JSON.stringify(next.runtime);
+    const rawId = normalizeInstanceId(config && config.instance_id);
+    const resolved = this._resolveInstance(rawId, config, previousId);
+    next.instance_id = resolved.id;
     this._config = next;
+    if (this._historyStateId !== resolved.id) this._loadHistoryState(resolved.id);
     this._signature = "";
     if (previousRuntime !== nextRuntime) {
       this._runtimeResult = null;
       this._runtimeResultKey = "";
       this._runtimeInputKey = "";
+      this._runtimeAnchor = null;
+      this._legacyRuntimeSeconds = null;
       this._clearRuntimeTimers();
       this._runtimeRequestSeq += 1;
     }
@@ -1981,6 +2347,7 @@ class PowerOutagesCard extends HTMLElement {
       this._render();
       if (this._isConnected) this._syncRuntime();
     }
+    if (this._isConnected && resolved.needsPersist) this._advertiseInstanceId();
   }
 
   getConfig() {
@@ -1999,18 +2366,65 @@ class PowerOutagesCard extends HTMLElement {
     return this._hass;
   }
 
+  _attachVisibilityListener() {
+    if (this._visibilityListenerAttached) return;
+    try {
+      if (typeof document !== "undefined" && document && typeof document.addEventListener === "function") {
+        document.addEventListener("visibilitychange", this._onVisibilityChange);
+        this._visibilityListenerAttached = true;
+      }
+    } catch (error) {
+      this._visibilityListenerAttached = false;
+    }
+  }
+
+  _detachVisibilityListener() {
+    if (!this._visibilityListenerAttached) return;
+    try {
+      if (typeof document !== "undefined" && document && typeof document.removeEventListener === "function") {
+        document.removeEventListener("visibilitychange", this._onVisibilityChange);
+      }
+    } catch (error) {
+      /* nothing to clean up */
+    }
+    this._visibilityListenerAttached = false;
+  }
+
   connectedCallback() {
     this._isConnected = true;
+    this._attachVisibilityListener();
+    if (this._instanceId) {
+      const owner = activeInstanceOwners.get(this._instanceId);
+      if (owner && owner !== this) {
+        this._claimInstanceOwner(generateInstanceId());
+        if (this._config) this._config.instance_id = this._instanceId;
+        this._loadHistoryState(this._instanceId);
+        this._instanceIdAdvertised = "";
+      } else {
+        activeInstanceOwners.set(this._instanceId, this);
+      }
+      if (!this._instanceIdConfigured && this._anonymousFingerprint) {
+        this._anonymousSlot = this._assignAnonymousSlot(this._anonymousFingerprint);
+        this._anonymousAliasKey = historyAliasStorageKey(this._anonymousFingerprint, this._anonymousSlot);
+        writeStoredAlias(this._anonymousAliasKey, this._instanceId);
+      }
+    }
     if (this._config && this._hass) {
       this._render();
       this._runtimeInputKey = "";
       this._syncRuntime();
     }
+    if (this._config && !this._instanceIdConfigured) this._advertiseInstanceId();
+    this._syncClockTimer();
   }
 
   disconnectedCallback() {
     this._isConnected = false;
+    this._detachVisibilityListener();
     this._clearRuntimeTimers();
+    this._releaseInstanceOwner();
+    this._releaseAnonymousSlot();
+    this._instanceIdAdvertised = "";
     this._runtimeRequestSeq += 1;
     this._runtimeInputKey = "";
   }
@@ -2022,7 +2436,7 @@ class PowerOutagesCard extends HTMLElement {
     }
   }
 
-  _clearRuntimeTimers() {
+  _clearRequestTimers() {
     if (this._runtimeDebounceTimer !== null) {
       clearTimeout(this._runtimeDebounceTimer);
       this._runtimeDebounceTimer = null;
@@ -2030,16 +2444,85 @@ class PowerOutagesCard extends HTMLElement {
     this._clearExpiryTimer();
   }
 
-  _runtimeDataForRender() {
+  _clearClockTimer() {
+    if (this._clockTimer !== null && this._clockTimer !== undefined) {
+      if (typeof clearInterval === "function") clearInterval(this._clockTimer);
+      this._clockTimer = null;
+    }
+  }
+
+  _clearRuntimeTimers() {
+    this._clearRequestTimers();
+    this._clearClockTimer();
+  }
+
+  _documentHidden() {
+    try {
+      if (typeof document === "undefined" || !document) return false;
+      return document.visibilityState === "hidden" || document.hidden === true;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  _remainingRuntimeSeconds(nowMs = Date.now()) {
+    const anchor = this._runtimeAnchor;
+    if (!anchor || !Number.isFinite(anchor.deadlineMs)) return null;
+    const remainingMs = anchor.deadlineMs - nowMs;
+    if (!Number.isFinite(remainingMs)) return null;
+    return Math.max(0, Math.ceil(remainingMs / 1000));
+  }
+
+  _setRuntimeAnchorFromData(data, nowMs = Date.now()) {
+    if (data && data.available && data.seconds !== null && data.seconds !== undefined) {
+      const seconds = Math.max(0, Math.round(data.seconds));
+      this._runtimeAnchor = { seconds, receivedAt: nowMs, deadlineMs: nowMs + seconds * 1000, mode: data.mode || "" };
+    } else {
+      this._runtimeAnchor = null;
+    }
+  }
+
+  _syncLegacyRuntimeAnchor(runtimeData, nowMs = Date.now()) {
+    if (!runtimeData || !runtimeData.available || runtimeData.seconds === null || runtimeData.seconds === undefined) {
+      this._legacyRuntimeSeconds = null;
+      this._runtimeAnchor = null;
+      return;
+    }
+    const seconds = Math.max(0, Math.round(runtimeData.seconds));
+    if (this._legacyRuntimeSeconds === seconds && this._runtimeAnchor) return;
+    this._legacyRuntimeSeconds = seconds;
+    this._setRuntimeAnchorFromData(runtimeData, nowMs);
+  }
+
+  _withRuntimeCountdown(data, nowMs = Date.now()) {
+    if (!data || !data.available || data.seconds === null || data.seconds === undefined) return data;
+    const remaining = this._remainingRuntimeSeconds(nowMs);
+    if (remaining === null) return data;
+    return Object.assign({}, data, { seconds: remaining });
+  }
+
+  _runtimeDataForRender(nowMs = Date.now()) {
     const runtime = this._config && this._config.runtime;
     if (!runtime) return null;
     const mode = runtimeModeFor(runtime);
     if (mode === "disabled") return runtimeDisabledData();
     const key = JSON.stringify(runtime);
     if (this._runtimeResult && this._runtimeResultKey === key) {
-      return runtimeDataFromBackend(this._runtimeResult, mode);
+      return this._withRuntimeCountdown(runtimeDataFromBackend(this._runtimeResult, mode), nowMs);
     }
     return runtimeLoadingData(mode);
+  }
+
+  _buildViewModelForCurrentState(nowMs = Date.now()) {
+    const lang = resolveLanguage(this._config, this._hass);
+    const model = readMonitorState(this._hass, this._config);
+    if (!this._config.runtime) this._syncLegacyRuntimeAnchor(model.runtime, nowMs);
+    const runtimeOverride = this._runtimeDataForRender(nowMs);
+    let effectiveModel = model;
+    if (!runtimeOverride && model.runtime && model.runtime.available) {
+      effectiveModel = Object.assign({}, model, { runtime: this._withRuntimeCountdown(model.runtime, nowMs) });
+    }
+    return buildViewModel(effectiveModel, this._config, lang, readTimeZone(this._hass), new Date(nowMs), runtimeOverride);
   }
 
   _syncRuntime() {
@@ -2058,7 +2541,7 @@ class PowerOutagesCard extends HTMLElement {
   }
 
   _scheduleRuntimeEvaluation(delay = RUNTIME_DEBOUNCE_MS) {
-    this._clearRuntimeTimers();
+    this._clearRequestTimers();
     if (!this._isConnected || !this._config || !this._hass) return;
     const runtime = this._config.runtime;
     if (!runtime || runtimeModeFor(runtime) === "disabled") return;
@@ -2112,8 +2595,41 @@ class PowerOutagesCard extends HTMLElement {
     this._runtimeResultKey = JSON.stringify(runtime);
     this._clearExpiryTimer();
     this._scheduleRuntimeExpiry(payload);
-    this._signature = "";
-    this._render();
+    const mapped = runtimeDataFromBackend(payload, mode);
+    this._setRuntimeAnchorFromData(mapped, Date.now());
+    const canPatch = this._canMorphDom() && this._rendered && this._viewModel && Boolean(this.shadowRoot && this.shadowRoot.querySelector("ha-card.po-card"));
+    if (canPatch) {
+      this._updateRuntimeTileOnly();
+    } else {
+      this._signature = "";
+      this._render();
+    }
+    this._syncClockTimer();
+  }
+
+  _updateRuntimeTileOnly() {
+    if (!this._config || !this._hass || !this.shadowRoot) return;
+    this._viewModel = this._buildViewModelForCurrentState(Date.now());
+    const existing = this.shadowRoot.querySelector('[data-role="battery-runtime"]');
+    const runtimeHtml = renderRuntimeTileMarkup(this._viewModel, this._config, this._runtimeDetailsExpanded);
+    if (!existing && !runtimeHtml) return;
+    if (!existing && runtimeHtml) {
+      this._signature = "";
+      this._render();
+      return;
+    }
+    if (existing && !runtimeHtml) {
+      existing.remove();
+      this._domPatchCount += 1;
+      return;
+    }
+    const template = document.createElement("template");
+    template.innerHTML = runtimeHtml;
+    const next = template.content.firstElementChild;
+    if (!next) return;
+    morphDomNode(existing, next);
+    this._bindControls();
+    this._domPatchCount += 1;
   }
 
   _scheduleRuntimeExpiry(result) {
@@ -2126,6 +2642,80 @@ class PowerOutagesCard extends HTMLElement {
       if (!this._isConnected) return;
       this._scheduleRuntimeEvaluation(0);
     }, delayMs);
+  }
+
+  _syncClockTimer() {
+    const clockPresent = this._isConnected && this._canMorphDom() && Boolean(this.shadowRoot && this.shadowRoot.querySelector(".po-runtime-clock"));
+    const runtime = this._viewModel && this._viewModel.runtime;
+    const visibleAvailable = Boolean(runtime && runtime.visible && runtime.available);
+    const remaining = this._remainingRuntimeSeconds(Date.now());
+    const shouldRun = Boolean(clockPresent && !this._documentHidden() && visibleAvailable && remaining !== null && remaining > 0);
+    if (!shouldRun) {
+      this._clearClockTimer();
+      return;
+    }
+    if (this._clockTimer === null || this._clockTimer === undefined) {
+      if (typeof setInterval !== "function") return;
+      this._clockTimer = setInterval(() => this._onClockTick(), 1000);
+    }
+  }
+
+  _renderClockTick(nowMs = Date.now()) {
+    const remaining = this._remainingRuntimeSeconds(nowMs);
+    if (remaining === null || !this.shadowRoot) return;
+    const clock = this.shadowRoot.querySelector(".po-runtime-clock");
+    if (!clock) return;
+    const lang = resolveLanguage(this._config, this._hass);
+    const parts = clockParts(remaining, lang);
+    if (!parts) return;
+    const digits = clock.querySelectorAll(".po-clock-digits");
+    let changed = false;
+    for (let index = 0; index < parts.length && index < digits.length; index += 1) {
+      if (digits[index].textContent !== parts[index].digits) {
+        digits[index].textContent = parts[index].digits;
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    const text = formatHms(remaining);
+    clock.setAttribute("aria-label", text);
+    const tile = this.shadowRoot.querySelector('[data-role="battery-runtime"]');
+    if (tile) {
+      const s = STRINGS[lang] || STRINGS.en;
+      tile.setAttribute("aria-label", `${s.runtime_aria}: ${text}`);
+    }
+    if (this._viewModel && this._viewModel.runtime) {
+      this._viewModel.runtime.seconds = remaining;
+      this._viewModel.runtime.text = text;
+      this._viewModel.runtime.parts = parts;
+    }
+    this._clockDomUpdateCount += 1;
+  }
+
+  _onClockTick() {
+    this._clockTickCount += 1;
+    if (!this._isConnected) {
+      this._clearClockTimer();
+      return;
+    }
+    if (this._documentHidden()) {
+      this._clearClockTimer();
+      return;
+    }
+    const nowMs = Date.now();
+    this._renderClockTick(nowMs);
+    const remaining = this._remainingRuntimeSeconds(nowMs);
+    if (remaining === null || remaining <= 0) this._clearClockTimer();
+  }
+
+  _handleVisibilityChange() {
+    if (!this._isConnected) return;
+    if (this._documentHidden()) {
+      this._clearClockTimer();
+      return;
+    }
+    this._renderClockTick(Date.now());
+    this._syncClockTimer();
   }
 
   getCardSize() {
@@ -2141,32 +2731,60 @@ class PowerOutagesCard extends HTMLElement {
     return { columns: 12, min_columns: 6, min_rows: 4 };
   }
 
+  _commitMarkup(markup) {
+    if (!this.shadowRoot) return;
+    const root = this._canMorphDom() ? this.shadowRoot.querySelector("ha-card.po-card") : null;
+    if (!root) {
+      this.shadowRoot.innerHTML = `<style>${STYLE}</style>${markup}`;
+      this._fullReplaceCount += 1;
+      return;
+    }
+    const template = document.createElement("template");
+    template.innerHTML = markup;
+    const nextRoot = template.content.firstElementChild;
+    if (!nextRoot) {
+      this.shadowRoot.innerHTML = `<style>${STYLE}</style>${markup}`;
+      this._fullReplaceCount += 1;
+      return;
+    }
+    morphDomNode(root, nextRoot);
+    this._domPatchCount += 1;
+  }
+
+  _bindControls() {
+    if (!this.shadowRoot) return;
+    const toggle = this.shadowRoot.querySelector("[data-action='toggle-history']");
+    if (toggle && !this._boundControls.has(toggle)) {
+      toggle.addEventListener("click", () => this._toggleHistory());
+      this._boundControls.add(toggle);
+    }
+    const runtimeToggle = this.shadowRoot.querySelector("[data-action='toggle-runtime-details']");
+    if (runtimeToggle && !this._boundControls.has(runtimeToggle)) {
+      runtimeToggle.addEventListener("click", () => this._toggleRuntimeDetails());
+      this._boundControls.add(runtimeToggle);
+    }
+  }
+
   _render() {
     if (!this._config || !this._hass || !this.shadowRoot) return;
     const lang = resolveLanguage(this._config, this._hass);
     const signature = stateSignature(this._hass, this._config, lang);
-    if (signature === this._signature && this._rendered) return;
+    if (signature === this._signature && this._rendered) {
+      this._syncClockTimer();
+      return;
+    }
     this._signature = signature;
-    const model = readMonitorState(this._hass, this._config);
-    this._viewModel = buildViewModel(
-      model,
-      this._config,
-      lang,
-      readTimeZone(this._hass),
-      new Date(),
-      this._runtimeDataForRender(),
-    );
-    this.shadowRoot.innerHTML = `<style>${STYLE}</style>${renderMarkup(this._viewModel, this._config, this._historyExpanded, this._runtimeDetailsExpanded)}`;
-    const toggle = this.shadowRoot.querySelector("[data-action='toggle-history']");
-    if (toggle) toggle.addEventListener("click", () => this._toggleHistory());
-    const runtimeToggle = this.shadowRoot.querySelector("[data-action='toggle-runtime-details']");
-    if (runtimeToggle) runtimeToggle.addEventListener("click", () => this._toggleRuntimeDetails());
+    this._viewModel = this._buildViewModelForCurrentState(Date.now());
+    this._commitMarkup(renderMarkup(this._viewModel, this._config, this._historyExpanded, this._runtimeDetailsExpanded));
+    this._bindControls();
     this._rendered = true;
+    this._syncClockTimer();
   }
 
   _toggleHistory() {
     const next = !this._historyExpanded;
     this._historyExpanded = next;
+    this._persistHistoryState();
     const panel = this.shadowRoot.querySelector(".po-panel");
     const toggle = this.shadowRoot.querySelector("[data-action='toggle-history']");
     const body = this.shadowRoot.querySelector("#po-history-body");
@@ -3534,6 +4152,17 @@ const INTERNALS = {
   normalizeLayoutConfig,
   reorderLayoutOrder,
   normalizeConfig,
+  normalizeInstanceId,
+  generateInstanceId,
+  historyStateStorageKey,
+  historyAliasStorageKey,
+  readPersistedHistoryExpanded,
+  writePersistedHistoryExpanded,
+  clampPercent,
+  AVAILABILITY_RING_RADII,
+  AVAILABILITY_RING_STROKE_WIDTH,
+  renderAvailabilityMarkup,
+  renderRuntimeTileMarkup,
   defaultRuntimeConfig,
   normalizeRuntimeConfig,
   defaultNotificationConfig,

@@ -710,6 +710,31 @@ METRICS_JS = r"""
   const errors = [];
   window.addEventListener("error", (e) => errors.push(String(e.message || e.error || "error")));
   window.addEventListener("unhandledrejection", (e) => errors.push(String(e.reason || "rejection")));
+  const intervalStats = { created: 0, cleared: 0, active: new Set() };
+  const nativeSetInterval = window.setInterval.bind(window);
+  const nativeClearInterval = window.clearInterval.bind(window);
+  window.setInterval = function (...args) {
+    const id = nativeSetInterval(...args);
+    intervalStats.created += 1;
+    intervalStats.active.add(id);
+    return id;
+  };
+  window.clearInterval = function (id) {
+    if (intervalStats.active.delete(id)) intervalStats.cleared += 1;
+    return nativeClearInterval(id);
+  };
+  window.__PO_WS_CALLS__ = 0;
+  window.__PO_LAST_CONFIG__ = null;
+  stage.addEventListener("config-changed", (event) => {
+    const cfg = event.detail && event.detail.config;
+    if (!cfg || typeof cfg !== "object") return;
+    window.__PO_LAST_CONFIG__ = clone(cfg);
+    try {
+      window.localStorage.setItem("__po_test_saved_config__", JSON.stringify(cfg));
+    } catch (error) {
+      window.__PO_SAVED_CONFIG_ERROR__ = String(error && error.message || error);
+    }
+  });
 
   if (!customElements.get("ha-entity-picker")) {
     class MockEntityPicker extends HTMLElement {
@@ -996,11 +1021,23 @@ METRICS_JS = r"""
     };
     if (scenario.runtime) {
       hass.callWS = () => {
+        window.__PO_WS_CALLS__ += 1;
         if (scenario.runtime.error) return Promise.reject(new Error(scenario.runtime.error));
         return Promise.resolve(clone(scenario.runtime.result));
       };
     }
     return hass;
+  }
+  function clearHarnessStyles() {
+    if (!card.shadowRoot || typeof card.shadowRoot.querySelectorAll !== "function") return;
+    for (const node of card.shadowRoot.querySelectorAll("style[data-po-test-isolate], style[data-po-test-stabilize]")) node.remove();
+  }
+  function stabilizeCardTransitions() {
+    if (!card.shadowRoot || card.shadowRoot.querySelector("style[data-po-test-stabilize]")) return;
+    const style = document.createElement("style");
+    style.setAttribute("data-po-test-stabilize", "");
+    style.textContent = ".po-tile, .po-stat, .po-event, .po-input, .po-select, .po-textarea, .po-btn, .po-ring-arc, .po-history-toggle, .po-panel, .po-terminal { transition: none !important; }";
+    card.shadowRoot.appendChild(style);
   }
   async function renderCardScenario(profileName, scenarioName, width) {
     applyProfile(profileName);
@@ -1010,8 +1047,10 @@ METRICS_JS = r"""
     stage.style.width = `${width}px`;
     const scenario = scenarios[scenarioName];
     const config = Object.assign({}, baseConfig, scenario.config || {});
+    clearHarnessStyles();
     card._clearRuntimeTimers();
     card._runtimeDetailsExpanded = true;
+    card._historyExpanded = true;
     card.setConfig(config);
     card.hass = cardHass(scenario);
     const runtime = config.runtime;
@@ -1022,6 +1061,7 @@ METRICS_JS = r"""
       await Promise.resolve();
       await Promise.resolve();
     }
+    stabilizeCardTransitions();
     await frames();
   }
 
@@ -1096,7 +1136,10 @@ METRICS_JS = r"""
     const body = root.querySelector("#po-history-body");
     const chevron = root.querySelector(".po-history-chevron");
     const chevronSvg = chevron ? chevron.querySelector("svg") : null;
-    const iconSvg = root.querySelector(".po-history-icon svg");
+    const iconWell = root.querySelector(".po-history-icon");
+    const iconSvg = iconWell ? iconWell.querySelector("svg") : null;
+    const iconWellStyle = iconWell ? getComputedStyle(iconWell) : null;
+    const iconSvgStyle = iconSvg ? getComputedStyle(iconSvg) : null;
     const title = root.querySelector(".po-history .po-panel-title");
     const toggleStyle = toggle ? getComputedStyle(toggle) : null;
     const chevronStyle = chevron ? getComputedStyle(chevron) : null;
@@ -1125,6 +1168,15 @@ METRICS_JS = r"""
       title: textOf(title),
       titleId: title ? title.id : "",
       iconName: iconSvg ? iconSvg.getAttribute("data-icon") || "" : "",
+      iconWell: {
+        present: Boolean(iconWell),
+        classes: iconWell ? iconWell.className : "",
+        isIconWell: Boolean(iconWell && iconWell.classList.contains("po-icon-well")),
+        rect: boxOf(iconWell),
+        svgRect: boxOf(iconSvg),
+        style: styleOf(iconWell, ["display", "width", "height", "borderRadius", "backgroundColor", "color", "boxShadow", "overflow", "alignItems", "justifyContent"]),
+        svgColor: iconSvgStyle ? iconSvgStyle.color : "",
+      },
       chevronName: chevronSvg ? chevronSvg.getAttribute("data-icon") || "" : "",
       chevronTransform: chevronStyle ? chevronStyle.transform : "",
       chevronTransitionProperty: chevronStyle ? chevronStyle.transitionProperty : "",
@@ -1148,7 +1200,7 @@ METRICS_JS = r"""
       ".po-title", ".po-pill-text", ".po-tile-name", ".po-tile-value", ".po-runtime-message",
       ".po-runtime-detail dt", ".po-runtime-detail dd", ".po-clock-digits", ".po-clock-label", ".po-panel-title", ".po-event-key",
       ".po-event-value", ".po-badge", ".po-event-duration .po-clock-digits", ".po-event-duration .po-clock-label",
-      ".po-empty", ".po-more", ".po-period-value", ".po-period-unit", ".po-period-summary-text", ".po-stat-date", ".po-stat-time", ".po-stat-total-time",
+      ".po-empty", ".po-more", ".po-availability-number", ".po-availability-unit", ".po-availability-label", ".po-stat-date", ".po-stat-time", ".po-stat-total-time",
       ".po-stat-number", ".po-stat-unit", ".po-stat-sub", ".po-stat-empty", ".po-notes li", ".po-empty-title", ".po-empty-hint",
     ].join(",");
     const nodes = new Set([...root.querySelectorAll(selectors)]);
@@ -1200,6 +1252,107 @@ METRICS_JS = r"""
     return { checked, low };
   }
 
+  function availabilitySnapshot(root) {
+    const panel = root.querySelector(".po-availability");
+    const chart = root.querySelector(".po-availability-chart");
+    const svg = root.querySelector(".po-availability-rings");
+    const legend = root.querySelector(".po-availability-legend");
+    const itemEls = [...root.querySelectorAll(".po-availability-item")];
+    const ringEls = [...root.querySelectorAll(".po-ring")];
+    const rings = ringEls.map((g) => {
+      const track = g.querySelector(".po-ring-track");
+      const arc = g.querySelector(".po-ring-arc");
+      const trackStyle = track ? getComputedStyle(track) : null;
+      const arcStyle = arc ? getComputedStyle(arc) : null;
+      return {
+        period: g.getAttribute("data-period") || "",
+        state: g.getAttribute("data-state") || "",
+        percentAttr: g.getAttribute("data-percent"),
+        trackRect: boxOf(track),
+        arcRect: boxOf(arc),
+        radius: track ? parseFloat(track.getAttribute("r")) : null,
+        cx: track ? parseFloat(track.getAttribute("cx")) : null,
+        cy: track ? parseFloat(track.getAttribute("cy")) : null,
+        trackStroke: trackStyle ? trackStyle.stroke : "",
+        trackWidth: trackStyle ? trackStyle.strokeWidth : "",
+        arcStroke: arcStyle ? arcStyle.stroke : "",
+        arcWidth: arcStyle ? arcStyle.strokeWidth : "",
+        arcLinecap: arcStyle ? arcStyle.strokeLinecap : "",
+        arcDashOffset: arc ? arc.getAttribute("stroke-dashoffset") : null,
+        arcDashArray: arc ? arc.getAttribute("stroke-dasharray") : null,
+        arcClass: arc ? arc.className.baseVal || arc.className || "" : "",
+        arcPathLength: arc ? arc.getAttribute("pathLength") : null,
+        arcTransform: arc ? arc.getAttribute("transform") : "",
+        hasArc: Boolean(arc),
+      };
+    });
+    const items = itemEls.map((el) => {
+      const valueEl = el.querySelector(".po-availability-value");
+      const numberEl = el.querySelector(".po-availability-number");
+      const unitEl = el.querySelector(".po-availability-unit");
+      const labelEl = el.querySelector(".po-availability-label");
+      const cs = valueEl ? getComputedStyle(valueEl) : null;
+      const labelCs = labelEl ? getComputedStyle(labelEl) : null;
+      const unitCs = unitEl ? getComputedStyle(unitEl) : null;
+      const numberCs = numberEl ? getComputedStyle(numberEl) : null;
+      return {
+        period: el.getAttribute("data-period") || "",
+        state: el.getAttribute("data-state") || "",
+        tone: el.getAttribute("data-tone") || "",
+        text: textOf(el),
+        valueText: textOf(valueEl),
+        numberText: textOf(numberEl),
+        unitText: textOf(unitEl),
+        labelText: textOf(labelEl),
+        rect: boxOf(el),
+        valueRect: boxOf(valueEl),
+        numberRect: boxOf(numberEl),
+        unitRect: boxOf(unitEl),
+        labelRect: boxOf(labelEl),
+        valueColor: cs ? cs.color : "",
+        valueFontSize: cs ? parseFloat(cs.fontSize) : null,
+        valueFontWeight: cs ? cs.fontWeight : "",
+        valueFontFamily: cs ? cs.fontFamily : "",
+        valueFontVariantNumeric: cs ? cs.fontVariantNumeric : "",
+        valueWhiteSpace: cs ? cs.whiteSpace : "",
+        numberColor: numberCs ? numberCs.color : "",
+        unitColor: unitCs ? unitCs.color : "",
+        unitFontSize: unitCs ? parseFloat(unitCs.fontSize) : null,
+        labelColor: labelCs ? labelCs.color : "",
+        labelFontSize: labelCs ? parseFloat(labelCs.fontSize) : null,
+        labelFontWeight: labelCs ? labelCs.fontWeight : "",
+      };
+    });
+    const chartRect = boxOf(chart);
+    const legendRect = boxOf(legend);
+    const panelRect = boxOf(panel);
+    const panelStyle = panel ? getComputedStyle(panel) : null;
+    const chartStyle = chart ? getComputedStyle(chart) : null;
+    const svgStyle = svg ? getComputedStyle(svg) : null;
+    const panelPad = panelStyle ? [panelStyle.paddingTop, panelStyle.paddingRight, panelStyle.paddingBottom, panelStyle.paddingLeft].map((value) => parseFloat(value)) : [];
+    return {
+      panelRect,
+      chartRect,
+      legendRect,
+      svgRect: boxOf(svg),
+      chartWidth: chartRect ? chartRect.width : null,
+      chartHeight: chartRect ? chartRect.height : null,
+      svgAriaHidden: svg ? svg.getAttribute("aria-hidden") : null,
+      svgFocusable: svg ? svg.getAttribute("focusable") : null,
+      svgOverflow: svgStyle ? svgStyle.overflow : "",
+      svgText: textOf(svg),
+      chartAriaHidden: chart ? chart.getAttribute("aria-hidden") : null,
+      legendRole: legend ? legend.getAttribute("role") : null,
+      panelBackground: panelStyle ? panelStyle.backgroundColor : "",
+      panelPadding: panelPad,
+      sideBySide: Boolean(chartRect && legendRect && chartRect.width > 0 && legendRect.width > 0 && chartRect.right <= legendRect.left + 1.5 && chartRect.top < legendRect.bottom && legendRect.top < chartRect.bottom),
+      gap: chartRect && legendRect ? legendRect.left - chartRect.right : null,
+      chartMaxWidth: chartStyle ? chartStyle.maxWidth : "",
+      rings,
+      items,
+    };
+  }
+
   function collectCardMetrics(profileName, scenarioName, width) {
     const root = card.shadowRoot;
     const haCard = root.querySelector("ha-card.po-card");
@@ -1229,7 +1382,7 @@ METRICS_JS = r"""
         if (clipped.length < 20) clipped.push({ cls: String(el.className || el.tagName), text: snippet(el), scrollW: el.scrollWidth, clientW: el.clientWidth, scrollH: el.scrollHeight, clientH: el.clientHeight });
       }
     }
-    const main = [...root.querySelectorAll(".po-tile, .po-period, .po-stat, .po-panel, .po-notes")].map((el) => ({ el, r: el.getBoundingClientRect() }));
+    const main = [...root.querySelectorAll(".po-tile, .po-stat, .po-panel, .po-notes")].map((el) => ({ el, r: el.getBoundingClientRect() }));
     const overlap = [];
     for (let i = 0; i < main.length; i += 1) {
       for (let j = i + 1; j < main.length; j += 1) {
@@ -1240,7 +1393,6 @@ METRICS_JS = r"""
       }
     }
     const heroColumns = gridColumns(root.querySelector(".po-layout"), ".po-element--half");
-    const availability = gridColumns(root.querySelector(".po-availability"), ".po-period");
     const stats = gridColumns(root.querySelector(".po-stats"), ".po-stat");
     const header = headerMetrics(root);
     const disclosure = disclosureSnapshot(root);
@@ -1250,7 +1402,7 @@ METRICS_JS = r"""
     const runtime = runtimeSnapshot(root);
     const availabilityEl = root.querySelector(".po-availability");
     const statsEl = root.querySelector(".po-stats");
-    const periodEls = [...root.querySelectorAll(".po-period")];
+    const availabilityInfo = availabilitySnapshot(root);
     const statEls = [...root.querySelectorAll(".po-stat")];
     const iconWells = [...root.querySelectorAll(".po-icon-well")];
     const sourceTileRect = rectOf(sourceTile);
@@ -1291,29 +1443,22 @@ METRICS_JS = r"""
       valueFontSize: statusValue ? parseFloat(getComputedStyle(statusValue).fontSize) : null,
       text: statusTile ? textOf(statusTile) : "",
     };
-    const periodUnit = root.querySelector(".po-period-unit");
-    const periodValue = root.querySelector(".po-period-value");
     const statUnit = root.querySelector(".po-stat-unit");
     const statNumber = root.querySelector(".po-stat-number");
     const panelStyles = {
       availabilityPanel: styleOf(availabilityEl, ["backgroundColor", "boxShadow"]),
-      availabilityCells: periodEls.map((el) => styleOf(el, ["backgroundColor", "boxShadow", "borderLeftColor", "borderLeftWidth"])),
-      periodReading: styleOf(root.querySelector(".po-period-reading"), ["alignSelf", "justifyContent", "fontSize"]),
-      periodValueFontSize: periodValue ? parseFloat(getComputedStyle(periodValue).fontSize) : null,
-      periodUnitFontSize: periodUnit ? parseFloat(getComputedStyle(periodUnit).fontSize) : null,
-      periodUnitColor: periodUnit ? getComputedStyle(periodUnit).color : "",
+      availabilityPanelStyle: styleOf(availabilityEl, ["paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "gridTemplateColumns", "columnGap", "alignItems"]),
       statsPanel: styleOf(statsEl, ["backgroundColor", "boxShadow"]),
       statCells: statEls.map((el) => styleOf(el, ["backgroundColor", "boxShadow", "borderLeftColor", "borderLeftWidth"])),
       statReading: styleOf(root.querySelector(".po-stat-reading"), ["alignSelf"]),
       statNumberFontSize: statNumber ? parseFloat(getComputedStyle(statNumber).fontSize) : null,
       statUnitFontSize: statUnit ? parseFloat(getComputedStyle(statUnit).fontSize) : null,
-      availabilityGridRows: availabilityEl ? getComputedStyle(availabilityEl).gridTemplateRows : "",
       statsGridRows: statsEl ? getComputedStyle(statsEl).gridTemplateRows : "",
+      statsPadding: statsEl ? [getComputedStyle(statsEl).paddingTop, getComputedStyle(statsEl).paddingRight, getComputedStyle(statsEl).paddingBottom, getComputedStyle(statsEl).paddingLeft].map((value) => parseFloat(value)) : [],
     };
     const panelLayout = {
       availabilityPanel: boxOf(availabilityEl),
       statsPanel: boxOf(statsEl),
-      availabilityCells: periodEls.map((el) => panelCellSnapshot(el, ".po-period-summary-text", ".po-period-reading")),
       statsCells: statEls.map((el) => panelCellSnapshot(el, ".po-stat-sub, .po-stat-total-time", ".po-stat-reading, .po-stat-empty")),
     };
     const styleRecord = {
@@ -1340,8 +1485,10 @@ METRICS_JS = r"""
         overlap,
         heroCount: heroColumns.count,
         heroColumns: heroColumns.columns,
-        availabilityCount: availability.count,
-        availabilityColumns: availability.columns,
+        availabilityCount: availabilityInfo.items.length,
+        availabilityRings: availabilityInfo.rings.length,
+        availabilitySideBySide: availabilityInfo.sideBySide,
+        availability: availabilityInfo,
         statsCount: stats.count,
         statsColumns: stats.columns,
         rows: disclosure.rows,
@@ -1371,10 +1518,12 @@ METRICS_JS = r"""
         panelStyles,
         panelLayout,
         noDataText: textOf(root).includes("Brak danych"),
-        periodLabels: [...root.querySelectorAll(".po-period .po-tile-name")].map(textOf),
-        periodValues: [...root.querySelectorAll(".po-period .po-period-reading")].map(textOf),
-        periodSummaries: [...root.querySelectorAll(".po-period .po-period-summary-text")].map(textOf),
-        periodTones: [...root.querySelectorAll(".po-period")].map((el) => el.getAttribute("data-tone")),
+        periodLabels: availabilityInfo.items.map((item) => item.labelText),
+        periodValues: availabilityInfo.items.map((item) => item.valueText),
+        periodTones: availabilityInfo.items.map((item) => item.tone),
+        periodStates: availabilityInfo.items.map((item) => item.state),
+        periodRingPercents: availabilityInfo.rings.map((ring) => ring.percentAttr),
+        periodRingColors: availabilityInfo.items.map((item) => item.numberColor),
         statLabels: [...root.querySelectorAll(".po-stat .po-tile-name")].map(textOf),
         totalNumber: textOf(root.querySelector('.po-stat--total .po-stat-number')),
         totalUnit: textOf(root.querySelector('.po-stat--total .po-stat-unit')),
@@ -1926,6 +2075,7 @@ METRICS_JS = r"""
       await renderCardScenario(spec.profile, spec.scenario || "runtime_ok", spec.width);
       if (spec.isolateSelector) {
         const isolate = document.createElement("style");
+        isolate.setAttribute("data-po-test-isolate", "");
         const columns = spec.isolateSelector === ".po-element--half" ? "repeat(2,minmax(0,1fr))" : "minmax(0,1fr)";
         const display = spec.isolateSelector === ".po-element--half" || spec.isolateSelector === '[data-role="battery-runtime"]' ? "flex" : "block";
         isolate.textContent = `ha-card.po-card{background:transparent !important;border:0 !important;box-shadow:none !important;border-radius:0 !important}.po-shell{padding:0 !important}.po-head,.po-top-row{display:none !important}.po-layout{margin-top:0 !important;grid-template-columns:${columns} !important}.po-layout > .po-element{display:none !important}.po-layout > ${spec.isolateSelector}{display:${display} !important}`;
@@ -1938,6 +2088,19 @@ METRICS_JS = r"""
         toggle.click();
         await frames();
         await new Promise((resolve) => setTimeout(resolve, 320));
+        await frames();
+      }
+      if (spec.historyCollapsed) {
+        const toggle = card.shadowRoot.querySelector(".po-history-toggle");
+        if (!toggle) throw new Error("history toggle missing for collapsed screenshot");
+        toggle.click();
+        await frames();
+        await waitMs(320);
+        await frames();
+      }
+      if (spec.clockRefresh) {
+        await waitMs(1150);
+        stabilizeCardTransitions();
         await frames();
       }
     } else {
@@ -1967,12 +2130,332 @@ METRICS_JS = r"""
     return { scrollHeight: Math.max(document.documentElement.scrollHeight, document.body.scrollHeight), innerWidth: window.innerWidth, innerHeight: window.innerHeight, scrollY: window.scrollY };
   }
 
+  // -------------------------------------------------------------------------
+  // 3.1.2 persistence and clock probes (real DOM/timers/localStorage)
+  // -------------------------------------------------------------------------
+  let clockProbe = null;
+  function waitMs(ms) { return new Promise((resolve) => setTimeout(resolve, ms)); }
+  function readSavedConfig() {
+    try {
+      const raw = window.localStorage.getItem("__po_test_saved_config__");
+      return raw ? JSON.parse(raw) : null;
+    } catch (error) {
+      return null;
+    }
+  }
+  function storageSnapshot() {
+    const keys = [];
+    const values = {};
+    try {
+      for (let index = 0; index < window.localStorage.length; index += 1) {
+        const key = window.localStorage.key(index);
+        keys.push(key);
+        if (key && key.includes("power-outages-card.ui.v1.")) values[key] = window.localStorage.getItem(key);
+      }
+    } catch (error) {
+      return { error: String(error && error.message || error), keys: [], values: {}, savedConfig: null, cardId: "", historyExpanded: null, disclosure: disclosureSnapshot(card.shadowRoot), timer: card._clockTimer !== null };
+    }
+    const saved = readSavedConfig();
+    return {
+      keys: keys.sort(),
+      values,
+      savedConfig: saved,
+      cardId: card.getConfig() ? card.getConfig().instance_id : "",
+      historyExpanded: card._historyExpanded,
+      disclosure: disclosureSnapshot(card.shadowRoot),
+      timer: card._clockTimer !== null,
+    };
+  }
+  async function renderPersistCard(profile, scenarioName, width, useSaved, configOverride) {
+    applyProfile(profile || "halcyon-modern-dark");
+    editorStage.style.display = "none";
+    editorStage.innerHTML = "";
+    stage.style.display = "block";
+    stage.innerHTML = "";
+    stage.appendChild(card);
+    stage.style.width = `${width}px`;
+    stage.style.maxWidth = "100%";
+    document.body.style.padding = "20px 20px";
+    window.scrollTo(0, 0);
+    const scenario = scenarios[scenarioName || "runtime_ok"];
+    let config;
+    if (configOverride) config = clone(configOverride);
+    else if (useSaved) {
+      const saved = readSavedConfig();
+      config = saved || Object.assign({}, baseConfig, clone(scenario.config || {}));
+    } else config = Object.assign({}, baseConfig, clone(scenario.config || {}));
+    clearHarnessStyles();
+    card._clearRuntimeTimers();
+    card._runtimeDetailsExpanded = true;
+    card.setConfig(config);
+    card.hass = cardHass(scenario);
+    const runtime = card._config.runtime;
+    if (runtime && runtime.disabled !== true && runtime.legacy_sensor !== true && runtime.mode !== "sensor") {
+      card._clearRuntimeTimers();
+      card._runtimeRequestSeq += 1;
+      card._requestRuntime(card._runtimeRequestSeq);
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+    stabilizeCardTransitions();
+    await frames();
+  }
+  async function preparePersistencePage(profile, scenarioName, width, useSaved) {
+    await renderPersistCard(profile, scenarioName, width, useSaved);
+    return storageSnapshot();
+  }
+  async function collapseHistoryForPersistence() {
+    const toggle = card.shadowRoot.querySelector(".po-history-toggle");
+    if (!toggle) throw new Error("missing history toggle");
+    toggle.click();
+    await frames();
+    return storageSnapshot();
+  }
+  async function cycleCardView() {
+    const before = {
+      disclosure: disclosureSnapshot(card.shadowRoot),
+      historyExpanded: card._historyExpanded,
+      id: card.getConfig().instance_id,
+    };
+    card.remove();
+    await frames();
+    stage.appendChild(card);
+    await frames();
+    await waitMs(200);
+    await frames();
+    return {
+      before,
+      after: {
+        disclosure: disclosureSnapshot(card.shadowRoot),
+        historyExpanded: card._historyExpanded,
+        id: card.getConfig().instance_id,
+        timer: card._clockTimer !== null,
+      },
+    };
+  }
+  async function checkTwoPersistedInstances() {
+    const saved = readSavedConfig();
+    const second = document.createElement("power-outages-card");
+    const holder = document.createElement("div");
+    holder.style.width = "390px";
+    holder.style.display = "none";
+    holder.appendChild(second);
+    document.body.appendChild(holder);
+    const scenario = scenarios.runtime_ok;
+    second.setConfig(Object.assign({}, baseConfig, clone(scenario.config || {}), { title: "Second card" }));
+    second.hass = cardHass(scenario);
+    await frames();
+    const secondId = second.getConfig().instance_id;
+    const secondExpanded = second._historyExpanded;
+    const firstId = card.getConfig().instance_id;
+    second.shadowRoot.querySelector(".po-history-toggle").click();
+    await frames();
+    const result = {
+      firstId,
+      secondId,
+      secondExpanded,
+      secondCollapsed: second._historyExpanded,
+      firstStill: card._historyExpanded,
+      savedId: saved ? saved.instance_id : null,
+    };
+    second._clearRuntimeTimers();
+    second.disconnectedCallback();
+    holder.remove();
+    return result;
+  }
+  function clockSnapshot() {
+    const root = card.shadowRoot;
+    const clock = root.querySelector(".po-runtime-clock");
+    const tile = root.querySelector('[data-role="battery-runtime"]');
+    const digitsNodes = clock ? [...clock.querySelectorAll(".po-clock-digits")] : [];
+    const value = digitsNodes.map((node) => node.textContent).join(":");
+    const expected = window.PowerOutagesCardInternals
+      ? window.PowerOutagesCardInternals.formatHms(card._remainingRuntimeSeconds())
+      : null;
+    return {
+      clockText: value,
+      clockAria: clock ? clock.getAttribute("aria-label") : "",
+      tileAria: tile ? tile.getAttribute("aria-label") : "",
+      expectedNow: expected,
+      remaining: card._remainingRuntimeSeconds(),
+      fullReplace: card._fullReplaceCount,
+      domPatch: card._domPatchCount,
+      clockUpdates: card._clockDomUpdateCount,
+      ticks: card._clockTickCount,
+      wsCalls: window.__PO_WS_CALLS__,
+      seq: card._runtimeRequestSeq,
+      timerActive: card._clockTimer !== null,
+      timerId: card._clockTimer,
+      activeTimers: intervalStats.active.size,
+      createdTimers: intervalStats.created,
+      clearedTimers: intervalStats.cleared,
+      scrollY: Math.round(window.scrollY),
+      bodyScrollHeight: document.documentElement.scrollHeight,
+      sameCard: Boolean(clockProbe && root.querySelector("ha-card.po-card") === clockProbe.primaryCard),
+      sameTile: Boolean(clockProbe && tile === clockProbe.tile),
+      sameClock: Boolean(clockProbe && clock === clockProbe.clock),
+      sameDigits: Boolean(clockProbe && clockProbe.digits.length === 3 && digitsNodes.length === 3 && clockProbe.digits.every((node, index) => node === digitsNodes[index])),
+      sameHistory: Boolean(clockProbe && root.querySelector('[data-role="history"]') === clockProbe.history),
+      neighbor: clockProbe && clockProbe.neighbor ? {
+        fullReplace: clockProbe.neighbor._fullReplaceCount,
+        domPatch: clockProbe.neighbor._domPatchCount,
+        clockUpdates: clockProbe.neighbor._clockDomUpdateCount,
+        timerActive: clockProbe.neighbor._clockTimer !== null,
+        historyExpanded: clockProbe.neighbor._historyExpanded,
+      } : null,
+    };
+  }
+  async function prepareClockProbe(profile, scenarioName, width) {
+    applyProfile(profile || "halcyon-modern-dark");
+    editorStage.style.display = "none";
+    editorStage.innerHTML = "";
+    stage.style.display = "block";
+    stage.innerHTML = "";
+    stage.appendChild(card);
+    stage.style.width = `${width}px`;
+    stage.style.maxWidth = "100%";
+    document.body.style.padding = "20px 20px";
+    document.body.style.minHeight = "2600px";
+    const scenario = scenarios[scenarioName || "runtime_ok"];
+    clearHarnessStyles();
+    card._clearRuntimeTimers();
+    card._runtimeDetailsExpanded = true;
+    card._historyExpanded = true;
+    card.setConfig(Object.assign({}, baseConfig, clone(scenario.config || {})));
+    card.hass = cardHass(scenario);
+    card._clearRuntimeTimers();
+    card._runtimeRequestSeq += 1;
+    card._requestRuntime(card._runtimeRequestSeq);
+    await Promise.resolve();
+    await Promise.resolve();
+    stabilizeCardTransitions();
+    await frames();
+    window.__PO_WS_CALLS__ = 0;
+    const root = card.shadowRoot;
+    const neighbor = document.createElement("power-outages-card");
+    const neighborHolder = document.createElement("div");
+    neighborHolder.style.width = "390px";
+    neighborHolder.style.display = "none";
+    neighborHolder.appendChild(neighbor);
+    document.body.appendChild(neighborHolder);
+    neighbor.setConfig(Object.assign({}, baseConfig, { title: "Neighbour card", runtime: { disabled: true } }));
+    neighbor.hass = cardHass(scenarios.healthy);
+    await frames();
+    clockProbe = {
+      primaryCard: root.querySelector("ha-card.po-card"),
+      tile: root.querySelector('[data-role="battery-runtime"]'),
+      clock: root.querySelector(".po-runtime-clock"),
+      digits: [...root.querySelectorAll(".po-runtime-clock .po-clock-digits")],
+      history: root.querySelector('[data-role="history"]'),
+      neighbor,
+      neighborHolder,
+      neighborBase: {
+        fullReplace: neighbor._fullReplaceCount,
+        domPatch: neighbor._domPatchCount,
+        clockUpdates: neighbor._clockDomUpdateCount,
+        timerActive: neighbor._clockTimer !== null,
+      },
+      scrollY: 0,
+      startedAt: performance.now(),
+    };
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    await frames();
+    clockProbe.scrollY = Math.round(window.scrollY);
+    return Object.assign(clockSnapshot(), { startedScrollY: clockProbe.scrollY, neighborBase: clockProbe.neighborBase, startedAt: clockProbe.startedAt });
+  }
+  async function waitClock(ms) {
+    await waitMs(ms);
+    await frames();
+    return clockSnapshot();
+  }
+  function setDocumentHidden(hidden) {
+    if (hidden) {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    } else {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => false });
+    }
+    document.dispatchEvent(new Event("visibilitychange"));
+  }
+  async function setClockVisibility(hidden) {
+    setDocumentHidden(hidden);
+    const snap = clockSnapshot();
+    await frames();
+    return snap;
+  }
+  async function disconnectClockCard() {
+    card.remove();
+    await frames();
+    return clockSnapshot();
+  }
+  async function reconnectClockCard() {
+    stage.appendChild(card);
+    await waitMs(260);
+    await frames();
+    return clockSnapshot();
+  }
+  async function cleanupClockProbe() {
+    if (clockProbe && clockProbe.neighbor) {
+      clockProbe.neighbor._clearRuntimeTimers();
+      clockProbe.neighbor.disconnectedCallback();
+      if (clockProbe.neighborHolder) clockProbe.neighborHolder.remove();
+    }
+    card._clearRuntimeTimers();
+    clockProbe = null;
+    try {
+      delete document.visibilityState;
+      delete document.hidden;
+    } catch (error) { /* noop */ }
+    document.body.style.minHeight = "";
+    window.scrollTo(0, 0);
+    return clockSnapshot();
+  }
+  async function editPersistedTitle(title) {
+    const beforeId = card.getConfig().instance_id;
+    const beforeExpanded = card._historyExpanded;
+    const next = Object.assign({}, card.getConfig(), { title });
+    card.setConfig(next);
+    try {
+      const saved = readSavedConfig();
+      if (saved) {
+        saved.title = title;
+        window.localStorage.setItem("__po_test_saved_config__", JSON.stringify(saved));
+      }
+    } catch (error) { /* noop */ }
+    await frames();
+    return {
+      beforeId,
+      afterId: card.getConfig().instance_id,
+      beforeExpanded,
+      afterExpanded: card._historyExpanded,
+      disclosure: disclosureSnapshot(card.shadowRoot),
+      savedConfig: readSavedConfig(),
+    };
+  }
+  async function preparePersistenceScreenshot(profile, scenarioName, width, useSaved) {
+    await renderPersistCard(profile, scenarioName, width, useSaved);
+    return { scrollHeight: Math.max(document.documentElement.scrollHeight, document.body.scrollHeight), scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth, historyExpanded: card._historyExpanded, disclosure: disclosureSnapshot(card.shadowRoot), cardId: card.getConfig() ? card.getConfig().instance_id : "" };
+  }
+
   window.__PO_TEST_HOOK__ = {
     prepareDisclosure,
     readDisclosure,
     clickDisclosure,
     readReducedMotionRule,
     prepareScreenshot,
+    preparePersistencePage,
+    collapseHistoryForPersistence,
+    cycleCardView,
+    checkTwoPersistedInstances,
+    preparePersistenceScreenshot,
+    editPersistedTitle,
+    prepareClockProbe,
+    waitClock,
+    setClockVisibility,
+    disconnectClockCard,
+    reconnectClockCard,
+    cleanupClockProbe,
     async prepHover(profileName, scenarioName, width, selector) {
       applyProfile(profileName);
       await renderCardScenario(profileName, scenarioName, width);
@@ -2157,6 +2640,10 @@ METRICS_JS = r"""
   }
 
   window.addEventListener("load", async () => {
+    if (new URLSearchParams(window.location.search).get("mode") === "persist") {
+      window.__PO_PERSIST_READY__ = true;
+      return;
+    }
     try {
       const result = await run();
       await fetch("/metrics", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(result) });
@@ -2679,6 +3166,110 @@ def _screenshot_specs_311() -> dict[str, dict]:
     }
 
 
+def _screenshot_specs_312() -> dict[str, dict]:
+    return {
+        "power-outages-3.1.2-halcyon-dark.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 560,
+            "viewport": (760, 1250),
+            "full": True,
+        },
+        "power-outages-3.1.2-ha-default-dark.png": {
+            "kind": "card",
+            "profile": "ha-default-dark",
+            "scenario": "runtime_ok",
+            "width": 560,
+            "viewport": (760, 1250),
+            "full": True,
+        },
+        "power-outages-3.1.2-history-icon.png": {
+            "kind": "card",
+            "profile": "ha-default-dark",
+            "scenario": "runtime_ok",
+            "width": 640,
+            "isolateSelector": ".po-history",
+            "historyCollapsed": True,
+            "viewport": (780, 220),
+            "full": True,
+        },
+        "power-outages-3.1.2-history-expanded.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 640,
+            "isolateSelector": ".po-history",
+            "viewport": (780, 620),
+            "full": True,
+        },
+        "power-outages-3.1.2-history-collapsed.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 640,
+            "isolateSelector": ".po-history",
+            "historyCollapsed": True,
+            "viewport": (780, 220),
+            "full": True,
+        },
+        "power-outages-3.1.2-availability-halcyon-dark.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 640,
+            "isolateSelector": ".po-availability-section",
+            "viewport": (780, 300),
+            "full": True,
+        },
+        "power-outages-3.1.2-availability-halcyon-light.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-light",
+            "scenario": "runtime_ok",
+            "width": 640,
+            "isolateSelector": ".po-availability-section",
+            "viewport": (780, 300),
+            "full": True,
+        },
+        "power-outages-3.1.2-availability-ha-default-dark.png": {
+            "kind": "card",
+            "profile": "ha-default-dark",
+            "scenario": "runtime_ok",
+            "width": 640,
+            "isolateSelector": ".po-availability-section",
+            "viewport": (780, 300),
+            "full": True,
+        },
+        "power-outages-3.1.2-availability-ha-default-light.png": {
+            "kind": "card",
+            "profile": "ha-default-light",
+            "scenario": "runtime_ok",
+            "width": 640,
+            "isolateSelector": ".po-availability-section",
+            "viewport": (780, 300),
+            "full": True,
+        },
+        "power-outages-3.1.2-availability-mobile.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 390,
+            "isolateSelector": ".po-availability-section",
+            "viewport": (430, 340),
+            "full": True,
+        },
+        "power-outages-3.1.2-mobile-clock-refresh.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 390,
+            "viewport": (430, 1400),
+            "full": True,
+            "clockRefresh": True,
+        },
+    }
+
+
 def _capture_screenshots(
     client, output_dir: pathlib.Path, specs: dict[str, dict] | None = None
 ) -> dict:
@@ -2727,6 +3318,141 @@ def _capture_screenshots(
         target.write_bytes(data)
         captured[filename] = {"bytes": len(data), "meta": meta}
     return captured
+
+
+def _execute_async_hook(client, name: str, args: list | None = None):
+    script = (
+        "const done = arguments[arguments.length - 1];"
+        "const hookArgs = Array.prototype.slice.call(arguments, 0, -1);"
+        f"Promise.resolve(window.__PO_TEST_HOOK__[{name!r}].apply(null, hookArgs))"
+        ".then(done, function (error) { done({ error: String(error && error.stack || error) }); });"
+    )
+    result = _unwrap_marionette(
+        client.call("WebDriver:ExecuteAsyncScript", {"script": script, "args": args or []})
+    )
+    if isinstance(result, dict) and "error" in result:
+        raise RuntimeError(f"hook {name} failed: {result['error']}")
+    return result
+
+
+def _save_screenshot_png(client, output_dir: pathlib.Path, filename: str, meta: dict) -> dict:
+    shot = _unwrap_marionette(client.call("WebDriver:TakeScreenshot", {"full": True}))
+    if isinstance(shot, dict):
+        shot = shot.get("value") or shot.get("data")
+    if not isinstance(shot, str) or len(shot) < 100:
+        raise RuntimeError(f"invalid screenshot data for {filename}")
+    data = base64.b64decode(shot)
+    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise RuntimeError(f"screenshot is not PNG for {filename}")
+    target = output_dir / filename
+    target.write_bytes(data)
+    return {"bytes": len(data), "meta": meta}
+
+
+def _exercise_clock(client) -> dict:
+    initial = _execute_async_hook(
+        client, "prepareClockProbe", ["halcyon-modern-dark", "runtime_ok", 390]
+    )
+    after_1350 = _execute_async_hook(client, "waitClock", [1350])
+    after_2450 = _execute_async_hook(client, "waitClock", [1100])
+    hidden = _execute_async_hook(client, "setClockVisibility", [True])
+    hidden_wait = _execute_async_hook(client, "waitClock", [1200])
+    visible = _execute_async_hook(client, "setClockVisibility", [False])
+    visible_wait = _execute_async_hook(client, "waitClock", [1150])
+    disconnected = _execute_async_hook(client, "disconnectClockCard", [])
+    disconnected_wait = _execute_async_hook(client, "waitClock", [1100])
+    reconnected = _execute_async_hook(client, "reconnectClockCard", [])
+    reconnected_wait = _execute_async_hook(client, "waitClock", [2200])
+    cleanup = _execute_async_hook(client, "cleanupClockProbe", [])
+    return {
+        "initial": initial,
+        "after_1350": after_1350,
+        "after_2450": after_2450,
+        "hidden": hidden,
+        "hidden_wait": hidden_wait,
+        "visible": visible,
+        "visible_wait": visible_wait,
+        "disconnected": disconnected,
+        "disconnected_wait": disconnected_wait,
+        "reconnected": reconnected,
+        "reconnected_wait": reconnected_wait,
+        "cleanup": cleanup,
+    }
+
+
+def _wait_for_persist_page(client) -> None:
+    deadline = time.time() + 15
+    while time.time() < deadline:
+        ready = _unwrap_marionette(
+            client.call(
+                "WebDriver:ExecuteScript",
+                {
+                    "script": "return Boolean(window.__PO_PERSIST_READY__ && window.__PO_TEST_HOOK__);",
+                    "args": [],
+                },
+            )
+        )
+        if ready:
+            return
+        time.sleep(0.05)
+    raise RuntimeError("persist-mode harness page did not become ready")
+
+
+def _exercise_history_persistence(client, base_url: str, capture_dir: pathlib.Path | None) -> dict:
+    _unwrap_marionette(
+        client.call(
+            "WebDriver:ExecuteScript",
+            {
+                "script": "try { window.localStorage.clear(); } catch (error) {} return true;",
+                "args": [],
+            },
+        )
+    )
+    url = f"{base_url}?mode=persist"
+    client.call("WebDriver:Navigate", {"url": url})
+    _wait_for_persist_page(client)
+    client.call("WebDriver:SetWindowRect", {"width": 760, "height": 1100})
+    initial = _execute_async_hook(
+        client, "preparePersistencePage", ["halcyon-modern-dark", "runtime_ok", 390, False]
+    )
+    collapsed = _execute_async_hook(client, "collapseHistoryForPersistence", [])
+    # Real page refresh: browser reloads the document, same origin localStorage/profile persists.
+    client.call("WebDriver:Navigate", {"url": url})
+    _wait_for_persist_page(client)
+    reloaded = _execute_async_hook(
+        client, "preparePersistencePage", ["halcyon-modern-dark", "runtime_ok", 390, True]
+    )
+    view_cycle = _execute_async_hook(client, "cycleCardView", [])
+    two_instances = _execute_async_hook(client, "checkTwoPersistedInstances", [])
+    screenshot = None
+    if capture_dir is not None:
+        meta = _execute_async_hook(
+            client, "preparePersistenceScreenshot", ["halcyon-modern-dark", "runtime_ok", 560, True]
+        )
+        height = max(900, min(int(meta.get("scrollHeight", 1400)) + 40, 4000))
+        client.call("WebDriver:SetWindowRect", {"width": 760, "height": height})
+        meta = _execute_async_hook(
+            client, "preparePersistenceScreenshot", ["halcyon-modern-dark", "runtime_ok", 560, True]
+        )
+        screenshot = _save_screenshot_png(
+            client, capture_dir, "power-outages-3.1.2-history-after-refresh.png", meta
+        )
+    edited = _execute_async_hook(client, "editPersistedTitle", ["Awarie zasilania (edycja)"])
+    client.call("WebDriver:Navigate", {"url": url})
+    _wait_for_persist_page(client)
+    edited_reload = _execute_async_hook(
+        client, "preparePersistencePage", ["halcyon-modern-dark", "runtime_ok", 390, True]
+    )
+    return {
+        "initial": initial,
+        "collapsed": collapsed,
+        "reloaded": reloaded,
+        "view_cycle": view_cycle,
+        "two_instances": two_instances,
+        "screenshot": screenshot,
+        "edited": edited,
+        "edited_reload": edited_reload,
+    }
 
 
 def run_browser_suite(
@@ -2844,11 +3570,23 @@ def run_browser_suite(
                 )
             except Exception as exc:
                 metrics["disclosure"][f"{profile}:{width}"] = {"error": str(exc)}
+        if targeted_mode:
+            try:
+                metrics["clock"] = _exercise_clock(client)
+            except Exception as exc:
+                metrics["clock"] = {"error": str(exc)}
         if capture_dir is not None:
             client.call("WebDriver:SetWindowRect", {"width": 1500, "height": 1200})
             metrics["screenshots"] = _capture_screenshots(
                 client, capture_dir, screenshot_specs if targeted_mode else None
             )
+        if targeted_mode:
+            try:
+                metrics["persistence"] = _exercise_history_persistence(
+                    client, f"http://127.0.0.1:{port}/index.html", capture_dir
+                )
+            except Exception as exc:
+                metrics["persistence"] = {"error": str(exc)}
         try:
             client.call("WebDriver:DeleteSession", {})
         except Exception:
@@ -3142,9 +3880,36 @@ def test_all_profiles_widths_and_states_render_without_overflow_or_clipping(
                 f"hero row {layout['heroColumns']}/{layout['heroCount']}",
             )
         expected_columns = 3 if rec["width"] > 340 else 1
+        availability_info = layout["availability"]
         check(
-            layout["availabilityCount"] == 3 and layout["availabilityColumns"] == expected_columns,
-            f"availability columns {layout['availabilityColumns']}, expected {expected_columns}",
+            layout["availabilityCount"] == 3
+            and layout["availabilityRings"] == 3
+            and len(availability_info["items"]) == 3
+            and len(availability_info["rings"]) == 3,
+            f"availability rings/legend {layout['availabilityRings']}/{layout['availabilityCount']}",
+        )
+        check(
+            availability_info["sideBySide"] is True,
+            f"availability chart and legend not side by side at {rec['width']}px",
+        )
+        check(
+            availability_info["chartAriaHidden"] == "true"
+            and availability_info["svgAriaHidden"] == "true"
+            and availability_info["svgFocusable"] == "false"
+            and availability_info["svgText"] == ""
+            and availability_info["legendRole"] == "list",
+            "availability chart accessibility semantics wrong",
+        )
+        ring_radii = [ring["radius"] for ring in availability_info["rings"]]
+        check(
+            [ring["period"] for ring in availability_info["rings"]] == ["today", "month", "year"]
+            and len(set(ring_radii)) == 3
+            and ring_radii[0] > ring_radii[1] > ring_radii[2],
+            f"availability ring radii {ring_radii}",
+        )
+        check(
+            all(ring["cx"] == 60 and ring["cy"] == 60 for ring in availability_info["rings"]),
+            "availability rings are not concentric",
         )
         check(
             layout["statsCount"] == 3 and layout["statsColumns"] == expected_columns,
@@ -3237,6 +4002,55 @@ def test_all_profiles_widths_and_states_render_without_overflow_or_clipping(
             disclosure["panelBackground"] not in ("", "rgba(0, 0, 0, 0)", "transparent"),
             "history panel has no surface",
         )
+        hist_icon = disclosure.get("iconWell") or {}
+        hist_style = hist_icon.get("style") or {}
+        hist_rect = hist_icon.get("rect")
+        hist_svg_rect = hist_icon.get("svgRect")
+        source_well_style = layout["sourceLayout"].get("iconWellStyle") or {}
+        check(
+            hist_icon.get("present")
+            and hist_icon.get("isIconWell") is True
+            and "po-history-icon" in hist_icon.get("classes", "")
+            and "po-icon-well" in hist_icon.get("classes", ""),
+            f"history icon is not using the shared round icon well: {hist_icon.get('classes')}",
+        )
+        check(
+            hist_rect is not None
+            and abs(hist_rect["width"] - 40) <= 0.6
+            and abs(hist_rect["height"] - 40) <= 0.6
+            and hist_svg_rect is not None
+            and abs(hist_svg_rect["width"] - 18) <= 0.6
+            and abs(hist_svg_rect["height"] - 18) <= 0.6,
+            f"history icon well geometry {hist_rect}/{hist_svg_rect}",
+        )
+        check(
+            hist_style.get("width") == "40px"
+            and hist_style.get("height") == "40px"
+            and hist_style.get("display") == "flex"
+            and hist_style.get("alignItems") == "center"
+            and hist_style.get("justifyContent") == "center"
+            and hist_style.get("overflow") == "hidden"
+            and hist_style.get("borderRadius") not in ("", "0px", "0", None)
+            and hist_style.get("backgroundColor")
+            not in ("", "rgba(0, 0, 0, 0)", "transparent", None)
+            and hist_style.get("color") == hist_icon.get("svgColor"),
+            f"history icon well styling {hist_style}",
+        )
+        if layout["sourceActive"] != "true":
+            check(
+                all(
+                    hist_style.get(key) == source_well_style.get(key)
+                    for key in (
+                        "width",
+                        "height",
+                        "borderRadius",
+                        "backgroundColor",
+                        "color",
+                        "boxShadow",
+                    )
+                ),
+                f"history icon well diverges from source tile well: {hist_style} vs {source_well_style}",
+            )
         if rec["scenario"] == "long_history":
             check(layout["rows"] == 25, f"long history rows {layout['rows']}")
         elif rec["scenario"] == "empty_history":
@@ -4172,7 +4986,13 @@ def test_hover_feedback_follows_theme_tokens(browser_metrics: dict) -> None:
 def test_required_documentation_screenshots_exist_and_are_real_png(browser_metrics: dict) -> None:
     images = ROOT / "docs" / "images"
     failures = []
-    for filename in {**_screenshot_specs(), **_screenshot_specs_310(), **_screenshot_specs_311()}:
+    for filename in {
+        **_screenshot_specs(),
+        **_screenshot_specs_310(),
+        **_screenshot_specs_311(),
+        **_screenshot_specs_312(),
+        "power-outages-3.1.2-history-after-refresh.png": {},
+    }:
         path = images / filename
         if not path.exists():
             failures.append(f"missing screenshot {filename}")
@@ -4195,8 +5015,21 @@ def test_required_documentation_screenshots_exist_and_are_real_png(browser_metri
             "power-outages-3.1.1-runtime-collapsed.png",
             "power-outages-3.1.1-availability-panel.png",
             "power-outages-3.1.1-statistics-panel.png",
+            "power-outages-3.1.2-history-icon.png",
+            "power-outages-3.1.2-history-collapsed.png",
+            "power-outages-3.1.2-availability-halcyon-dark.png",
+            "power-outages-3.1.2-availability-halcyon-light.png",
+            "power-outages-3.1.2-availability-ha-default-dark.png",
+            "power-outages-3.1.2-availability-ha-default-light.png",
+            "power-outages-3.1.2-availability-mobile.png",
         }
-        min_width, min_height = (500, 180) if compact_panel else (300, 300)
+        if filename in {
+            "power-outages-3.1.2-history-icon.png",
+            "power-outages-3.1.2-history-collapsed.png",
+        }:
+            min_width, min_height = 500, 100
+        else:
+            min_width, min_height = (500, 180) if compact_panel else (300, 300)
         if width < min_width or height < min_height:
             failures.append(f"screenshot dimensions too small {filename}: {width}x{height}")
     assert not failures, "\n".join(failures)
@@ -4224,7 +5057,7 @@ def targeted_browser_metrics() -> dict:
                 "scenarios": ["runtime_ok", "active_outage"],
                 "widths": [390, 430, 768, 1024, 1440, 360],
             },
-            screenshot_specs=_screenshot_specs_311(),
+            screenshot_specs=_screenshot_specs_312(),
         )
     finally:
         pytest_socket.disable_socket(allow_unix_socket=True)
@@ -4236,7 +5069,7 @@ def targeted_browser_metrics() -> dict:
     return metrics
 
 
-def test_311_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: dict) -> None:
+def test_312_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: dict) -> None:
     metrics = targeted_browser_metrics
     assert "fatal" not in metrics, metrics.get("fatal")
     assert metrics.get("errors") == [], metrics.get("errors")
@@ -4326,7 +5159,7 @@ def test_311_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
 
         # Source/outage metric tiles: round icon well, label to right, value left-aligned to well, no subtext.
         check(
-            layout["iconWellCount"] == 2 and source_layout["subCount"] == 0,
+            layout["iconWellCount"] == 3 and source_layout["subCount"] == 0,
             "icon wells/subtitles wrong",
         )
         check(
@@ -4406,6 +5239,56 @@ def test_311_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
             layout["statusLayout"]["tileStyle"] == source_layout["tileStyle"],
             "source/status metric geometry diverged",
         )
+
+        # History icon uses the same circular icon well pattern as metric tiles.
+        hist_icon = layout["disclosure"]["iconWell"]
+        hist_style = hist_icon["style"]
+        hist_rect = hist_icon["rect"]
+        hist_svg = hist_icon["svgRect"]
+        check(
+            hist_icon["present"]
+            and hist_icon["isIconWell"] is True
+            and hist_icon["classes"] == "po-history-icon po-icon-well",
+            f"history icon well classes {hist_icon['classes']}",
+        )
+        check(
+            hist_rect is not None
+            and abs(hist_rect["width"] - 40) <= 0.6
+            and abs(hist_rect["height"] - 40) <= 0.6
+            and hist_svg is not None
+            and abs(hist_svg["width"] - 18) <= 0.6
+            and abs(hist_svg["height"] - 18) <= 0.6,
+            f"history icon well geometry {hist_rect}/{hist_svg}",
+        )
+        check(
+            hist_style["display"] == "flex"
+            and hist_style["alignItems"] == "center"
+            and hist_style["justifyContent"] == "center"
+            and hist_style["overflow"] == "hidden"
+            and hist_style["borderRadius"] not in ("", "0px", "0")
+            and hist_style["backgroundColor"] not in ("", "rgba(0, 0, 0, 0)", "transparent")
+            and hist_style["color"] == hist_icon["svgColor"],
+            f"history icon well style {hist_style}",
+        )
+        check(
+            layout["disclosure"]["iconName"] == "mdi:history",
+            f"history icon {layout['disclosure']['iconName']}",
+        )
+        if rec["scenario"] == "runtime_ok":
+            check(
+                all(
+                    hist_style[key] == source_layout["iconWellStyle"][key]
+                    for key in (
+                        "width",
+                        "height",
+                        "borderRadius",
+                        "backgroundColor",
+                        "color",
+                        "boxShadow",
+                    )
+                ),
+                f"history icon well tokens differ from source tile: {hist_style} vs {source_layout['iconWellStyle']}",
+            )
 
         # Runtime tile: PowerWalker clock margins, horizontal separator with center disclosure, two-column parameters.
         check(
@@ -4664,10 +5547,20 @@ def test_311_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
             except AssertionError as exc:
                 failures.append(str(exc))
 
-        # Availability: unified panel, three equal columns with separators, centered split percentage.
+        # Availability: one shared tile with independent concentric rings and text legend.
+        availability = layout["availability"]
+        items = availability["items"]
+        rings = availability["rings"]
         check(
-            layout["availabilityCount"] == 3 and layout["availabilityColumns"] == 3,
-            f"availability columns {layout['availabilityColumns']}",
+            layout["availabilityCount"] == 3
+            and layout["availabilityRings"] == 3
+            and len(items) == 3
+            and len(rings) == 3,
+            f"availability rings/items {layout['availabilityRings']}/{layout['availabilityCount']}",
+        )
+        check(
+            layout["availabilitySideBySide"] is True,
+            "availability chart and legend are not side by side",
         )
         check(
             layout["statsCount"] == 3 and layout["statsColumns"] == 3,
@@ -4677,35 +5570,38 @@ def test_311_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
             panel["availabilityPanel"]["backgroundColor"]
             == styles["availability"]["backgroundColor"]
             and panel["availabilityPanel"]["backgroundColor"]
-            not in ("", "rgba(0, 0, 0, 0)", "transparent"),
-            "availability shared panel absent",
+            not in ("", "rgba(0, 0, 0, 0)", "transparent")
+            and availability["panelBackground"] == panel["availabilityPanel"]["backgroundColor"],
+            "availability shared panel surface absent",
         )
         check(
-            all(
-                cell["backgroundColor"] == "rgba(0, 0, 0, 0)" for cell in panel["availabilityCells"]
-            ),
-            f"availability cell backgrounds {panel['availabilityCells']}",
+            availability["chartAriaHidden"] == "true"
+            and availability["svgAriaHidden"] == "true"
+            and availability["svgFocusable"] == "false"
+            and availability["svgText"] == "",
+            "decorative SVG chart must be aria-hidden with no duplicate text",
+        )
+        check(availability["legendRole"] == "list", "availability legend is not a text list")
+        check(
+            [item["period"] for item in items] == ["today", "month", "year"]
+            and [ring["period"] for ring in rings] == ["today", "month", "year"],
+            f"availability period order items={[item['period'] for item in items]} rings={[ring['period'] for ring in rings]}",
         )
         check(
-            all(cell["boxShadow"] == "none" for cell in panel["availabilityCells"]),
-            "availability cells have individual shadows",
+            len({round(ring["radius"], 2) for ring in rings}) == 3
+            and rings[0]["radius"] > rings[1]["radius"] > rings[2]["radius"],
+            f"ring radii {[ring['radius'] for ring in rings]}",
         )
         check(
-            all(
-                len(panel["availabilityCells"]) == 3 and cell["borderLeftWidth"] not in ("0px", "")
-                for cell in panel["availabilityCells"][1:]
-            ),
-            "availability separators missing",
+            all(ring["cx"] == 60 and ring["cy"] == 60 for ring in rings),
+            "rings do not share one centre",
         )
+        for outer, inner in ((rings[0], rings[1]), (rings[1], rings[2])):
+            gap_units = outer["radius"] - inner["radius"] - 8
+            check(gap_units >= 5.5, f"ring gap {gap_units} too small (rings overlap)")
         check(
-            panel["periodReading"]["alignSelf"] == "center",
-            "availability reading not vertically centered",
-        )
-        check(
-            panel["periodUnitFontSize"] is not None
-            and panel["periodValueFontSize"] is not None
-            and panel["periodUnitFontSize"] < panel["periodValueFontSize"],
-            f"period unit size {panel['periodUnitFontSize']} vs value {panel['periodValueFontSize']}",
+            all(ring["trackWidth"] == "8px" and ring["arcWidth"] == "8px" for ring in rings),
+            f"ring stroke widths {[ring['trackWidth'] for ring in rings]}/{[ring['arcWidth'] for ring in rings]}",
         )
         expected_period_values = (
             ["99,40%", "99,42%", "98,91%"]
@@ -4714,9 +5610,212 @@ def test_311_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
         )
         check(
             layout["periodValues"] == expected_period_values
-            and layout["periodTones"] == ["ok", "ok", "warn"],
-            f"availability values {layout['periodValues']}/{layout['periodTones']}",
+            and layout["periodTones"] == ["ok", "ok", "warn"]
+            and layout["periodStates"] == ["ok", "ok", "ok"],
+            f"availability values {layout['periodValues']}/{layout['periodTones']}/{layout['periodStates']}",
         )
+        check(
+            layout["periodLabels"] == period_labels,
+            f"availability labels {layout['periodLabels']}",
+        )
+        for index, (item, ring, expected_text) in enumerate(
+            zip(items, rings, expected_period_values, strict=True)
+        ):
+            check(
+                item["state"] == "ok" and ring["state"] == "ok",
+                f"availability period {item['period']} state {item['state']}/{ring['state']}",
+            )
+            check(
+                item["unitText"] == "%"
+                and item["numberText"] == expected_text[:-1]
+                and item["labelText"] == period_labels[index],
+                f"legend row {item['period']} text {item['numberText']}{item['unitText']} {item['labelText']}",
+            )
+            text_number = float(item["numberText"].replace(",", "."))
+            ring_number = float(ring["percentAttr"])
+            check(
+                abs(min(100.0, max(0.0, text_number)) - ring_number) <= 0.001,
+                f"ring value {ring_number} differs from legend value {text_number}",
+            )
+            offset = float(ring["arcDashOffset"])
+            check(
+                ring["hasArc"]
+                and abs((100.0 - ring_number) - offset) <= 0.001
+                and ring["arcPathLength"] == "100"
+                and ring["arcDashArray"] == "100"
+                and ring["arcTransform"] == "rotate(-90 60 60)",
+                f"ring arc geometry {ring}",
+            )
+            if ring_number >= 100:
+                check(
+                    ring["arcLinecap"] == "butt" and "po-ring-arc--full" in ring["arcClass"],
+                    f"100% ring must close with butt caps: {ring['arcLinecap']} {ring['arcClass']}",
+                )
+            else:
+                check(
+                    ring["arcLinecap"] == "round" and "po-ring-arc--full" not in ring["arcClass"],
+                    f"partial ring must use rounded caps: {ring['arcLinecap']}",
+                )
+        ring_colors = [ring["arcStroke"] for ring in rings]
+        track_colors = [ring["trackStroke"] for ring in rings]
+        value_colors = [item["valueColor"] for item in items]
+        check(
+            len(set(ring_colors)) == 3 and all(_parse_color(color) for color in ring_colors),
+            f"ring colours are not distinct: {ring_colors}",
+        )
+        check(
+            len(set(track_colors)) == 3 and all(_parse_color(color) for color in track_colors),
+            f"ring track colours are not distinct: {track_colors}",
+        )
+        check(
+            len(set(value_colors)) == 3
+            and all(item["valueColor"] == item["numberColor"] for item in items),
+            f"legend value colours are not distinct/matched: {value_colors}",
+        )
+        check(
+            all(
+                (
+                    _parse_color(ring["arcStroke"])[3] > 0.9
+                    and _parse_color(ring["trackStroke"])[3] < 0.5
+                )
+                for ring in rings
+            ),
+            "ring arc/track alpha roles invalid",
+        )
+        chart_rect = availability["chartRect"]
+        legend_rect = availability["legendRect"]
+        panel_rect = availability["panelRect"]
+        expected_pad_inline = 8 if rec["width"] <= 390 else 12
+        check(
+            all(
+                abs(value - expected) <= 0.15
+                for value, expected in zip(
+                    availability["panelPadding"],
+                    [10, expected_pad_inline, 10, expected_pad_inline],
+                    strict=True,
+                )
+            ),
+            f"availability padding {availability['panelPadding']} expected 10/{expected_pad_inline}",
+        )
+        check(
+            chart_rect is not None
+            and legend_rect is not None
+            and panel_rect is not None
+            and chart_rect["width"] > 0
+            and chart_rect["height"] > 0
+            and legend_rect["width"] > 0
+            and chart_rect["right"] <= legend_rect["left"] + 1.5,
+            f"chart/legend overlap or missing: chart={chart_rect} legend={legend_rect}",
+        )
+        if chart_rect and legend_rect and panel_rect:
+            check(
+                120 <= chart_rect["width"] <= 172
+                and abs(chart_rect["width"] - chart_rect["height"]) <= 1.2,
+                f"chart proportions {chart_rect['width']}x{chart_rect['height']}",
+            )
+            check(
+                chart_rect["left"] >= panel_rect["left"] + availability["panelPadding"][3] - 1
+                and chart_rect["right"] <= panel_rect["right"] - availability["panelPadding"][1] + 1
+                and legend_rect["left"] >= chart_rect["right"] + 7
+                and legend_rect["right"]
+                <= panel_rect["right"] - availability["panelPadding"][1] + 1.5
+                and legend_rect["top"] >= panel_rect["top"] + availability["panelPadding"][0] - 1.5
+                and legend_rect["bottom"]
+                <= panel_rect["bottom"] - availability["panelPadding"][2] + 1.5,
+                f"chart/legend outside panel padding: chart={chart_rect} legend={legend_rect} panel={panel_rect}",
+            )
+            check(
+                chart_rect["top"] >= panel_rect["top"] + availability["panelPadding"][0] - 1
+                and chart_rect["bottom"]
+                <= panel_rect["bottom"] - availability["panelPadding"][2] + 1,
+                "chart escapes panel vertical padding",
+            )
+            check(
+                abs(
+                    (chart_rect["top"] + chart_rect["bottom"]) / 2
+                    - (legend_rect["top"] + legend_rect["bottom"]) / 2
+                )
+                <= 2.0,
+                "chart and legend are not vertically balanced",
+            )
+        check(
+            availability["svgRect"] is not None
+            and chart_rect is not None
+            and abs(availability["svgRect"]["width"] - chart_rect["width"]) <= 1.2
+            and abs(availability["svgRect"]["height"] - chart_rect["height"]) <= 1.2,
+            "SVG does not fill the chart box",
+        )
+        value_sizes = [item["valueFontSize"] for item in items]
+        value_weights = [item["valueFontWeight"] for item in items]
+        value_families = [item["valueFontFamily"] for item in items]
+        label_sizes = [item["labelFontSize"] for item in items]
+        check(
+            all(size is not None and size >= 24 for size in value_sizes)
+            and max(value_sizes) - min(value_sizes) <= 0.1
+            and len(set(value_weights)) == 1
+            and len(set(value_families)) == 1,
+            f"legend value typography inconsistent {value_sizes}/{value_weights}/{value_families}",
+        )
+        check(
+            all(size == 14 for size in label_sizes)
+            and all(value_sizes[index] > label_sizes[index] for index in range(3)),
+            f"legend label typography {label_sizes} vs values {value_sizes}",
+        )
+        check(
+            all(
+                "tabular-nums" in item["valueFontVariantNumeric"]
+                and item["valueWhiteSpace"] == "nowrap"
+                for item in items
+            ),
+            "legend values must use tabular numerals without wrapping",
+        )
+        check(
+            all(
+                item["unitFontSize"] is not None
+                and item["unitFontSize"] < item["valueFontSize"]
+                and item["unitColor"] != item["valueColor"]
+                for item in items
+            ),
+            "percent unit must be smaller/muted relative to the value",
+        )
+        check(
+            all(item["labelColor"] != item["valueColor"] for item in items)
+            and len({item["labelColor"] for item in items}) == 1,
+            f"legend labels must be equally muted: {[item['labelColor'] for item in items]}",
+        )
+        for index, item in enumerate(items):
+            item_rect = item["rect"]
+            value_rect = item["valueRect"]
+            label_rect = item["labelRect"]
+            check(
+                item_rect is not None
+                and value_rect is not None
+                and label_rect is not None
+                and value_rect["bottom"] <= label_rect["top"] + 1.0
+                and abs(value_rect["left"] - item_rect["left"]) <= 0.8
+                and abs(label_rect["left"] - item_rect["left"]) <= 0.8
+                and value_rect["right"] <= item_rect["right"] + 1.0
+                and label_rect["right"] <= item_rect["right"] + 1.0
+                and label_rect["bottom"] <= item_rect["bottom"] + 1.0,
+                f"legend row {item['period']} overflow/overlap value={value_rect} label={label_rect} item={item_rect}",
+            )
+            if index > 0:
+                previous_rect = items[index - 1]["rect"]
+                check(
+                    previous_rect is not None
+                    and item_rect is not None
+                    and previous_rect["bottom"] <= item_rect["top"] + 0.8,
+                    f"legend rows overlap at {item['period']}",
+                )
+            if legend_rect:
+                check(
+                    item_rect is not None
+                    and item_rect["left"] >= legend_rect["left"] - 1.0
+                    and item_rect["right"] <= legend_rect["right"] + 1.0
+                    and item_rect["top"] >= legend_rect["top"] - 1.0
+                    and item_rect["bottom"] <= legend_rect["bottom"] + 1.0,
+                    f"legend row {item['period']} escapes legend bounds",
+                )
         try:
             _assert_color(
                 panel["availabilityPanel"]["backgroundColor"],
@@ -4756,117 +5855,83 @@ def test_311_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
             and panel["statUnitFontSize"] < panel["statNumberFontSize"],
             "statistics unit not smaller than number",
         )
-        avail_cells = layout["panelLayout"]["availabilityCells"]
         stat_cells = layout["panelLayout"]["statsCells"]
-        check(len(avail_cells) == 3 and len(stat_cells) == 3, "panel cells missing")
+        check(len(stat_cells) == 3, "statistics cells missing")
         expected_inline = 5 if rec["width"] <= 390 else 12
-        for panel_name, cells in (("availability", avail_cells), ("statistics", stat_cells)):
-            check(
-                all(cell["rect"] is not None for cell in cells), f"{panel_name} cell rects missing"
-            )
-            if any(cell["rect"] is None for cell in cells):
+        for cell in stat_cells:
+            check(cell["rect"] is not None, "statistics cell rect missing")
+            if cell["rect"] is None:
                 continue
-            pads = [
-                (
-                    round(cell["paddingTop"], 2),
-                    round(cell["paddingRight"], 2),
-                    round(cell["paddingBottom"], 2),
-                    round(cell["paddingLeft"], 2),
-                )
-                for cell in cells
-            ]
-            check(len(set(pads)) == 1, f"{panel_name} cell paddings differ {pads}")
-            sample = cells[0]
-            check(
-                abs(sample["paddingTop"] - 10) <= 0.15
-                and abs(sample["paddingBottom"] - 10) <= 0.15
-                and abs(sample["paddingLeft"] - expected_inline) <= 0.15
-                and abs(sample["paddingRight"] - expected_inline) <= 0.15,
-                f"{panel_name} padding {pads[0]} expected 10/{expected_inline}",
+            pads = (
+                round(cell["paddingTop"], 2),
+                round(cell["paddingRight"], 2),
+                round(cell["paddingBottom"], 2),
+                round(cell["paddingLeft"], 2),
             )
             check(
-                all(cell["readingRect"] is not None for cell in cells)
-                and all(cell["headRect"] is not None for cell in cells),
-                f"{panel_name} reading/head missing",
+                abs(pads[0] - 10) <= 0.15
+                and abs(pads[2] - 10) <= 0.15
+                and abs(pads[1] - expected_inline) <= 0.15
+                and abs(pads[3] - expected_inline) <= 0.15,
+                f"statistics padding {pads} expected 10/{expected_inline}",
             )
-            if all(cell["readingRect"] is not None for cell in cells):
-                value_ys = [cell["readingRect"]["centerY"] for cell in cells]
+            check(
+                cell["readingRect"] is not None and cell["headRect"] is not None,
+                "statistics reading/head missing",
+            )
+            if cell["readingRect"] and cell["headRect"]:
                 check(
-                    max(value_ys) - min(value_ys) <= 0.9,
-                    f"{panel_name} values not on one common line {value_ys}",
+                    cell["headRect"]["bottom"] <= cell["readingRect"]["top"] + 1.0,
+                    "statistics label overlaps value",
                 )
-                head_tops = [cell["headRect"]["top"] for cell in cells]
-                check(
-                    max(head_tops) - min(head_tops) <= 0.9,
-                    f"{panel_name} labels not aligned {head_tops}",
-                )
-                for cell in cells:
-                    reading = cell["readingRect"]
-                    caption = cell["captionRect"]
-                    cell_rect = cell["rect"]
+                caption = cell["captionRect"]
+                if caption is not None:
                     check(
-                        cell["headRect"]["bottom"] <= reading["top"] + 1.0,
-                        f"{panel_name} label overlaps value",
+                        cell["readingRect"]["bottom"] <= caption["top"] + 1.0
+                        and caption["bottom"]
+                        <= cell["rect"]["bottom"] - cell["paddingBottom"] + 1.2,
+                        "statistics value overlaps/escapes caption",
                     )
-                    if caption is not None:
-                        check(
-                            reading["bottom"] <= caption["top"] + 1.0,
-                            f"{panel_name} value overlaps caption",
-                        )
-                        check(
-                            caption["bottom"] <= cell_rect["bottom"] - cell["paddingBottom"] + 1.2
-                            and caption["left"] >= cell_rect["left"] + cell["paddingLeft"] - 0.8
-                            and caption["right"] <= cell_rect["right"] - cell["paddingRight"] + 0.8,
-                            f"{panel_name} caption escapes cell padding {caption} / {cell_rect}",
-                        )
-            captioned = [
-                cell for cell in cells if cell["captionRect"] is not None and cell["captionText"]
-            ]
-            if len(captioned) >= 2:
-                cap_tops = [cell["captionRect"]["top"] for cell in captioned]
-                check(
-                    max(cap_tops) - min(cap_tops) <= 1.2,
-                    f"{panel_name} captions not aligned {cap_tops}",
-                )
-        caption_sizes = [
-            cell["captionStyle"]["fontSize"]
-            for cell in (*avail_cells, *stat_cells)
-            if cell["captionStyle"] is not None
-        ]
-        check(
-            caption_sizes
-            and max(caption_sizes) - min(caption_sizes) <= 0.1
-            and all(
-                cell["captionStyle"]["whiteSpace"] != "nowrap"
-                for cell in (*avail_cells, *stat_cells)
-                if cell["captionStyle"] is not None
-            ),
-            f"shared caption typography mismatch {caption_sizes}",
-        )
         check(
             all(
-                abs(avail_cells[idx]["paddingTop"] - stat_cells[idx]["paddingTop"]) <= 0.1
-                and abs(avail_cells[idx]["paddingLeft"] - stat_cells[idx]["paddingLeft"]) <= 0.1
-                for idx in range(min(len(avail_cells), len(stat_cells)))
+                stat_cells[index]["paddingTop"] == 10
+                and stat_cells[index]["paddingLeft"] == expected_inline
+                for index in range(3)
             ),
-            "availability and statistics paddings differ",
+            "statistics cells do not share unified padding",
         )
-        expected_summaries = (
-            ["1 awaria (01:00:00)", "2 awarie (00:07:00)", "6 awarii (01:41:59)"]
-            if rec["scenario"] == "active_outage"
-            else ["0 awarii", "2 awarie (00:07:00)", "6 awarii (01:41:59)"]
+        stat_value_ys = [
+            cell["readingRect"]["centerY"] for cell in stat_cells if cell["readingRect"]
+        ]
+        check(
+            len(stat_value_ys) == 3 and max(stat_value_ys) - min(stat_value_ys) <= 0.9,
+            f"statistics values not aligned {stat_value_ys}",
+        )
+        captioned = [
+            cell for cell in stat_cells if cell["captionRect"] is not None and cell["captionText"]
+        ]
+        if len(captioned) == 0:
+            caption_sizes = []
+        else:
+            caption_sizes = [
+                cell["captionStyle"]["fontSize"] for cell in captioned if cell["captionStyle"]
+            ]
+        check(
+            all(
+                cell["captionStyle"]["whiteSpace"] != "nowrap"
+                for cell in captioned
+                if cell["captionStyle"]
+            ),
+            "statistics captions must wrap",
         )
         check(
-            layout["periodSummaries"] == expected_summaries,
-            f"availability captions {layout['periodSummaries']} != {expected_summaries}",
+            all(abs(size - 12) <= 0.1 for size in caption_sizes),
+            f"statistics compact caption typography mismatch {caption_sizes}",
         )
-        if rec["scenario"] == "runtime_ok":
-            check(
-                layout["periodSummaries"][0] == "0 awarii"
-                and "(" not in layout["periodSummaries"][0]
-                and "00:00:00" not in " ".join(layout["periodSummaries"]),
-                f"zero outages rendered a duration: {layout['periodSummaries']}",
-            )
+        check(
+            panel["statsPanel"]["backgroundColor"] == panel["availabilityPanel"]["backgroundColor"],
+            "availability and statistics panels use different surfaces",
+        )
         expected_last_sub = (
             "1 awaria (01:00:00)" if rec["scenario"] == "active_outage" else "1 awaria (00:03:30)"
         )
@@ -5103,6 +6168,185 @@ def test_311_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
     assert snap.get("afterClickExpand", {}).get("expanded") == "true"
     assert snap.get("afterClickExpand", {}).get("rows") == before.get("rows")
 
+    # 3.1.2 history persistence: real refresh, view switch, independent instances, config edit.
+    persistence = metrics.get("persistence") or {}
+    assert "error" not in persistence, persistence
+    initial_p = persistence["initial"]
+    collapsed_p = persistence["collapsed"]
+    reloaded_p = persistence["reloaded"]
+    canonical_key = f"power-outages-card.ui.v1.{initial_p['cardId']}.history"
+    assert initial_p["historyExpanded"] is True
+    assert initial_p["disclosure"]["expanded"] == "true"
+    assert initial_p["disclosure"]["bodyHidden"] is False
+    assert initial_p["disclosure"]["rows"] == 6
+    assert initial_p["cardId"].startswith("po-") and len(initial_p["cardId"]) >= 10
+    assert initial_p["savedConfig"] is not None
+    assert initial_p["savedConfig"]["instance_id"] == initial_p["cardId"]
+    assert collapsed_p["historyExpanded"] is False
+    assert collapsed_p["disclosure"]["expanded"] == "false"
+    assert collapsed_p["disclosure"]["bodyHidden"] is True
+    assert collapsed_p["disclosure"]["rows"] == 6
+    assert collapsed_p["values"].get(canonical_key) == '{"historyExpanded":false}'
+    assert reloaded_p["cardId"] == initial_p["cardId"]
+    assert reloaded_p["historyExpanded"] is False
+    assert reloaded_p["disclosure"]["expanded"] == "false"
+    assert reloaded_p["disclosure"]["bodyHidden"] is True
+    assert reloaded_p["disclosure"]["rows"] == 6
+    assert reloaded_p["disclosure"]["rowIds"] == initial_p["disclosure"]["rowIds"]
+    assert reloaded_p["timer"] is True
+    view_cycle = persistence["view_cycle"]
+    assert view_cycle["before"]["id"] == initial_p["cardId"]
+    assert view_cycle["after"]["id"] == initial_p["cardId"]
+    assert view_cycle["before"]["historyExpanded"] is False
+    assert view_cycle["after"]["historyExpanded"] is False
+    assert view_cycle["after"]["disclosure"]["expanded"] == "false"
+    assert view_cycle["after"]["disclosure"]["bodyHidden"] is True
+    assert view_cycle["after"]["disclosure"]["rows"] == 6
+    assert view_cycle["after"]["timer"] is True
+    two_instances = persistence["two_instances"]
+    assert two_instances["firstId"] == initial_p["cardId"] == two_instances["savedId"]
+    assert two_instances["secondId"] != two_instances["firstId"]
+    assert two_instances["secondExpanded"] is True
+    assert two_instances["secondCollapsed"] is False
+    assert two_instances["firstStill"] is False
+    assert persistence["screenshot"] is not None
+    assert persistence["screenshot"]["bytes"] > 5000
+    edited = persistence["edited"]
+    assert edited["beforeId"] == edited["afterId"] == initial_p["cardId"]
+    assert edited["beforeExpanded"] is False and edited["afterExpanded"] is False
+    assert edited["disclosure"]["expanded"] == "false"
+    assert edited["disclosure"]["rows"] == 6
+    assert edited["savedConfig"]["instance_id"] == initial_p["cardId"]
+    assert edited["savedConfig"]["title"] == "Awarie zasilania (edycja)"
+    edited_reload = persistence["edited_reload"]
+    assert edited_reload["cardId"] == initial_p["cardId"]
+    assert edited_reload["historyExpanded"] is False
+    assert edited_reload["disclosure"]["expanded"] == "false"
+    assert edited_reload["disclosure"]["bodyHidden"] is True
+    assert edited_reload["disclosure"]["rows"] == 6
+    assert edited_reload["savedConfig"]["title"] == "Awarie zasilania (edycja)"
+
+    # 3.1.2 local runtime clock: only clock DOM text changes; no full render/WS, scroll stable.
+    clock = metrics.get("clock") or {}
+    assert "error" not in clock, clock
+    c_initial = clock["initial"]
+    c_1350 = clock["after_1350"]
+    c_2450 = clock["after_2450"]
+    c_hidden = clock["hidden"]
+    c_hidden_wait = clock["hidden_wait"]
+    c_visible = clock["visible"]
+    c_visible_wait = clock["visible_wait"]
+    c_disconnected = clock["disconnected"]
+    c_disconnected_wait = clock["disconnected_wait"]
+    c_reconnected = clock["reconnected"]
+    c_reconnected_wait = clock["reconnected_wait"]
+
+    def neighbor_core(snapshot: dict) -> dict:
+        neighbor = snapshot.get("neighbor") or {}
+        return {
+            key: neighbor.get(key)
+            for key in ("fullReplace", "domPatch", "clockUpdates", "timerActive")
+        }
+
+    assert c_initial["clockText"] == "05:36:00"
+    assert c_initial["expectedNow"] == "05:36:00"
+    assert c_initial["timerActive"] is True and c_initial["activeTimers"] == 1
+    assert c_initial["fullReplace"] == 1
+    assert c_initial["domPatch"] >= 1
+    assert c_initial["wsCalls"] == 0
+    assert c_initial["scrollY"] > 0
+    assert c_initial["scrollY"] == c_initial["startedScrollY"]
+    assert c_initial["bodyScrollHeight"] == 2600
+    assert c_initial["neighbor"]["timerActive"] is False
+    assert neighbor_core(c_initial) == c_initial["neighborBase"]
+    for name, snap in (
+        ("initial", c_initial),
+        ("after_1350", c_1350),
+        ("after_2450", c_2450),
+        ("hidden", c_hidden),
+        ("hidden_wait", c_hidden_wait),
+        ("visible", c_visible),
+        ("visible_wait", c_visible_wait),
+        ("disconnected", c_disconnected),
+        ("disconnected_wait", c_disconnected_wait),
+        ("reconnected", c_reconnected),
+        ("reconnected_wait", c_reconnected_wait),
+    ):
+        assert snap["sameCard"] is True, f"{name}: ha-card node replaced"
+        assert snap["sameTile"] is True, f"{name}: runtime tile node replaced"
+        assert snap["sameClock"] is True, f"{name}: clock node replaced"
+        assert snap["sameDigits"] is True, f"{name}: clock digit nodes replaced"
+        assert snap["sameHistory"] is True, f"{name}: history node replaced"
+        assert snap["scrollY"] == c_initial["scrollY"], f"{name}: scroll changed {snap['scrollY']}"
+        if name != "disconnected" and name != "disconnected_wait":
+            assert neighbor_core(snap) == c_initial["neighborBase"], (
+                f"{name}: neighbour card touched"
+            )
+    assert c_1350["clockText"] != c_initial["clockText"]
+    assert c_1350["clockText"] == c_1350["expectedNow"]
+    assert c_1350["clockAria"] == c_1350["clockText"]
+    assert c_1350["tileAria"].endswith(c_1350["clockText"])
+    assert c_1350["ticks"] >= 1 and c_1350["clockUpdates"] >= 1
+    assert c_1350["timerActive"] is True and c_1350["activeTimers"] == 1
+    assert c_1350["timerId"] == c_initial["timerId"]
+    assert c_1350["createdTimers"] == c_initial["createdTimers"]
+    assert c_1350["clearedTimers"] == c_initial["clearedTimers"]
+    assert c_1350["wsCalls"] == 0
+    assert c_1350["fullReplace"] == c_initial["fullReplace"]
+    assert c_1350["domPatch"] == c_initial["domPatch"]
+    assert neighbor_core(c_1350) == c_initial["neighborBase"]
+    assert c_2450["clockText"] != c_1350["clockText"]
+    assert c_2450["ticks"] > c_1350["ticks"]
+    assert c_2450["clockUpdates"] > c_1350["clockUpdates"]
+    assert c_2450["wsCalls"] == 0
+    assert c_2450["fullReplace"] == c_initial["fullReplace"]
+    assert c_2450["domPatch"] == c_initial["domPatch"]
+    assert c_2450["activeTimers"] == 1
+    assert neighbor_core(c_2450) == c_initial["neighborBase"]
+    assert c_hidden["timerActive"] is False and c_hidden["activeTimers"] == 0
+    assert c_hidden["ticks"] == c_2450["ticks"]
+    assert c_hidden["clockUpdates"] == c_2450["clockUpdates"]
+    assert c_hidden_wait["timerActive"] is False and c_hidden_wait["activeTimers"] == 0
+    assert c_hidden_wait["ticks"] == c_hidden["ticks"]
+    assert c_hidden_wait["clockUpdates"] == c_hidden["clockUpdates"]
+    assert c_hidden_wait["wsCalls"] == 0
+    assert c_hidden_wait["fullReplace"] == c_initial["fullReplace"]
+    assert c_visible["timerActive"] is True and c_visible["activeTimers"] == 1
+    assert c_visible["clockText"] == c_visible["expectedNow"]
+    assert c_visible["clockText"] != c_hidden["clockText"]
+    assert c_visible["clockUpdates"] > c_hidden["clockUpdates"]
+    assert c_visible["timerId"] != c_initial["timerId"]
+    assert c_visible["createdTimers"] >= c_initial["createdTimers"] + 1
+    assert c_visible["wsCalls"] == 0
+    assert c_visible_wait["ticks"] > c_visible["ticks"]
+    assert c_visible_wait["clockUpdates"] > c_visible["clockUpdates"]
+    assert c_visible_wait["activeTimers"] == 1
+    assert c_visible_wait["wsCalls"] == 0
+    assert c_visible_wait["fullReplace"] == c_initial["fullReplace"]
+    assert neighbor_core(c_visible_wait) == c_initial["neighborBase"]
+    assert c_disconnected["timerActive"] is False
+    assert c_disconnected["activeTimers"] == 0
+    assert c_disconnected["timerId"] is None
+    assert c_disconnected_wait["ticks"] == c_disconnected["ticks"]
+    assert c_disconnected_wait["clockUpdates"] == c_disconnected["clockUpdates"]
+    assert c_disconnected_wait["activeTimers"] == 0
+    assert c_disconnected_wait["wsCalls"] == 0
+    assert c_reconnected["timerActive"] is True
+    assert c_reconnected["activeTimers"] == 1
+    assert c_reconnected["wsCalls"] == 1
+    assert c_reconnected["fullReplace"] == c_initial["fullReplace"]
+    assert c_reconnected["domPatch"] == c_disconnected_wait["domPatch"] + 1
+    assert neighbor_core(c_reconnected) == c_initial["neighborBase"]
+    assert c_reconnected_wait["ticks"] > c_reconnected["ticks"]
+    assert c_reconnected_wait["clockUpdates"] > c_reconnected["clockUpdates"]
+    assert c_reconnected_wait["wsCalls"] == 1
+    assert c_reconnected_wait["activeTimers"] == 1
+    assert c_reconnected_wait["fullReplace"] == c_initial["fullReplace"]
+    assert neighbor_core(c_reconnected_wait) == c_initial["neighborBase"]
+    assert clock["cleanup"]["activeTimers"] == 0
+    assert clock["cleanup"]["timerActive"] is False
+    assert clock["cleanup"]["scrollY"] == 0
+
     reduced = metrics.get("reducedMotionRule", {})
     assert reduced.get("matches") is False
     assert reduced.get("hasReduceRule") is True
@@ -5112,7 +6356,7 @@ def test_311_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
 
     screenshots = metrics.get("screenshots") or {}
     if screenshots:
-        assert set(screenshots) == set(_screenshot_specs_311())
+        assert set(screenshots) == set(_screenshot_specs_312())
         for filename, meta in screenshots.items():
             assert meta["bytes"] > 5000, f"screenshot too small {filename}"
     assert not failures, "\n".join(failures[:60])

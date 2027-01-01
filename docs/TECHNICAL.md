@@ -1,14 +1,17 @@
 # Power Outages — technical reference
 
-This reference describes Power Outages **3.1.1** for maintainers and advanced users. It covers the
+This reference describes Power Outages **3.1.2** for maintainers and advanced users. It covers the
 integration backend, the schema-3 battery runtime model, the 3.1 visual card/editor rebuild,
 per-card visibility and order configuration, notifications, Halcyon token integration,
-compatibility contracts and validation. Version 3.1.1 is a frontend-only visual refinement of
-3.1.0: backend modules, all 23 entities, detection/state machine, archive/history,
-uptime/downtime, statistics, services, events, notifications and migrations are unchanged from
-3.1.0 (and 3.0.0). The minimum supported Home
-Assistant version is **2026.3** for local brand assets and the repository targets **2026.10+** in
-HACS metadata.
+compatibility contracts and validation. Version 3.1.2 is a frontend-only refinement of 3.1.1:
+the recent-outage header adopts the shared circular icon well, its expand/collapse state persists
+per card instance in `localStorage`, the runtime clock counts down locally without full-card
+re-rendering or per-second WebSocket traffic, and supply availability is rebuilt as three
+concentric SVG rings with a text legend. Backend modules, all 23 entities, detection/state
+machine, archive/history, uptime/downtime, statistics, services, events, notifications, migrations
+and runtime formulas are unchanged from 3.1.1 (and 3.0.0). The minimum supported Home Assistant
+version is **2026.3** for local brand assets and the repository targets **2026.10+** in HACS
+metadata.
 
 ## What the integration does
 
@@ -153,26 +156,78 @@ confirmed outage is ongoing**; the former standalone **Szacunek** tag is removed
 configuration hides the tile entirely and performs no calculation; legacy `sensor` runtime renders
 the backend value without a tag.
 
+The runtime clock is a local, instance-owned countdown rather than a reason to re-render the card.
+Each accepted WebSocket result stores an anchor (`seconds` and receipt timestamp → deadline), and a
+single `setInterval(…, 1000)` runs only while the card is connected, the runtime tile is visible
+with an available positive value, the document is not hidden and the clock element exists. A tick
+computes the remaining time from the anchor with `Math.ceil`, updates only the three
+`.po-clock-digits` text nodes when their value changes, refreshes the clock/tile `aria-label` and
+updates the in-memory runtime view model; it performs no `setConfig`, no full render, no DOM
+replacement other than the runtime tile patch when a new WebSocket result arrives and no
+WebSocket call per second. WebSocket requests remain driven only by configuration/entity changes,
+the existing `valid_until` expiry and reconnect. `visibilitychange` clears the interval while the
+tab is hidden and immediately recomputes the display from the anchor when visible again; disconnect
+clears the timer and reconnect starts at most one timer. Real-DOM state updates are applied with
+`morphDomNode` (attributes, text and children) instead of replacing `shadowRoot.innerHTML`, so
+cards, history rows and unrelated tiles keep their node identity and scroll position; the managed
+duration sensor is excluded from the card state signature while the configured runtime model owns
+the tile. Node tests use a fake DOM fallback (no real timers); the Firefox targeted probe measures
+the real interval, DOM node identity, scroll position, WebSocket count and visibility/reconnect
+behavior.
+
 The main card presentation keeps the PowerWalker-style header (`po-head` margins, left-aligned
 editable title, grid pill with live dot underneath, spacing to content). The two status tiles follow
 the exact PowerWalker metric-tile geometry: `justify-content: space-between`, an 8 px
 `--halcyon-gap`-scaled gap, 84 px minimum height, 10/12 px `--halcyon-pad`-scaled padding, a 40 px
 circular `.po-icon-well` using `--po-surface-well`, `--po-ink-secondary` and `--po-well-shadow`,
 label to its right and value below aligned with the icon well's left edge; helper descriptions are
-removed. **Supply availability** and **Outage statistics** are each one shared-surface container
-(`.po-availability` / `.po-stats`) with a shared three-column panel and unified padding variables
-(`--po-panel-pad-block`/`--po-panel-pad-inline`), fixed shared row tracks
-(`--po-panel-row-head`, `--po-panel-row-reading`, `--po-panel-row-caption`) so labels, values and
-captions align across cells, split numeric/unit typography and subtle `--po-line-soft` vertical
-separators; standalone section headings are removed while values, periods, labels and record data
-are preserved. Compact captions show only the outage count (`0 awarii`) or count plus `HH:MM:SS`
-duration (`2 awarie (00:07:00)`); zero outages never render a duration. **Recent outages** uses one unified
-`--po-surface-tile` surface for header, toggle and body, `mdi:history` icon and
+removed. **Supply availability** is a single `.po-availability` shared-surface tile with a
+`auto minmax(0, 1fr)` grid: a decorative `.po-availability-chart` SVG on the left and a
+`.po-availability-legend` text list on the right. The SVG (`viewBox="0 0 120 120"`, center 60,60,
+`aria-hidden="true"`, `focusable="false"`) contains three independent `<g>` rings using radii
+`50` (today), `36` (month) and `22` (year) with 8-unit stroke width and balanced 6-unit gaps. Each
+ring has a tinted track and a progress arc with `pathLength="100"`, `stroke-dasharray="100"`,
+`stroke-dashoffset = 100 - clamp(percent, 0, 100)`, rotated `-90°` around the shared center; partial
+arcs use round line caps, a full 100% arc uses butt caps (`po-ring-arc--full`) so it closes cleanly,
+and 0%/unavailable periods render no arc. Colors come from the existing token layer:
+`--halcyon-chart-orange → --halcyon-orange → --accent-color → --po-tone-battery` for today,
+chart-green → green → `--success-color` → `--po-tone-ok` for month and chart-blue → blue →
+`--primary-color` → `--po-tone-grid` for year; value ink is a `color-mix` of the ring color with
+`--po-ink-strong` for contrast in all themes. Legend rows are a `role="list"` with three
+`.po-availability-item` entries: large tabular value with a smaller muted `%` unit above a smaller
+muted label (Today / Month / Year in the card language), using the same source values and clamped
+percentages as the rings. The old summaries, status dots and per-period cells (`.po-period`) are
+removed while the six availability values/period labels and notes data remain unchanged.
+**Outage statistics** keeps `.po-stats` with three equal columns, unified padding variables
+(`--po-panel-pad-block`/`--po-panel-pad-inline`), fixed aligned row tracks
+(`--po-panel-row-head`, `--po-panel-row-reading`, `--po-panel-row-caption`), split numeric/unit
+typography and subtle `--po-line-soft` vertical separators; compact captions show only the outage
+count (`0 awarii`) or count plus `HH:MM:SS` duration (`2 awarie (00:07:00)`), and zero outages never
+render a duration. **Recent outages** uses one unified `--po-surface-tile` surface for header,
+toggle and body, the same 40 px circular `.po-icon-well` / `.po-tile-icon` pattern as the metric
+tiles for `mdi:history` (`<span class="po-history-icon po-icon-well">`) and an
 `mdi:chevron-down` chevron. The native button header starts expanded, toggles `aria-expanded` and
 `hidden` on the body, rotates the chevron 180° with a transform transition, supports Enter/Space,
 keyboard focus outline and `prefers-reduced-motion: reduce` (transition removed), and keeps loaded
 rows without refetching or losing state. No legacy terminal prompt or separate header/body
 background remains.
+
+### History header state persistence
+
+The expanded/collapsed state of **Recent outages** is a per-card browser UI preference. Each card
+instance receives a stable auto-generated `instance_id` (normalized/exported in card configuration
+and advertised once to Home Assistant through `config-changed` when generated, so editor/config
+saves preserve it without manual entry); legacy configs without it are upgraded transparently.
+The state is a small JSON value `{"historyExpanded":boolean}` stored in `localStorage` under
+`power-outages-card.ui.v1.<instance_id>.history`; an anonymous config-fingerprint + active-slot
+alias key is used only as a fallback when configuration has not yet been persisted, allowing a
+refresh to adopt existing canonical state. Concurrent cards get distinct active ids, editing the
+card config keeps the id, and no state is written to Home Assistant backend, stores, entities or
+helpers. All storage access is guarded in `try/catch` for missing, corrupt, blocked or private-mode
+storage and cleared browser data; any failure falls back to the default expanded state and toggling
+still works in memory. Persistence survives page refresh, view switches and re-renders; the
+history payload is still fetched only by the existing backend path and rows are not refetched or
+lost when collapsing/expanding.
 
 ### Visibility and order configuration
 
@@ -278,40 +333,47 @@ var(--input-fill-color, ...)))`, `--po-form-radius: var(--ha-border-radius-md, .
 error). No JavaScript detects Halcyon; missing tokens fall back to standard Home Assistant themes.
 The card and editor share typography, radii, surfaces, spacing and control heights. Responsive
 layout uses container queries (`po-card`, `po-tile`, `po-editor`); runtime parameters stay in two
-columns down to 390 px and stack only below 340 px card width, availability/statistics stack only
-below 340 px card width, editor fields collapse to one column at ≤560 px, legends and controls
-remain unclipped at 360 px, and long entity IDs wrap. Icon wells, the runtime horizontal separator
-(`--po-runtime-divider` derived from `--po-line-soft`/active ink), panel separators
-(`--po-line-soft`), numeric/unit typography, compact captions and shared panel surfaces all come
-from the existing Halcyon → HA → local fallback token layer; no second theme layer or hard-coded
-colour was added. `prefers-reduced-motion` disables chevron, runtime toggle and control transitions;
-forced-colors is supported.
+columns down to 390 px and stack only below 340 px card width, availability stays chart + legend
+down to 280 px card width and statistics stack only below 340 px card width, editor fields collapse
+to one column at ≤560 px, legends and controls remain unclipped at 360 px, and long entity IDs
+wrap. The availability chart width clamps between 126 px and 168 px (`34cqw`) while preserving a
+1:1 aspect ratio; the chart is vertically centered beside the legend. Icon wells, the runtime
+horizontal separator (`--po-runtime-divider` derived from `--po-line-soft`/active ink), ring
+colors/tracks/glows (`--po-ring-today/month/year`, `--po-ring-color`, `--po-ring-ink`),
+panel separators (`--po-line-soft`), numeric/unit typography, compact captions and shared panel
+surfaces all come from the existing Halcyon → HA → local fallback token layer; no second theme
+layer or hard-coded colour was added. `prefers-reduced-motion: no-preference` adds the subtle ring
+`stroke-dashoffset` transition and history/runtime chevron transitions; `reduce` removes them.
+Forced-colors maps ring tracks to `CanvasText`, arcs to `Highlight` (no filter) and availability
+labels to `CanvasText`; focus-visible outlines remain on the shared focus token.
 
 ## Screenshots, testing and validation
 
 Documentation screenshots in `docs/images/` are real Firefox captures with synthetic data (no
-image scaling or editing). Version 3.1.1 adds eight captures:
-`power-outages-3.1.1-source-outage-tiles.png`, `power-outages-3.1.1-runtime-expanded.png`,
-`power-outages-3.1.1-runtime-collapsed.png`, `power-outages-3.1.1-availability-panel.png`,
-`power-outages-3.1.1-statistics-panel.png`, `power-outages-3.1.1-halcyon-dark.png`,
-`power-outages-3.1.1-ha-default-dark.png` and `power-outages-3.1.1-mobile.png`. The twelve 3.1.0
-captures (`power-outages-3.1-halcyon-dark-normal.png`, `power-outages-3.1-halcyon-dark-outage.png`,
-`power-outages-3.1-halcyon-light.png`, `power-outages-3.1-ha-default-dark.png`,
-`power-outages-3.1-ha-default-light.png`, `power-outages-3.1-runtime-normal.png`,
-`power-outages-3.1-runtime-outage.png`, `power-outages-3.1-availability-panel.png`,
-`power-outages-3.1-statistics-panel.png`, `power-outages-3.1-editor-visibility-order.png`,
-`power-outages-3.1-hidden-tile.png`, `power-outages-3.1-custom-order.png`) and earlier 3.0 captures
-remain for historical reference.
+image scaling or editing). Version 3.1.2 adds twelve captures:
+`power-outages-3.1.2-halcyon-dark.png`, `power-outages-3.1.2-ha-default-dark.png`,
+`power-outages-3.1.2-history-icon.png`, `power-outages-3.1.2-history-expanded.png`,
+`power-outages-3.1.2-history-collapsed.png`, `power-outages-3.1.2-history-after-refresh.png`
+(captured from a real page reload in Firefox), `power-outages-3.1.2-availability-halcyon-dark.png`,
+`power-outages-3.1.2-availability-halcyon-light.png`,
+`power-outages-3.1.2-availability-ha-default-dark.png`,
+`power-outages-3.1.2-availability-ha-default-light.png`,
+`power-outages-3.1.2-availability-mobile.png` and
+`power-outages-3.1.2-mobile-clock-refresh.png` (mobile card after a local clock tick). The eight
+3.1.1 captures (`power-outages-3.1.1-*`), twelve 3.1.0 captures (`power-outages-3.1-*`) and earlier
+3.0 captures remain for historical reference.
 
 Test tiers:
 
-- **Quick local:** `npm run check` (build, syntax, card validator, functional Node tests with 771 assertions, runtime Node tests with 303 assertions), targeted Firefox 3.1.1 visual test (four key
+- **Quick local:** `npm run check` (build, syntax, card validator, functional Node tests with
+  857 assertions, runtime Node tests with 303 assertions), targeted Firefox 3.1.2 visual test (four key
   themes × six widths 390/430/768/1024/1440/360 × normal/outage states = 48 card renders, plus
   desktop 760 px/mobile 390 px editor visibility/order checks, runtime disclosure
-  keyboard/focus/animation/re-render checks and disclosure/reduced-motion checks), and
-  `python3 scripts/validate_distribution.py`; Python backend tests are required only when backend
-  files change. A release still runs the complete CI workflow (which executes the full Firefox
-  suite with 1,740 card renders and 24 editor layouts).
+  keyboard/focus/animation/re-render checks, disclosure/reduced-motion checks, real interval/DOM
+  identity/scroll/visibility/reconnect clock probe, and real refresh/view-switch/two-instance
+  history persistence checks), and `python3 scripts/validate_distribution.py`; Python backend
+  tests are required only when backend files change. A release still runs the complete CI workflow
+  (which executes the full Firefox suite with 1,740 card renders and 24 editor layouts).
 - **Full CI (backend pytest + Node checks):** full `pytest` including Firefox visual suite when
   available, integration, permissions, migration, detection, archive, statistics, runtime schema,
   notifications, SOC dedup/persistence and accessibility checks. The preserved extended browser

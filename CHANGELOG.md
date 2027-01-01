@@ -4,6 +4,73 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## 3.1.2 — 2027-01-01
+
+Frontend-only refinement of 3.1.1. No backend module, entity, archive, outage detection/state
+machine, uptime/downtime definition, statistics calculation, runtime formula, service, event,
+notification, migration or configuration contract changed.
+
+### Changed
+
+- **Recent outages icon and surface.** The header's `mdi:history` icon uses the same 40 px
+  circular `.po-icon-well` pattern as the source/outage tiles (shared Halcyon/HA well tokens, 18 px
+  icon), keeping the unified `--po-surface-tile` panel surface for header and history rows. The
+  row layout (`Start`/`Stop`/`HH:MM:SS` with `h`/`min`/`s` labels and event status) is unchanged.
+- **Persistent per-instance history state.** The expanded/collapsed state of the **Recent
+  outages** header survives page refresh and view switches, is independent for every card instance,
+  and is stored only in browser `localStorage` under the namespaced key
+  `power-outages-card.ui.v1.<instance_id>.history`. A stable `instance_id` is auto-generated and
+  preserved across configuration edits (advertised through `config-changed` when needed); no manual
+  configuration is required. Missing/corrupt/blocked/private-mode storage and cleared browser data
+  safely fall back to the default expanded state. History data, fetching and rows are not changed;
+  no state is written to Home Assistant backend storage, entities or helpers.
+- **Local runtime clock.** The `HH:MM:SS` countdown now runs locally once per second from the
+  accepted runtime result timestamp: one interval per connected visible card, updating only the
+  clock digits and accessible labels, with no full-card DOM replacement/`setConfig`, no re-render
+  on runtime result (only the runtime tile is patched via `morphDomNode`), no per-second WebSocket
+  traffic and no scroll jumps. The timer pauses while the document is hidden and recomputes from its
+  anchor when visible, clears on disconnect and does not duplicate on reconnect. WebSocket requests
+  remain driven only by input/config changes, the existing `valid_until` expiry or reconnect.
+- **Supply availability rings.** Rebuilt as one shared tile: three independent concentric SVG
+  rings on the left (outer today, middle current month, inner year; 8-unit stroke, shared center,
+  `pathLength=100` dash arcs, round caps for partial rings and butt caps for a closed 100% ring)
+  with three matching value/label text rows on the right using large tabular numerals and smaller
+  muted labels/units. Ring colors follow Halcyon chart/palette → HA → semantic token chains
+  (`--halcyon-chart-orange/green/blue`), with decorative SVG marked `aria-hidden="true"` and the
+  legend exposed as a text list; values, periods and notes are unchanged. Statistics retains its
+  three-column aligned panel.
+- **Halcyon tokens and motion.** All new styling uses the existing token layer with fallbacks;
+  subtle ring/chevron transitions respect `prefers-reduced-motion`, focus-visible outlines are
+  preserved and forced-colors maps tracks/arcs/labels to system colors. Other card sections remain
+  unchanged.
+
+### Compatibility
+
+No changes to outage detection/return handling, `OutageManager`, archive format or history data,
+uptime/downtime definitions, statistics values, runtime/SOC formulas, all 23 entities and their
+`entity_id`/`unique_id`/`device_class`/units, four services, Home Assistant events, notification
+mechanisms, config entry `1`/`4`, `layout:` per-card contract or the legacy
+`sensor.power_outages_battery_runtime` / `power_outages/runtime_calculate` contracts. Nothing was
+deployed to production Home Assistant and no user data was modified.
+
+### Tests
+
+- Node: **857** functional assertions + **303** runtime assertions; build, syntax,
+  `validate-card.cjs`, `ruff check`, `ruff format --check` and `validate_distribution.py` passed.
+- Targeted real Firefox 3.1.2 verification: four environments (Halcyon Modern Dark/Light, Home
+  Assistant default dark/light) × normal/outage × six widths 390/430/768/1024/1440/360 px =
+  **48** card renders, plus clock probe (real interval/DOM node identity/scroll/visibility/
+  reconnect/disabled-card isolation/WebSocket counts), history persistence probe (collapse,
+  browser reload, view switch, two independent instances, config edit, cleared storage), contrast,
+  overflow, animation and reduced-motion checks.
+- **12** new synthetic screenshots in `docs/images/` cover full Halcyon Dark and HA Default Dark
+  cards, history icon/expanded/collapsed/after-refresh, availability rings in four theme variants
+  and mobile, and the mobile clock refresh state.
+- The preserved full browser matrix (23 theme profiles, 1,740 card renders, 24 editor layouts) and
+  Python backend pytest suite remain in the repository and run in CI; no backend file changed.
+
+[3.1.2]: https://github.com/marcpst/ha-power-outages/releases/tag/v3.1.2
+
 ## 3.1.1 — 2026-12-31
 
 Frontend-only visual refinement of 3.1.0 based on the real PowerWalker UPS metric-tile and
