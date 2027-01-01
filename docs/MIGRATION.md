@@ -1,7 +1,7 @@
 # Migrating from the legacy outage archive
 
 This short guide is for installations that used the earlier YAML/script outage solution. It
-maps that solution to the `power_outages` integration (current version **3.2.1**) and shows how
+maps that solution to the `power_outages` integration (current version **3.2.2**) and shows how
 to migrate without losing history or sending duplicate notifications. Examples use synthetic
 entity names; use your own entities in Home Assistant.
 
@@ -589,3 +589,13 @@ Home Assistant Companion `mobile_app_*` services; all other messages remain non-
 - **Public documentation simplified.** README, changelog, release notes and GitHub repository
   description focus on features, installation and configuration; technical details stay here and
   in `TECHNICAL.md`.
+
+## Changes in 3.2.2
+
+- **Availability inner wrapper.** Added `.po-availability-inner` around the concentric ring chart,
+  vertical divider and legend. The wrapper keeps the 50:50 grid and adds
+  `padding-bottom: calc(var(--po-panel-pad-block) * 1.6)` (16 px at the default Halcyon pad)
+  inside the existing outer bottom padding. Real Firefox measurements show the lowest visible
+  content gap rising from 17.7 to 33.7 px at 640 px, 10 to 26 px at 390 px and 10 to 26 px at
+  360 px, with unchanged top margin, ring sizes, divider position, typography, legend gaps,
+  colours, hover/focus, backend, calculations, history, statistics, entities and notifications.

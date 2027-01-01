@@ -2,7 +2,7 @@
 
 Power Outages is a Home Assistant integration and Lovelace card for monitoring mains power outages and supply availability. It works only with entities you select in Home Assistant and never controls your inverter, battery or BMS.
 
-![Power Outages 3.2.1 average history dialog in the Halcyon theme](docs/images/power-outages-3.2.1-average-dialog.png)
+![Power Outages average history dialog in the Halcyon theme](docs/images/power-outages-3.2.1-average-dialog.png)
 
 *The card in the optional [Halcyon](https://github.com/M1ck0/halcyon) theme with synthetic demo data.*
 
@@ -25,7 +25,7 @@ Requirements: Home Assistant 2026.10.0 or newer and a binary sensor showing main
 ### HACS or Home Assistant Marketplace
 
 1. Open **HACS → Integrations**, search for **Power Outages**, or add `https://github.com/marcpst/ha-power-outages` as a custom repository of type *Integration*.
-2. Install version **3.2.1**.
+2. Install version **3.2.2**.
 3. Restart Home Assistant when prompted.
 
 ### Manual installation

@@ -3,7 +3,7 @@
  * Home Assistant / local fallbacks. Battery runtime is configured per card and
  * calculated by the integration through the dedicated power_outages/runtime_calculate
  * WebSocket operation; this file never implements the runtime formula. */
-const CARD_VERSION = "3.2.1";
+const CARD_VERSION = "3.2.2";
 const CARD_TYPE = "power-outages-card";
 const EDITOR_TYPE = "power-outages-card-editor";
 const STYLE = `/* Power Outages Card — semantic visual layer for Halcyon and plain Home Assistant themes.
@@ -774,17 +774,22 @@ ha-card.po-card {
 }
 .po-availability-head .po-tile-name { flex: 1 1 auto; }
 .po-availability-body {
+  min-width: 0;
+  /* The shared header supplies the single top seam padding below its content.
+   * The outer body keeps the inline padding and one bottom Halcyon token. */
+  padding: 0 var(--po-panel-pad-inline) var(--po-panel-pad-block);
+}
+.po-availability-inner {
   --po-availability-divider-width: max(1px, var(--po-border-width));
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--po-availability-divider-width) minmax(0, 1fr);
   align-items: center;
   column-gap: calc(clamp(8px, 2.4cqw, 16px) * var(--halcyon-gap, 1));
   min-width: 0;
-  /* The shared header already contributes the top block padding below its content.
-   * A second top padding here pushed the body away from the header and left the
-   * bottom margin visually tighter. Keep one Halcyon block padding at the bottom,
-   * no duplicated top seam padding, and the shared inline padding on both sides. */
-  padding: 0 var(--po-panel-pad-inline) var(--po-panel-pad-block);
+  /* Dedicated inner bottom breathing room. Derived from the Halcyon block spacing
+   * token (1.6x = 16px at the default Halcyon pad) so the lowest visible content
+   * has a clear gap above the tile's inner bottom edge at every width. */
+  padding-bottom: calc(var(--po-panel-pad-block) * 1.6);
 }
 .po-availability-chart {
   display: flex;
@@ -1580,7 +1585,7 @@ ha-card.po-card {
   .po-stat .po-tile-head { flex-wrap: wrap; }
 }
 @container po-card (max-width: 300px) {
-  .po-availability-body { grid-template-columns: minmax(0, 1fr); justify-items: center; row-gap: calc(10px * var(--halcyon-gap, 1)); }
+  .po-availability-inner { grid-template-columns: minmax(0, 1fr); justify-items: center; row-gap: calc(10px * var(--halcyon-gap, 1)); }
   .po-availability-divider { display: none; }
   .po-availability-legend { width: 100%; }
 }
@@ -4427,9 +4432,11 @@ function renderAvailabilityMarkup(vm, elementClass) {
     + `<h3 class="po-tile-name" id="po-availability-title">${escapeHtml(s.availability_heading)}</h3>`
     + "</div>"
     + '<div class="po-availability-body">'
+    + '<div class="po-availability-inner">'
     + `<div class="po-availability-chart" aria-hidden="true"><svg class="po-availability-rings" viewBox="0 0 120 120" aria-hidden="true" focusable="false">${rings}</svg></div>`
     + '<span class="po-availability-divider" aria-hidden="true"></span>'
     + `<div class="po-availability-legend" role="list">${legend}</div>`
+    + "</div>"
     + "</div>"
     + "</div>"
     + (vm.availability.notes.length

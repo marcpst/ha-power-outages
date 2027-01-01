@@ -3,7 +3,7 @@
  * Home Assistant / local fallbacks. Battery runtime is configured per card and
  * calculated by the integration through the dedicated power_outages/runtime_calculate
  * WebSocket operation; this file never implements the runtime formula. */
-const CARD_VERSION = "3.2.1";
+const CARD_VERSION = "3.2.2";
 const CARD_TYPE = "power-outages-card";
 const EDITOR_TYPE = "power-outages-card-editor";
 const STYLE = "__PO_STYLES__";
@@ -2191,9 +2191,11 @@ function renderAvailabilityMarkup(vm, elementClass) {
     + `<h3 class="po-tile-name" id="po-availability-title">${escapeHtml(s.availability_heading)}</h3>`
     + "</div>"
     + '<div class="po-availability-body">'
+    + '<div class="po-availability-inner">'
     + `<div class="po-availability-chart" aria-hidden="true"><svg class="po-availability-rings" viewBox="0 0 120 120" aria-hidden="true" focusable="false">${rings}</svg></div>`
     + '<span class="po-availability-divider" aria-hidden="true"></span>'
     + `<div class="po-availability-legend" role="list">${legend}</div>`
+    + "</div>"
     + "</div>"
     + "</div>"
     + (vm.availability.notes.length

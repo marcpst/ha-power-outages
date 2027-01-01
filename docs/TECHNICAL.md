@@ -1,13 +1,16 @@
 # Power Outages — technical reference
 
-This reference describes Power Outages **3.2.1** for maintainers and advanced users. It covers the
+This reference describes Power Outages **3.2.2** for maintainers and advanced users. It covers the
 integration backend, the schema-3 battery runtime model, the 3.1 visual card/editor rebuild,
 per-card visibility and order configuration, notifications, Halcyon token integration,
-compatibility contracts and validation. Version 3.2.1 is a maintenance update of 3.2.0: the
-**Availability** body removes duplicated top seam padding so the header bottom padding and one
-Halcyon bottom padding produce balanced ring/legend optical margins; the rolling-average audit
-also rejects reversed-time records and confirms tile/dialog consistency and no recomputation on
-the local runtime clock tick. The 3.2.0 features remain: one shared `--po-ring-color` accent for
+compatibility contracts and validation. Version 3.2.2 is a maintenance update of 3.2.1: the
+**Availability** body now wraps the ring chart, vertical divider and legend in a dedicated
+`.po-availability-inner` wrapper with extra Halcyon-derived bottom padding (16 px at default
+pad), producing a clearly visible 26–34 px bottom gap at 640/390/360 px without touching the top
+margin, ring sizes, 50:50 split, divider position, typography, legend gaps, colours or
+hover/focus. The 3.2.1 rolling-average audit (rejecting reversed-time records and confirming
+tile/dialog consistency and no recomputation on the local runtime clock tick) and the 3.2.0
+features remain: one shared `--po-ring-color` accent for
 all rings with a lighter same-accent hover/focus highlight and muted peers, and the **Average**
 tile as a native `<button>` opening a native `<dialog>` history view with a detailed
 rolling-average chart (`po-stat-average-chart` in the tile preview), real event timestamps, point
@@ -198,23 +201,26 @@ metric-header rule for the same 10 px scaled icon-to-title gap and vertical cent
 therefore has identical `.po-tile-head` muted label ink, label-font family, 14 px font size, medium
 weight, 1.25 line height, letter spacing, text transform, 40 px/18 px icon-well geometry, background,
 icon colour, shadow and alignment as the Power source tile; only the icon glyph and text differ.
-It is followed by `.po-availability-body`, a `minmax(0, 1fr) var(--po-availability-divider-width) minmax(0, 1fr)`
-grid of equal chart and legend halves. The decorative `.po-availability-divider` uses
-`--po-line-soft`, width `--po-availability-divider-width: max(1px, var(--po-border-width))` (so
-themes such as Halcyon Porcelain with zero `--halcyon-line-width` still show a 1 px hairline), an
-inset 6 px Halcyon-pad-scaled block margin and pill radius. Audit of the 3.2.0 symmetric body
-padding showed the **real cause** of the persistent visual imbalance: the shared header already
-has `10 px * --halcyon-pad` bottom padding below its icon/title, and the body added the same token
-again at its top. Relative to the visible header content, the upper gap was therefore one Halcyon
-padding token larger than the gap below the rings/legend, pushing the body visually toward the
-bottom edge. Inline padding is `--po-panel-pad-inline` (12 px, or 8 px at ≤390 px card width).
-The body now uses `padding: 0 var(--po-panel-pad-inline) var(--po-panel-pad-block)`: the header
-bottom padding is the single top seam token and one `--po-panel-pad-block` (10 px at default
-Halcyon pad) is kept at the bottom, with zero child offsets, transforms or positioning tricks.
-Measured against the visible header content bottom and panel bottom, the outer ring top/bottom
-gaps and legend top/bottom gaps are equal at every tested width (for example 18/18 px for the
-outer ring and 14.75/14.75 px for the legend at 640/760 px; 24.8/24.8 px and 10/10 px at 360 px),
-while the ring SVG and legend centres remain aligned to the content row centre. The decorative `.po-availability-chart` SVG is centered in
+It is followed by `.po-availability-body`, which keeps the outer inline and bottom Halcyon
+padding and wraps a dedicated `.po-availability-inner` element. That wrapper is the
+`minmax(0, 1fr) var(--po-availability-divider-width) minmax(0, 1fr)` grid of equal chart and
+legend halves and contains the chart, vertical divider and legend together. The decorative
+`.po-availability-divider` uses `--po-line-soft`, width
+`--po-availability-divider-width: max(1px, var(--po-border-width))` (so themes such as Halcyon
+Porcelain with zero `--halcyon-line-width` still show a 1 px hairline), an inset 6 px
+Halcyon-pad-scaled block margin and pill radius. The shared header already contributes the top
+seam padding below its icon/title, so the outer body uses
+`padding: 0 var(--po-panel-pad-inline) var(--po-panel-pad-block)` (inline 12 px, or 8 px at
+≤390 px; bottom `10 px * --halcyon-pad`) with no duplicated top padding or child offsets.
+Inside it, the wrapper adds dedicated inner bottom breathing room:
+`padding-bottom: calc(var(--po-panel-pad-block) * 1.6)`, i.e. **16 px** extra at the default
+Halcyon pad. Real Firefox measurements confirm the lowest visible content
+keeps a clear gap above the tile's inner bottom edge: at 640 px the outer ring has 18 px top /
+34 px bottom and the legend 17.7 px top / 33.7 px bottom; at 390 px the ring has 25.37 / 41.37 px
+and the legend 10 / 26 px; at 360 px the ring has 24.8 / 40.82 px and the legend 10 / 26 px. The
+bottom gap is therefore always at least 26 px and never smaller than the top gap (including the
+largest ring top gap), while the ring SVG and legend centres remain aligned to the content row
+centre. The decorative `.po-availability-chart` SVG is centered in
 its half at `clamp(108px, 28cqw, 160px)` square (`viewBox="0 0 120 120"`, center 60,60,
 `aria-hidden="true"`, `focusable="false"`) with three independent `<g>` rings using radii **22**
 (today, inner), **36** (month, middle) and **50** (year, outer), 8-unit stroke width and balanced
@@ -497,7 +503,14 @@ image scaling or editing). Version 3.2.1 adds six captures:
 `power-outages-3.2.1-availability-halcyon-light.png`,
 `power-outages-3.2.1-availability-bottom-margin.png`,
 `power-outages-3.2.1-availability-hover.png`, `power-outages-3.2.1-average-tile.png` and
-`power-outages-3.2.1-average-dialog.png`. The eight 3.2.0 captures (`power-outages-3.2.0-*`) and
+`power-outages-3.2.1-average-dialog.png`. Version 3.2.2 adds six margin captures documenting
+Halcyon Dark/Light at 640/390/360 px:
+`power-outages-3.2.2-availability-margin-halcyon-dark-640.png`,
+`power-outages-3.2.2-availability-margin-halcyon-dark-390.png`,
+`power-outages-3.2.2-availability-margin-halcyon-dark-360.png`,
+`power-outages-3.2.2-availability-margin-halcyon-light-640.png`,
+`power-outages-3.2.2-availability-margin-halcyon-light-390.png` and
+`power-outages-3.2.2-availability-margin-halcyon-light-360.png`. The eight 3.2.0 captures (`power-outages-3.2.0-*`) and
 eleven 3.1.5 captures (`power-outages-3.1.5-*`), ten 3.1.4 captures (`power-outages-3.1.4-*`),
 eleven 3.1.3 captures (`power-outages-3.1.3-*`), twelve 3.1.2 captures (`power-outages-3.1.2-*`),
 eight 3.1.1 captures (`power-outages-3.1.1-*`), twelve 3.1.0 captures (`power-outages-3.1-*`) and
@@ -506,8 +519,8 @@ Test tiers:
 
 - **Quick local:** `npm run check` (build, syntax, card validator, functional Node tests with
   1032 assertions, runtime Node tests with 303 assertions), targeted Firefox 3.2.1 visual test (four
-  key themes — Halcyon Modern Dark/Light and HA Default Dark/Light — × widths 360/390/430/768/1024/1440
-  px × normal/outage states = 48 card renders, plus runtime disclosure
+  key themes — Halcyon Modern Dark/Light and HA Default Dark/Light — × widths 360/390/430/640/768/1024/1440
+  px × normal/outage states = 56 card renders, plus runtime disclosure
   keyboard/focus/animation/re-render checks, disclosure/reduced-motion checks, real interval/DOM
   identity/scroll/visibility/reconnect clock probe including view-model/dialog identity checks that
   prove rolling-average data is not rebuilt on clock ticks, real refresh/view-switch/two-instance history

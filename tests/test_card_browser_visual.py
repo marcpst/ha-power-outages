@@ -1294,6 +1294,7 @@ METRICS_JS = r"""
     const headIconSvg = headIcon ? headIcon.querySelector("svg") : null;
     const titleEl = root.querySelector("#po-availability-title");
     const body = root.querySelector(".po-availability-body");
+    const inner = root.querySelector(".po-availability-inner");
     const divider = root.querySelector(".po-availability-divider");
     const chart = root.querySelector(".po-availability-chart");
     const svg = root.querySelector(".po-availability-rings");
@@ -1399,6 +1400,7 @@ METRICS_JS = r"""
     const chartStyle = chart ? getComputedStyle(chart) : null;
     const svgStyle = svg ? getComputedStyle(svg) : null;
     const bodyStyle = body ? getComputedStyle(body) : null;
+    const innerStyle = inner ? getComputedStyle(inner) : null;
     const headStyle = head ? getComputedStyle(head) : null;
     const dividerStyle = divider ? getComputedStyle(divider) : null;
     const dividerRect = boxOf(divider);
@@ -1406,6 +1408,7 @@ METRICS_JS = r"""
     const headIconSvgStyle = headIconSvg ? getComputedStyle(headIconSvg) : null;
     const panelPad = panelStyle ? [panelStyle.paddingTop, panelStyle.paddingRight, panelStyle.paddingBottom, panelStyle.paddingLeft].map((value) => parseFloat(value)) : [];
     const bodyPad = bodyStyle ? [bodyStyle.paddingTop, bodyStyle.paddingRight, bodyStyle.paddingBottom, bodyStyle.paddingLeft].map((value) => parseFloat(value)) : [];
+    const innerPad = innerStyle ? [innerStyle.paddingTop, innerStyle.paddingRight, innerStyle.paddingBottom, innerStyle.paddingLeft].map((value) => parseFloat(value)) : [];
     return {
       sectionLabelledby: section ? section.getAttribute("aria-labelledby") : null,
       headerPresent: Boolean(head),
@@ -1425,8 +1428,12 @@ METRICS_JS = r"""
         svgColor: headIconSvgStyle ? headIconSvgStyle.color : "",
       },
       bodyRect: boxOf(body),
-      bodyStyle: styleOf(body, ["display", "gridTemplateColumns", "columnGap", "alignItems", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft"]),
+      bodyStyle: styleOf(body, ["display", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft"]),
       bodyPadding: bodyPad,
+      innerPresent: Boolean(inner),
+      innerRect: boxOf(inner),
+      innerStyle: styleOf(inner, ["display", "gridTemplateColumns", "columnGap", "alignItems", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft"]),
+      innerPadding: innerPad,
       dividerPresent: Boolean(divider),
       dividerRect,
       dividerStyle: styleOf(divider, ["backgroundColor", "width", "marginTop", "marginBottom", "borderRadius", "display"]),
@@ -1449,8 +1456,8 @@ METRICS_JS = r"""
       gap: chartRect && legendRect ? legendRect.left - chartRect.right : null,
       chartMaxWidth: chartStyle ? chartStyle.maxWidth : "",
       chartStyle: chartStyle ? { width: chartStyle.width, maxWidth: chartStyle.maxWidth, aspectRatio: chartStyle.aspectRatio } : null,
-      bodyColumns: bodyStyle ? bodyStyle.gridTemplateColumns : "",
-      bodyColumnGap: bodyStyle ? bodyStyle.columnGap : "",
+      bodyColumns: innerStyle ? innerStyle.gridTemplateColumns : "",
+      bodyColumnGap: innerStyle ? innerStyle.columnGap : "",
       rings,
       items,
     };
@@ -1553,7 +1560,8 @@ METRICS_JS = r"""
       availabilityPanel: styleOf(availabilityEl, ["backgroundColor", "boxShadow"]),
       availabilityPanelStyle: styleOf(availabilityEl, ["paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "gridTemplateColumns", "columnGap", "alignItems"]),
       availabilityHeadStyle: styleOf(root.querySelector(".po-availability-head"), ["display", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "gap", "minHeight", "alignItems", "color", "fontFamily", "fontSize", "fontWeight", "lineHeight", "letterSpacing", "textTransform"]),
-      availabilityBodyStyle: styleOf(root.querySelector(".po-availability-body"), ["paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "gridTemplateColumns", "columnGap", "alignItems"]),
+      availabilityBodyStyle: styleOf(root.querySelector(".po-availability-body"), ["paddingTop", "paddingRight", "paddingBottom", "paddingLeft"]),
+      availabilityInnerStyle: styleOf(root.querySelector(".po-availability-inner"), ["display", "gridTemplateColumns", "columnGap", "alignItems", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft"]),
       availabilityDividerStyle: styleOf(root.querySelector(".po-availability-divider"), ["width", "backgroundColor", "marginTop", "marginBottom", "borderRadius"]),
       statsPanel: styleOf(statsEl, ["backgroundColor", "backgroundColor", "boxShadow", "borderRadius", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft"]),
       statCells: statEls.map((el) => styleOf(el, ["backgroundColor", "backgroundImage", "boxShadow", "borderRadius", "borderLeftColor", "borderLeftWidth", "borderTopWidth", "borderRightWidth", "borderBottomWidth"])),
@@ -4128,6 +4136,25 @@ def _screenshot_specs_321() -> dict[str, dict]:
     }
 
 
+def _screenshot_specs_322() -> dict[str, dict]:
+    specs: dict[str, dict] = {}
+    for theme, profile in (
+        ("dark", "halcyon-modern-dark"),
+        ("light", "halcyon-modern-light"),
+    ):
+        for width in (640, 390, 360):
+            specs[f"power-outages-3.2.2-availability-margin-halcyon-{theme}-{width}.png"] = {
+                "kind": "card",
+                "profile": profile,
+                "scenario": "runtime_ok",
+                "width": width,
+                "isolateSelector": ".po-availability-section",
+                "viewport": (780, 320) if width == 640 else (500, 320),
+                "full": True,
+            }
+    return specs
+
+
 def _pointer_move(client, x: float, y: float) -> None:
     client.call(
         "WebDriver:PerformActions",
@@ -6384,6 +6411,7 @@ def test_required_documentation_screenshots_exist_and_are_real_png(browser_metri
         **_screenshot_specs_315(),
         **_screenshot_specs_320(),
         **_screenshot_specs_321(),
+        **_screenshot_specs_322(),
         "power-outages-3.1.2-history-after-refresh.png": {},
     }:
         path = images / filename
@@ -6444,6 +6472,12 @@ def test_required_documentation_screenshots_exist_and_are_real_png(browser_metri
             "power-outages-3.2.1-availability-bottom-margin.png",
             "power-outages-3.2.1-availability-hover.png",
             "power-outages-3.2.1-average-tile.png",
+            "power-outages-3.2.2-availability-margin-halcyon-dark-640.png",
+            "power-outages-3.2.2-availability-margin-halcyon-dark-390.png",
+            "power-outages-3.2.2-availability-margin-halcyon-dark-360.png",
+            "power-outages-3.2.2-availability-margin-halcyon-light-640.png",
+            "power-outages-3.2.2-availability-margin-halcyon-light-390.png",
+            "power-outages-3.2.2-availability-margin-halcyon-light-360.png",
         }
         if filename in {
             "power-outages-3.1.2-history-icon.png",
@@ -6478,9 +6512,9 @@ def targeted_browser_metrics() -> dict:
                 "mode": "targeted",
                 "profiles": list(KEY_PROFILES),
                 "scenarios": ["runtime_ok", "active_outage"],
-                "widths": [360, 390, 430, 768, 1024, 1440],
+                "widths": [360, 390, 430, 640, 768, 1024, 1440],
             },
-            screenshot_specs=_screenshot_specs_321(),
+            screenshot_specs=_screenshot_specs_322(),
         )
     finally:
         pytest_socket.disable_socket(allow_unix_socket=True)
@@ -6497,7 +6531,7 @@ def test_320_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
     assert "fatal" not in metrics, metrics.get("fatal")
     assert metrics.get("errors") == [], metrics.get("errors")
     records = metrics["records"]
-    targeted_widths = (360, 390, 430, 768, 1024, 1440)
+    targeted_widths = (360, 390, 430, 640, 768, 1024, 1440)
     assert len(records) == len(KEY_PROFILES) * 2 * len(targeted_widths)
     seen = {(item["profile"], item["scenario"], item["width"]) for item in records}
     assert seen == {
@@ -7098,6 +7132,7 @@ def test_320_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
         panel_rect = availability["panelRect"]
         head_rect = availability["headRect"]
         body_rect = availability["bodyRect"]
+        inner_rect = availability["innerRect"]
         divider_rect = availability["dividerRect"]
         chart_rect = availability["chartRect"]
         legend_rect = availability["legendRect"]
@@ -7253,8 +7288,9 @@ def test_320_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
                 head_icon["style"].get("color") == head_icon["svgColor"],
                 "availability header icon colour does not follow the icon-well token",
             )
-        # 50:50 interior columns and subtle inset divider.
+        # 50:50 interior columns and subtle inset divider inside the dedicated wrapper.
         body_pad = availability["bodyPadding"]
+        inner_pad = availability["innerPadding"]
         expected_pad_inline = 8 if rec["width"] <= 390 else 12
         check(
             len(body_pad) == 4
@@ -7265,9 +7301,17 @@ def test_320_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
             f"availability body padding {body_pad} expected no duplicated top seam padding and one Halcyon bottom token: 0/{expected_pad_inline}/10/{expected_pad_inline}",
         )
         check(
-            availability["bodyStyle"].get("display") == "grid"
-            and availability["bodyStyle"].get("alignItems") == "center",
-            f"availability body grid/align wrong: {availability['bodyStyle']}",
+            availability["innerPresent"] is True
+            and availability["bodyStyle"].get("display") == "block"
+            and inner_rect is not None
+            and availability["innerStyle"].get("display") == "grid"
+            and availability["innerStyle"].get("alignItems") == "center"
+            and len(inner_pad) == 4
+            and abs(inner_pad[0]) <= 0.15
+            and abs(inner_pad[1]) <= 0.15
+            and abs(inner_pad[3]) <= 0.15
+            and 15.5 <= inner_pad[2] <= 16.5,
+            f"availability inner wrapper grid/padding wrong: innerPresent={availability['innerPresent']} body={availability['bodyStyle']} inner={availability['innerStyle']} innerPad={inner_pad}",
         )
         column_values = [
             float(value) for value in re.findall(r"([0-9.]+)px", availability["bodyColumns"])
@@ -7294,8 +7338,8 @@ def test_320_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
             and divider_rect["right"] < legend_rect["left"]
             and divider_rect["top"] > panel_rect["top"] + 1
             and divider_rect["bottom"] < panel_rect["bottom"] - 1
-            and divider_rect["height"] < body_rect["height"] - 2,
-            f"availability divider not subtly inset between columns: divider={divider_rect} chart={chart_rect} legend={legend_rect} panel={panel_rect}",
+            and divider_rect["height"] < inner_rect["height"] - 2,
+            f"availability divider not subtly inset between columns: divider={divider_rect} chart={chart_rect} legend={legend_rect} inner={inner_rect} panel={panel_rect}",
         )
         divider_color = _parse_color(availability["dividerStyle"].get("backgroundColor"))
         check(
@@ -7313,10 +7357,11 @@ def test_320_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
             and chart_rect
             and legend_rect
             and body_rect
+            and inner_rect
             and panel_rect
         ):
-            content_left = body_rect["left"] + body_pad[3]
-            content_right = body_rect["right"] - body_pad[1]
+            content_left = inner_rect["left"] + inner_pad[3]
+            content_right = inner_rect["right"] - inner_pad[1]
             left_center = content_left + column_values[0] / 2
             right_center = content_right - column_values[2] / 2
             chart_center_x = (chart_rect["left"] + chart_rect["right"]) / 2
@@ -7348,8 +7393,8 @@ def test_320_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
                 and abs(legend_rect["right"] - content_right) <= 1.5,
                 f"chart/legend margins or widths wrong: chart={chart_rect} legend={legend_rect} divider={divider_rect} gap={gap_px} content=[{content_left},{content_right}]",
             )
-            content_top = body_rect["top"] + body_pad[0]
-            content_bottom = body_rect["bottom"] - body_pad[2]
+            content_top = inner_rect["top"] + inner_pad[0]
+            content_bottom = inner_rect["bottom"] - inner_pad[2]
             content_center_y = (content_top + content_bottom) / 2
             check(
                 abs(chart_center_y - legend_center_y) <= 2.0
@@ -7361,7 +7406,19 @@ def test_320_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
                 and legend_rect["bottom"] <= content_bottom + 1.5
                 and divider_rect["top"] >= content_top + 5
                 and divider_rect["bottom"] <= content_bottom - 5,
-                f"chart/legend/divider vertical geometry wrong: chart={chart_rect} legend={legend_rect} divider={divider_rect} body={body_rect} content=[{content_top},{content_bottom}]",
+                f"chart/legend/divider vertical geometry wrong: chart={chart_rect} legend={legend_rect} divider={divider_rect} inner={inner_rect} innerPad={inner_pad} content=[{content_top},{content_bottom}]",
+            )
+            check(
+                inner_rect["top"] >= body_rect["top"] + body_pad[0] - 0.5
+                and inner_rect["bottom"] <= body_rect["bottom"] - body_pad[2] + 0.5
+                and inner_rect["left"] >= body_rect["left"] + body_pad[3] - 0.5
+                and inner_rect["right"] <= body_rect["right"] - body_pad[1] + 0.5
+                and chart_rect["bottom"] <= panel_rect["bottom"] - 14.0
+                and legend_rect["bottom"] <= panel_rect["bottom"] - 14.0
+                and availability["svgRect"] is not None
+                and availability["svgRect"]["top"] >= content_top - 0.5
+                and availability["svgRect"]["bottom"] <= content_bottom + 0.5,
+                f"inner availability wrapper escapes body or clips SVG: body={body_rect} bodyPad={body_pad} inner={inner_rect} innerPad={inner_pad} chart={chart_rect} legend={legend_rect} svg={availability['svgRect']} panel={panel_rect}",
             )
         check(
             availability["chartAriaHidden"] == "true"
@@ -7577,13 +7634,13 @@ def test_320_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
             ),
             "percent unit must be smaller/muted relative to the value",
         )
-        # Spacing around the three groups: clear of the header/body boundary, equal group gaps, optically centred.
-        if body_rect and legend_rect and all(item["rect"] for item in items):
+        # Spacing around the three groups plus the dedicated wrapper bottom breathing room.
+        if inner_rect and body_rect and legend_rect and all(item["rect"] for item in items):
             first_item_rect, second_item_rect, third_item_rect = [item["rect"] for item in items]
             group_gap_1 = second_item_rect["top"] - first_item_rect["bottom"]
             group_gap_2 = third_item_rect["top"] - second_item_rect["bottom"]
-            content_top = body_rect["top"] + body_pad[0]
-            content_bottom = body_rect["bottom"] - body_pad[2]
+            content_top = inner_rect["top"] + inner_pad[0]
+            content_bottom = inner_rect["bottom"] - inner_pad[2]
             content_center_y = (content_top + content_bottom) / 2
             header_content_bottom = head_icon["rect"]["bottom"] if head_icon.get("rect") else None
             outer_ring_rect = (
@@ -7595,6 +7652,19 @@ def test_320_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
                 else None
             )
             legend_bottom_gap = panel_rect["bottom"] - third_item_rect["bottom"]
+            ring_top_gap = (
+                outer_ring_rect["top"] - header_content_bottom
+                if outer_ring_rect is not None and header_content_bottom is not None
+                else None
+            )
+            ring_bottom_gap = (
+                panel_rect["bottom"] - outer_ring_rect["bottom"]
+                if outer_ring_rect is not None
+                else None
+            )
+            lowest_bottom_gap = min(
+                gap for gap in (legend_bottom_gap, ring_bottom_gap) if gap is not None
+            )
             check(
                 group_gap_1 >= 7.5 and group_gap_2 >= 7.5 and abs(group_gap_1 - group_gap_2) <= 0.8,
                 f"availability groups do not have equal Halcyon spacing: gap1={group_gap_1} gap2={group_gap_2}",
@@ -7604,24 +7674,31 @@ def test_320_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
                 and abs(body_pad[2] - 10) <= 0.15
                 and first_item_rect["top"] >= content_top - 0.5
                 and third_item_rect["bottom"] <= content_bottom + 0.5
-                and legend_bottom_gap >= body_pad[2] - 0.5,
-                f"availability legend must use the single bottom Halcyon padding without touching the edge: content=[{content_top},{content_bottom}] legend={legend_rect} body_pad={body_pad} bottom_gap={legend_bottom_gap}",
+                and inner_rect["bottom"] >= content_bottom + 15.5
+                and inner_rect["bottom"] - body_rect["bottom"] >= -body_pad[2] - 0.5,
+                f"availability legend must stay inside the inner wrapper without touching its bottom padding: content=[{content_top},{content_bottom}] inner={inner_rect} legend={legend_rect} body_pad={body_pad} inner_pad={inner_pad} bottom_gap={legend_bottom_gap}",
+            )
+            check(
+                15.5 <= inner_pad[2] <= 16.5
+                and lowest_bottom_gap >= 15.5
+                and lowest_bottom_gap >= 16.0,
+                f"availability needs a clearly visible bottom gap of about 14-16 px or more: inner_pad={inner_pad} legend_bottom_gap={legend_bottom_gap} ring_bottom_gap={ring_bottom_gap} panel={panel_rect}",
             )
             if legend_top_gap is not None:
                 check(
                     legend_top_gap >= 8.0
-                    and legend_bottom_gap >= 8.0
-                    and abs(legend_top_gap - legend_bottom_gap) <= 1.0,
-                    f"availability legend optical top/bottom margins must balance below the header: top_gap={legend_top_gap} bottom_gap={legend_bottom_gap} header_bottom={header_content_bottom} panel={panel_rect}",
+                    and legend_bottom_gap >= 14.0
+                    and legend_bottom_gap >= legend_top_gap
+                    and abs((legend_bottom_gap - legend_top_gap) - inner_pad[2]) <= 1.0,
+                    f"availability legend bottom margin must be visible and not smaller than the top margin: top_gap={legend_top_gap} bottom_gap={legend_bottom_gap} inner_pad={inner_pad} header_bottom={header_content_bottom} panel={panel_rect}",
                 )
             if outer_ring_rect is not None and header_content_bottom is not None:
-                ring_top_gap = outer_ring_rect["top"] - header_content_bottom
-                ring_bottom_gap = panel_rect["bottom"] - outer_ring_rect["bottom"]
                 check(
                     ring_top_gap >= 8.0
-                    and ring_bottom_gap >= 8.0
-                    and abs(ring_top_gap - ring_bottom_gap) <= 1.0,
-                    f"availability outer ring optical top/bottom margins must balance below the header: top_gap={ring_top_gap} bottom_gap={ring_bottom_gap} ring={outer_ring_rect} header_bottom={header_content_bottom} panel={panel_rect}",
+                    and ring_bottom_gap >= 14.0
+                    and ring_bottom_gap >= ring_top_gap
+                    and abs((ring_bottom_gap - ring_top_gap) - inner_pad[2]) <= 1.0,
+                    f"availability outer ring bottom margin must be visible and not smaller than the top margin: top_gap={ring_top_gap} bottom_gap={ring_bottom_gap} inner_pad={inner_pad} ring={outer_ring_rect} header_bottom={header_content_bottom} panel={panel_rect}",
                 )
             check(
                 abs((legend_rect["top"] + legend_rect["bottom"]) / 2 - content_center_y) <= 1.5,
@@ -8656,7 +8733,7 @@ def test_320_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
 
     screenshots = metrics.get("screenshots") or {}
     if screenshots:
-        assert set(screenshots) == set(_screenshot_specs_321())
+        assert set(screenshots) == set(_screenshot_specs_322())
         for filename, meta in screenshots.items():
             assert meta["bytes"] > 5000, f"screenshot too small {filename}"
     assert not failures, "\n".join(failures[:60])

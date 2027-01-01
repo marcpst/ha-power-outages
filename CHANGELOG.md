@@ -4,6 +4,14 @@ All notable changes to Power Outages are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## 3.2.2 — 2027-01-01
+
+### Fixed
+
+- **Availability inner bottom margin.** Added a dedicated inner wrapper around the rings, vertical divider and legend with an extra 16 px Halcyon-derived bottom padding. The lowest visible content now keeps **26–34 px** above the tile's inner bottom edge at 640/390/360 px instead of 10–18 px. The top margin, ring sizes, 50:50 layout, divider position, fonts, legend gaps, colours and hover/focus behaviour are unchanged.
+
+[3.2.2]: https://github.com/marcpst/ha-power-outages/releases/tag/v3.2.2
+
 ## 3.2.1 — 2027-01-01
 
 ### Fixed
