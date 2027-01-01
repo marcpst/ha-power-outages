@@ -3505,6 +3505,21 @@ def _exercise_disclosure(client, profile: str, width: int) -> dict:
 
 
 def _perform_hover(client, profile: str, scenario: str, width: int, selector: str) -> dict:
+    client.call(
+        "WebDriver:PerformActions",
+        {
+            "actions": [
+                {
+                    "type": "pointer",
+                    "id": "hover-pointer",
+                    "parameters": {"pointerType": "mouse"},
+                    "actions": [
+                        {"type": "pointerMove", "duration": 0, "x": 0, "y": 0, "origin": "viewport"}
+                    ],
+                }
+            ]
+        },
+    )
     prep = _unwrap_marionette(
         client.call(
             "WebDriver:ExecuteAsyncScript",
