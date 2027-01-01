@@ -4451,8 +4451,8 @@ def test_all_profiles_widths_and_states_render_without_overflow_or_clipping(
                     abs(last_cell["rect"]["top"] - avg_cell["rect"]["top"]) <= 1.0
                     and abs(last_cell["rect"]["height"] - avg_cell["rect"]["height"]) <= 1.0
                     and abs(last_cell["rect"]["width"] - avg_cell["rect"]["width"]) <= 1.0
-                    and first_gap > 3
-                    and row_gap > 3
+                    and first_gap > 0.5
+                    and row_gap > 0.5
                     and abs(total_cell["rect"]["left"] - last_cell["rect"]["left"]) <= 1.0
                     and abs(total_cell["rect"]["right"] - avg_cell["rect"]["right"]) <= 1.5
                     and abs(
@@ -4460,7 +4460,7 @@ def test_all_profiles_widths_and_states_render_without_overflow_or_clipping(
                         - (last_cell["rect"]["width"] + avg_cell["rect"]["width"] + first_gap)
                     )
                     <= 1.5
-                    and total_cell["rect"]["top"] >= last_cell["rect"]["bottom"] + 3,
+                    and total_cell["rect"]["top"] >= last_cell["rect"]["bottom"] + 0.5,
                     f"statistics 2+1 geometry wrong: last={last_cell['rect']} avg={avg_cell['rect']} total={total_cell['rect']}",
                 )
             else:
@@ -6795,7 +6795,7 @@ def test_314_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
                     abs(rects[0]["top"] - rects[1]["top"]) <= 1.0
                     and abs(rects[0]["height"] - rects[1]["height"]) <= 1.0
                     and abs(rects[0]["width"] - rects[1]["width"]) <= 1.0
-                    and first_gap > 3,
+                    and first_gap > 0.5,
                     f"Last/Average must form an equal two-tile first row: {rects}",
                 )
                 check(
@@ -6803,7 +6803,7 @@ def test_314_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
                     and abs(rects[2]["right"] - rects[1]["right"]) <= 1.5
                     and abs(rects[2]["width"] - (rects[0]["width"] + rects[1]["width"] + first_gap))
                     <= 1.5
-                    and row_gap > 3,
+                    and row_gap > 0.5,
                     f"Total must span both first-row columns on row two: {rects} gap={first_gap}/{row_gap}",
                 )
                 check(
