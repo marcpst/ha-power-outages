@@ -897,7 +897,7 @@ ok(/\.po-availability\s*\{[^}]*--po-ring-color:\s*var\(--halcyon-accent,\s*var\(
 ok(/\.po-availability-value\s*\{[^}]*font-size:\s*clamp\(var\(--po-fs-l\),\s*2\.8cqw,\s*var\(--po-fs-xl\)\)[^}]*font-variant-numeric:\s*tabular-nums/.test(css) && /\.po-availability-caption\s*\{[^}]*color:\s*var\(--po-ink-muted\)[^}]*font-size:\s*var\(--po-fs-m\)/.test(css) && !css.includes(".po-availability-label") && !css.includes(".po-availability-count"), "availability values keep tabular numerals with one merged muted period/count caption");
 ok(/\.po-availability:has\(\.po-ring:hover,[\s\S]*?\) \.po-ring\s*\{[^}]*opacity:\s*0\.55/.test(css) && /\.po-availability:has\(\.po-ring--today:hover,[\s\S]*?\.po-availability-item--year:focus-visible\) \.po-ring--year \.po-ring-arc\s*\{[^}]*stroke:\s*var\(--po-ring-highlight\)/.test(css) && /\.po-availability:has\(\.po-ring--today:hover,[\s\S]*?\.po-availability-item--year:focus-visible\) \.po-availability-item--year \.po-availability-value\s*\{[^}]*color:\s*var\(--po-ring-ink-active\)/.test(css), "ring and legend rows highlight bidirectionally with a lighter tint of the shared accent while other rings dim through stable period keys");
 ok(/\.po-availability-item:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--po-focus\)/.test(css) && /prefers-reduced-motion:\s*reduce[\s\S]*?\.po-availability-caption\s*\{[^}]*transition:\s*none !important/.test(css) && /forced-colors:\s*active[\s\S]*?\.po-availability-divider\s*\{[^}]*background:\s*CanvasText !important/.test(css) && /prefers-contrast:\s*more[\s\S]*?\.po-availability\s*\{[^}]*--po-ring-track:\s*color-mix\(in srgb,\s*var\(--po-ring-color\) 30%,\s*transparent\)/.test(css), "availability hover/focus respects focus-visible, reduced motion, high contrast token and forced colors");
-ok(/\.po-availability-body\s*\{[^}]*padding:\s*var\(--po-panel-pad-block\) var\(--po-panel-pad-inline\)/.test(css) && !css.includes("--po-availability-pad-bottom"), "availability body uses symmetric Halcyon block padding without an arbitrary bottom offset token");
+ok(/\.po-availability-body\s*\{[^}]*padding:\s*0 var\(--po-panel-pad-inline\) var\(--po-panel-pad-block\)/.test(css) && !css.includes("--po-availability-pad-bottom"), "availability body removes duplicated top seam padding and keeps one Halcyon bottom padding token without arbitrary bottom offsets");
 ok(/@container po-card \(max-width: 390px\)[\s\S]*?\.po-availability,\s*\.po-stats\s*\{[^}]*--po-panel-pad-inline:\s*calc\(8px/.test(css) && !/\.po-stat-clock\s*\{[^}]*--po-clock-size/.test(css.match(/@container po-card \(max-width: 390px\)[\s\S]*?\n\}/)?.[0] || ""), "availability and statistics share responsive 8px inline padding without shrinking fonts to force two columns");
 ok(/\.po-runtime-tile\s*\{[^}]*min-height:\s*96px/.test(css), "runtime tile keeps the PowerWalker-like proportions");
 ok(/\.po-tile--source,\s*\.po-tile--status\s*\{[^}]*gap:\s*calc\(8px \* var\(--halcyon-gap,\s*1\)\)[^}]*min-height:\s*84px[^}]*padding:\s*calc\(10px \* var\(--halcyon-pad,\s*1\)\) calc\(12px \* var\(--halcyon-pad,\s*1\)\)/.test(css), "source/status tiles use the PowerWalker metric-tile gap, min-height and padding");
@@ -1276,7 +1276,7 @@ ok(!/^\s*(?:import|export)\s/m.test(source) && !/\brequire\s*\(/.test(source), "
   ok(!/background|box-shadow|border-radius/.test(statsGridCss) && !css.includes(".po-stat + .po-stat"), "statistics grid paints no shared background and tiles have no separators");
   ok(/--po-panel-pad-block:\s*calc\(10px \* var\(--halcyon-pad,\s*1\)\)/.test(availabilityCss) && /--po-panel-pad-inline:\s*calc\(12px \* var\(--halcyon-pad,\s*1\)\)/.test(availabilityCss), "shared panel padding tokens use the PowerWalker 10px/12px geometry");
   ok(/\.po-stat\s*\{[^}]*padding:\s*var\(--po-panel-pad-block\) var\(--po-panel-pad-inline\)/.test(css), "statistics tiles use shared padding variables");
-  ok(/\.po-availability-body\s*\{[^}]*align-items:\s*center[^}]*padding:\s*var\(--po-panel-pad-block\) var\(--po-panel-pad-inline\)/.test(css) && !css.includes("--po-availability-pad-bottom"), "availability body uses symmetric Halcyon block padding so the legend and rings stay optically centred without arbitrary bottom offsets");
+  ok(/\.po-availability-body\s*\{[^}]*align-items:\s*center[^}]*padding:\s*0 var\(--po-panel-pad-inline\) var\(--po-panel-pad-block\)/.test(css) && !css.includes("--po-availability-pad-bottom"), "availability body uses header bottom padding as the top seam and one Halcyon bottom padding so rings and legend stay optically centred without duplicated padding");
   ok(/gap:\s*calc\(clamp\(10px,\s*2\.8cqw,\s*16px\) \* var\(--halcyon-gap,\s*1\)\)/.test(availabilityLegendCss), "availability legend groups use an even Halcyon gap token");
   ok(/--po-panel-row-head:\s*40px/.test(availabilityCss) && /--po-panel-row-reading:\s*calc\(var\(--po-fs-xl\) \* 2\.25\)/.test(availabilityCss) && /--po-panel-row-caption:\s*calc\(var\(--po-fs-s\) \* 2\.6\)/.test(availabilityCss) && /\.po-stat\s*\{[^}]*grid-template-rows:\s*var\(--po-panel-row-head\)\s+minmax\(var\(--po-panel-row-reading\),\s*1fr\)\s+var\(--po-panel-row-caption\)/.test(css), "statistics rows reserve a 40px icon-header track and shared reading/caption tracks");
   ok(/font-family:\s*var\(--po-label-font\)/.test(availabilityUnitCss) && /font-size:\s*var\(--po-fs-s\)/.test(availabilityUnitCss) && /color:\s*var\(--po-ink-muted\)/.test(availabilityUnitCss), "percent sign uses smaller muted Halcyon unit typography");
@@ -1578,6 +1578,7 @@ ok(!/^\s*(?:import|export)\s/m.test(source) && !/\brequire\s*\(/.test(source), "
     evt("bad-end", "2026-01-04T10:00:00Z", "nope", 120),
     evt("missing-duration", "2026-01-03T10:00:00Z", "2026-01-03T10:05:00Z", null),
     evt("negative", "2026-01-02T10:00:00Z", "2026-01-02T10:05:00Z", -5),
+    evt("end-before-start", "2026-01-02T10:05:00Z", "2026-01-02T10:00:00Z", 300),
     evt("good", "2026-01-01T10:00:00Z", "2026-01-01T10:01:00Z", 60),
   ];
   const clean = I.computeRollingAverageSeries(dirty);
@@ -1703,6 +1704,40 @@ ok(!/^\s*(?:import|export)\s/m.test(source) && !/\brequire\s*\(/.test(source), "
   ok(/\.po-dialog::backdrop\s*\{[^}]*background:\s*color-mix\(in srgb,\s*var\(--po-scrim\) 72%,\s*transparent\)/.test(css) && /\.po-dialog-body\s*\{[^}]*overflow-y:\s*auto[^}]*overscroll-behavior:\s*contain/.test(css), "dialog backdrop uses the scrim token and body scrolls vertically without horizontal overflow");
   ok(/@media \(prefers-reduced-motion:\s*no-preference\)[\s\S]*?\.po-dialog\[open\]\s*\{[^}]*animation:\s*po-dialog-in var\(--po-motion-duration\) var\(--po-motion-ease\)/.test(css) && /@media \(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.po-dialog\[open\]\s*\{[^}]*animation:\s*none !important/.test(css), "dialog motion is tokenised and disabled for prefers-reduced-motion");
   ok(/forced-colors:\s*active[\s\S]*?\.po-dialog-chart-line,[\s\S]*?\.po-dialog-chart-dot\s*\{[^}]*stroke:\s*Highlight !important/.test(css), "dialog chart respects forced-colors");
+}
+
+// ---------------------------------------------------------------------------
+// 3.2.1: rolling-average edge audit and tile/dialog consistency
+// ---------------------------------------------------------------------------
+{
+  const evt = (id, start, end, duration) => ({ id, start, end, duration_seconds: duration, status: "finished" });
+  const six = Array.from({ length: 6 }, (_, index) => {
+    const day = String(index + 1).padStart(2, "0");
+    const duration = (index + 1) * 10;
+    const start = `2026-04-${day}T10:00:00Z`;
+    const end = new Date(Date.parse(start) + duration * 1000).toISOString();
+    return evt(`six-${index + 1}`, start, end, duration);
+  });
+  const sixSeries = I.computeRollingAverageSeries([...six].reverse());
+  equal(sixSeries.map((point) => point.averageSeconds), [10, 15, 20, 25, 30, 40], "first point is the first outage, second is mean of two, sixth uses exactly five latest completed outages");
+  equal(sixSeries.map((point) => point.sampleCount), [1, 2, 3, 4, 5, 5], "rolling sample count reaches five and stays capped");
+  const sixHass = makeHass({
+    "sensor.power_outages_history": state("6", Object.assign({}, makeHass().states["sensor.power_outages_history"].attributes, { events: six, last_events: six })),
+  });
+  const sixVm = viewFor(sixHass, {}).vm;
+  equal(sixVm.stats[1].chart.values, sixSeries.map((point) => point.averageSeconds), "tile chart uses the audited rolling series");
+  equal(sixVm.averageDialog.points.map((point) => point.averageSeconds), sixVm.stats[1].chart.values, "popup points equal tile chart values");
+  equal(sixVm.averageDialog.latestText, sixVm.stats[1].chart.latestText, "tile and popup show the same latest rolling average");
+  equal(sixVm.averageDialog.points.map((point) => point.sampleCount), [1, 2, 3, 4, 5, 5], "popup exposes the same rising and capped rolling window");
+  const sixHtml = I.renderMarkup(sixVm, I.normalizeConfig({}));
+  ok(sixHtml.includes('data-stat="average" data-state="ok" data-points="6" data-window="5" data-sample-count="5" data-latest="00:00:40"'), "tile DOM exposes the same audited latest value and sample count");
+  const badOrder = I.computeRollingAverageSeries([
+    evt("reversed", "2026-05-02T10:00:10Z", "2026-05-02T10:00:00Z", 60),
+    evt("valid", "2026-05-01T10:00:00Z", "2026-05-01T10:00:20Z", 20),
+  ]);
+  equal(badOrder.map((point) => [point.eventId, point.averageSeconds]), [["valid", 20]], "record ending before it started is invalid and excluded from rolling average");
+  const freshVm = viewFor(sixHass, {}).vm;
+  equal(freshVm.averageDialog.points.map((point) => point.valueText), ["00:00:10", "00:00:15", "00:00:20", "00:00:25", "00:00:30", "00:00:40"], "rolling values are consistently formatted as HH:MM:SS in the dialog");
 }
 
 console.log(`OK Power Outages Card ${I.VERSION}: ${assertions} functional assertions passed`);

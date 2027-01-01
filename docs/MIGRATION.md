@@ -1,7 +1,7 @@
 # Migrating from the legacy outage archive
 
 This short guide is for installations that used the earlier YAML/script outage solution. It
-maps that solution to the `power_outages` integration (current version **3.2.0**) and shows how
+maps that solution to the `power_outages` integration (current version **3.2.1**) and shows how
 to migrate without losing history or sending duplicate notifications. Examples use synthetic
 entity names; use your own entities in Home Assistant.
 
@@ -570,3 +570,22 @@ Home Assistant Companion `mobile_app_*` services; all other messages remain non-
   flows, limited-history and active-outage dialog checks, reduced-motion rules, overflow/contrast
   and 8 new synthetic screenshots. The preserved full browser matrix (1,740 card renders, 24
   editor layouts) and backend pytest suite run in CI; no backend file changed.
+
+## Changes in 3.2.1
+
+- **Availability optical margin fix.** The shared Availability header already contributes one block
+  padding below its content. The body no longer duplicates it with a top padding; it keeps
+  `padding: 0 var(--po-panel-pad-inline) var(--po-panel-pad-block)`, so the header bottom padding
+  forms the top seam and one Halcyon bottom padding closes the tile. Ring and legend top/bottom
+  optical margins are balanced across widths, with no arbitrary offsets, ring size changes,
+  50:50 split or divider changes.
+- **Rolling-average audit.** The presentation-only series excludes records ending before they
+  start. The first point is the first completed outage, the second is the mean of two, and from
+  the sixth point onward the window contains exactly the five latest completed outages. The chart
+  shows the change of average duration over the last at most five completed outages (not a time
+  window of minutes, hours or days). Tile and dialog values come from the same series; the runtime
+  clock tick does not rebuild the view model; `sensor.power_outages_average_duration` and backend
+  statistics are unchanged.
+- **Public documentation simplified.** README, changelog, release notes and GitHub repository
+  description focus on features, installation and configuration; technical details stay here and
+  in `TECHNICAL.md`.

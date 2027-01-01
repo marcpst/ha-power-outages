@@ -58,6 +58,14 @@ REQUIRED_FILES = (
     "docs/release-notes/3.1.5.pl.md",
     "docs/release-notes/3.2.0.en.md",
     "docs/release-notes/3.2.0.pl.md",
+    "docs/release-notes/3.2.1.en.md",
+    "docs/release-notes/3.2.1.pl.md",
+    "docs/images/power-outages-3.2.1-availability-halcyon-dark.png",
+    "docs/images/power-outages-3.2.1-availability-halcyon-light.png",
+    "docs/images/power-outages-3.2.1-availability-bottom-margin.png",
+    "docs/images/power-outages-3.2.1-availability-hover.png",
+    "docs/images/power-outages-3.2.1-average-tile.png",
+    "docs/images/power-outages-3.2.1-average-dialog.png",
     "docs/images/power-outages-3.2.0-availability-halcyon-dark.png",
     "docs/images/power-outages-3.2.0-availability-halcyon-light.png",
     "docs/images/power-outages-3.2.0-availability-hover.png",
@@ -196,39 +204,31 @@ FORBIDDEN_PATHS = (
 )
 
 HALCYON_REPO = "https://github.com/M1ck0/halcyon"
-MAIN_SCREENSHOT = "docs/images/power-outages-3.2.0-average-dialog.png"
+MAIN_SCREENSHOT = "docs/images/power-outages-3.2.1-average-dialog.png"
 FALLBACK_SCREENSHOT = "docs/images/power-outages-3.2.0-ha-default-dark.png"
 README_EN_SECTIONS = (
     "# Power Outages",
-    "## What you get",
+    "## Features",
     "## Installation",
-    "### Requirements",
     "### HACS or Home Assistant Marketplace",
     "### Manual installation",
     "## Configuration",
-    "## Battery backup time",
-    "## Add the card to your dashboard",
-    "## Appearance",
-    "## Notifications",
-    "## FAQ and troubleshooting",
-    "## Updating",
+    "### Battery backup time",
+    "### Notifications",
+    "## Documentation",
     "## Credits",
     "## License",
 )
 README_PL_SECTIONS = (
     "# Power Outages",
-    "## Najważniejsze funkcje",
+    "## Funkcje",
     "## Instalacja",
-    "### Wymagania",
     "### HACS lub Home Assistant Marketplace",
     "### Instalacja ręczna",
     "## Konfiguracja",
-    "## Czas podtrzymania",
-    "## Dodanie karty do dashboardu",
-    "## Wygląd",
-    "## Powiadomienia",
-    "## Najczęstsze pytania i rozwiązywanie problemów",
-    "## Aktualizacja",
+    "### Czas podtrzymania",
+    "### Powiadomienia",
+    "## Dokumentacja",
     "## Podziękowania",
     "## Licencja",
 )
@@ -456,46 +456,55 @@ def validate_readmes(version: str) -> None:
         f"{'#' * level} {name}" for level, name in headings(text)
     ]
     assert markdown_headings(readme) == list(README_EN_SECTIONS), (
-        "English README follows the user-guide structure"
+        "English README follows the concise user-guide structure"
     )
     assert markdown_headings(readme_pl) == list(README_PL_SECTIONS), (
-        "Polish README follows the matching user-guide structure"
+        "Polish README follows the matching concise user-guide structure"
     )
     assert [level for level, _ in headings(readme)] == [
         level for level, _ in headings(readme_pl)
     ], "English and Polish README have identical section depth"
     for name, text in (("README.md", readme), ("README.pl.md", readme_pl)):
+        assert len(text.splitlines()) <= 100, f"{name} stays concise"
         assert version in text, f"{name} documents version {version}"
         assert f"]({MAIN_SCREENSHOT})" in text, f"{name} uses main Halcyon screenshot"
-        assert f"]({FALLBACK_SCREENSHOT})" in text, f"{name} uses HA fallback screenshot"
         assert f"]({HALCYON_REPO})" in text, f"{name} credits Halcyon with repository link"
-        assert "[docs/TECHNICAL.md](docs/TECHNICAL.md)" in text, f"{name} links technical reference"
-        assert "[CREDITS.md](CREDITS.md)" in text, f"{name} links credits"
+        assert "](docs/TECHNICAL.md)" in text, f"{name} links technical reference"
+        assert "](docs/MIGRATION.md)" in text, f"{name} links migration guide"
+        assert "](CHANGELOG.md)" in text, f"{name} links changelog"
+        assert "](CREDITS.md)" in text, f"{name} links credits"
         assert "[MIT](LICENSE)" in text, f"{name} links licence"
         assert text.count("```") == 2, f"{name} contains one compact optional YAML example"
-        for internal in ("## Entities", "## Services", "## Architecture", "## Development"):
-            assert internal not in text, f"{name} omits internal section {internal}"
+        for internal in (
+            "## Entities",
+            "## Services",
+            "## Architecture",
+            "## Development",
+            "power_outages/runtime_calculate",
+            "WebSocket",
+            "--po-",
+            "po-dialog",
+            "po-availability",
+        ):
+            assert internal not in text, f"{name} omits internal detail {internal}"
         assert "custom:power-outages-card" in text and "runtime:" in text
         for expected in (
+            "grid_entity: binary_sensor.mains_power",
             "capacity_source: manual",
             "capacity_value: 16",
             "capacity_unit: kWh",
             "soc_entity: sensor.battery_soc",
-            "load_entity: sensor.house_load_power",
-            "min_soc_source: manual",
             "min_soc: 10",
-            "max_soc_source: manual",
-            "max_soc: 100",
-            "runtime_entity: sensor.power_outages_battery_runtime",
-            "power_outages/runtime_calculate",
-            "layout:",
-            "order: [power_source, outage_status, battery_runtime, history, availability, "
-            "statistics]",
-            "hidden: []",
-            "Widoczność i kolejność",
-            "brands.home-assistant.io/marketplace/power_outages/icon.png",
-            "docs/branding/power-outages-icon.svg",
-            "docs/images/power-outages-icon-preview.png",
+            "load_entity: sensor.house_load_power",
+            "Home Assistant 2026.10.0",
+            "notify.mobile_app_my_phone",
+            "{soc}",
+            "{threshold}",
+            "{duration}",
+            "{load}",
+            "{runtime}",
+            "{capacity}",
+            "{name}",
         ):
             assert expected in text, f"{name} documents {expected}"
         for removed in (
@@ -508,11 +517,26 @@ def validate_readmes(version: str) -> None:
             assert removed not in text, (
                 f"{name} still contains removed vendor/profile example {removed}"
             )
-    assert "Halcyon is optional" in readme and "Halcyon jest opcjonalny" in readme_pl
-    assert "Battery runtime is not configured there" in readme
-    assert "Czas podtrzymania nie jest tam konfigurowany" in readme_pl
-    assert "Entity selectors are searchable" in readme
-    assert "Selektory encji są wyszukiwalne" in readme_pl
+    for phrase in (
+        "confirmed mains-power loss and return",
+        "outage history",
+        "SOC threshold notifications",
+        "Estimates battery hold-up time",
+        "select all Home Assistant entities manually",
+        "last up to five completed outages",
+        "Halcyon is optional",
+    ):
+        assert phrase in readme, f"README documents feature: {phrase}"
+    for phrase in (
+        "potwierdzoną utratę i powrót zasilania",
+        "historię awarii",
+        "progach SOC",
+        "Szacuje czas podtrzymania",
+        "ręcznie wybrać wszystkie encje Home Assistant",
+        "maksymalnie pięciu ostatnich zakończonych awarii",
+        "Halcyon jest opcjonalny",
+    ):
+        assert phrase in readme_pl, f"README PL documents feature: {phrase}"
 
 
 def validate_docs(version: str) -> None:
@@ -521,7 +545,7 @@ def validate_docs(version: str) -> None:
     assert "Brand icon" in credits and "docs/branding/power-outages-icon.svg" in credits
     tech = (ROOT / "docs" / "TECHNICAL.md").read_text(encoding="utf-8")
     for needle in (
-        "Power Outages **3.2.0**",
+        "Power Outages **3.2.1**",
         "runtime_api.py",
         "runtime_sources.py",
         "notification_settings.py",
@@ -549,7 +573,7 @@ def validate_docs(version: str) -> None:
         "1,740 card renders",
         "24 editor layouts",
         "48 card renders",
-        "1023 assertions",
+        "1032 assertions",
         "303 assertions",
         "po-availability-head",
         "po-availability-divider",
@@ -577,6 +601,9 @@ def validate_docs(version: str) -> None:
         "prefers-reduced-motion",
         "{soc}",
         "OutageManager",
+        "reversed timestamps",
+        "padding: 0 var(--po-panel-pad-inline) var(--po-panel-pad-block)",
+        "last up to five completed outages",
     ):
         assert needle in tech, f"technical reference documents {needle}"
     for removed in (
@@ -609,9 +636,11 @@ def validate_docs(version: str) -> None:
         "## Changes in 3.1.4",
         "## Changes in 3.1.5",
         "## Changes in 3.2.0",
+        "## Changes in 3.2.1",
     ):
         assert section in migration, f"migration guide section: {section}"
-    assert "**3.2.0**" in migration
+    assert "**3.2.1**" in migration
+    assert "**3.2.0**" not in migration
     assert "**3.1.5**" not in migration
     assert "**3.1.4**" not in migration
     assert "**3.1.3**" not in migration, "migration guide does not describe 3.1.3 as current"
@@ -646,32 +675,31 @@ def validate_docs(version: str) -> None:
         assert notes.startswith(f"# Power Outages {version}"), f"{language} release notes title"
         assert f"v{version}" in notes, f"{language} release notes release tag"
         assert HALCYON_REPO in notes, f"{language} release notes credit Halcyon"
-        for needle in (
-            "Czas podtrzymania",
-            "layout:",
-            "power_outages/runtime_calculate",
-            "SOC",
-            "1023",
-            "303",
-            "48",
-            "8",
-            "23",
-            "1,740",
-            "localStorage",
-            "po-icon-well",
-            "po-availability-caption",
-            "po-ring-color",
-            "po-ring-highlight",
-            "po-dialog",
-            "po-stat-average-chart",
-            "mdi:calendar-clock",
-        ):
+        assert len(notes.splitlines()) <= 40, f"{language} release notes stay concise"
+        for needle in ("Home Assistant", "SOC"):
             assert needle in notes, f"{language} release notes mention {needle}"
-        for removed in ("deye_se_f16_c_lv", "SE-F16-C LV", "battery_profiles.py"):
-            assert removed not in notes, (
-                f"{language} release notes advertise removed model {removed}"
+        language_words = (
+            ("Availability", "rolling-average", "five completed outages")
+            if language == "en"
+            else ("Dostępność", "średniej kroczącej", "zakończonych awarii")
+        )
+        for needle in language_words:
+            assert needle in notes, f"{language} release notes mention {needle}"
+        for forbidden in (
+            "deye_se_f16_c_lv",
+            "SE-F16-C LV",
+            "battery_profiles.py",
+            "--po-",
+            "po-ring",
+            "po-dialog",
+            "mdi:",
+            "1,740",
+            "1032",
+            "303",
+        ):
+            assert forbidden not in notes, (
+                f"{language} release notes publish internal detail {forbidden}"
             )
-        assert "sensor.power_outages_battery_runtime" in notes
 
 
 def main() -> None:
@@ -708,7 +736,7 @@ def main() -> None:
     assert manifest["issue_tracker"] == "https://github.com/marcpst/ha-power-outages/issues"
     assert manifest["integration_type"] == "hub" and manifest["iot_class"] == "local_push"
     version = manifest["version"]
-    assert version == "3.2.0", "manifest version is 3.2.0"
+    assert version == "3.2.1", "manifest version is 3.2.1"
     assert package["version"] == version, "package.json version matches manifest"
     assert hacs.get("name") == "Power Outages" and hacs.get("render_readme") is True
     assert hacs.get("homeassistant") == "2026.10.0", "minimum HA supports local brand assets"
@@ -796,6 +824,8 @@ def main() -> None:
         "docs/release-notes/3.1.5.pl.md",
         "docs/release-notes/3.2.0.en.md",
         "docs/release-notes/3.2.0.pl.md",
+        "docs/release-notes/3.2.1.en.md",
+        "docs/release-notes/3.2.1.pl.md",
     ):
         check_local_markdown_links(markdown)
     for screenshot in (
@@ -857,6 +887,7 @@ def main() -> None:
         "docs/images/power-outages-3.2.0-average-tile.png",
         "docs/images/power-outages-3.2.0-average-dialog-mobile.png",
         "docs/images/power-outages-3.2.0-ha-default-light.png",
+        "docs/images/power-outages-3.2.1-average-tile.png",
     ):
         validate_screenshot(screenshot, min_width=500, min_height=180, min_bytes=5_000)
     for screenshot in (
@@ -865,7 +896,13 @@ def main() -> None:
         "docs/images/power-outages-3.1.5-total.png",
     ):
         validate_screenshot(screenshot, min_width=500, min_height=180, min_bytes=5_000)
-    for screenshot in ("docs/images/power-outages-3.2.0-availability-hover.png",):
+    for screenshot in (
+        "docs/images/power-outages-3.2.0-availability-hover.png",
+        "docs/images/power-outages-3.2.1-availability-halcyon-dark.png",
+        "docs/images/power-outages-3.2.1-availability-halcyon-light.png",
+        "docs/images/power-outages-3.2.1-availability-bottom-margin.png",
+        "docs/images/power-outages-3.2.1-availability-hover.png",
+    ):
         validate_screenshot(screenshot, min_width=500, min_height=180, min_bytes=10_000)
     for screenshot in (
         "docs/images/power-outages-3.1.2-history-icon.png",

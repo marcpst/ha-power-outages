@@ -2533,6 +2533,9 @@ METRICS_JS = r"""
       sameClock: Boolean(clockProbe && clock === clockProbe.clock),
       sameDigits: Boolean(clockProbe && clockProbe.digits.length === 3 && digitsNodes.length === 3 && clockProbe.digits.every((node, index) => node === digitsNodes[index])),
       sameHistory: Boolean(clockProbe && root.querySelector('[data-role="history"]') === clockProbe.history),
+      sameAverage: Boolean(clockProbe && root.querySelector(".po-stat--average") === clockProbe.average),
+      sameViewModel: Boolean(clockProbe && card._viewModel === clockProbe.viewModel),
+      sameAverageDialog: Boolean(clockProbe && card._viewModel && card._viewModel.averageDialog === clockProbe.averageDialog),
       neighbor: clockProbe && clockProbe.neighbor ? {
         fullReplace: clockProbe.neighbor._fullReplaceCount,
         domPatch: clockProbe.neighbor._domPatchCount,
@@ -2584,6 +2587,9 @@ METRICS_JS = r"""
       clock: root.querySelector(".po-runtime-clock"),
       digits: [...root.querySelectorAll(".po-runtime-clock .po-clock-digits")],
       history: root.querySelector('[data-role="history"]'),
+      average: root.querySelector(".po-stat--average"),
+      viewModel: card._viewModel,
+      averageDialog: card._viewModel ? card._viewModel.averageDialog : null,
       neighbor,
       neighborHolder,
       neighborBase: {
@@ -4056,6 +4062,68 @@ def _screenshot_specs_320() -> dict[str, dict]:
             "width": 760,
             "viewport": (860, 1500),
             "full": True,
+        },
+    }
+
+
+def _screenshot_specs_321() -> dict[str, dict]:
+    return {
+        "power-outages-3.2.1-availability-halcyon-dark.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 640,
+            "isolateSelector": ".po-availability-section",
+            "viewport": (780, 320),
+            "full": True,
+        },
+        "power-outages-3.2.1-availability-halcyon-light.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-light",
+            "scenario": "runtime_ok",
+            "width": 640,
+            "isolateSelector": ".po-availability-section",
+            "viewport": (780, 320),
+            "full": True,
+        },
+        "power-outages-3.2.1-availability-bottom-margin.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 390,
+            "padding": "20px 20px",
+            "isolateSelector": ".po-availability-section",
+            "viewport": (500, 320),
+            "full": True,
+        },
+        "power-outages-3.2.1-availability-hover.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 640,
+            "isolateSelector": ".po-availability-section",
+            "hoverPeriod": "month",
+            "hoverTarget": "ring",
+            "viewport": (780, 320),
+            "full": True,
+        },
+        "power-outages-3.2.1-average-tile.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 640,
+            "isolateSelector": ".po-stats-section",
+            "onlyStat": "average",
+            "keepStatGrid": True,
+            "viewport": (780, 230),
+            "full": True,
+        },
+        "power-outages-3.2.1-average-dialog.png": {
+            "kind": "average-dialog",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 760,
+            "viewport": (900, 820),
         },
     }
 
@@ -6315,6 +6383,7 @@ def test_required_documentation_screenshots_exist_and_are_real_png(browser_metri
         **_screenshot_specs_314(),
         **_screenshot_specs_315(),
         **_screenshot_specs_320(),
+        **_screenshot_specs_321(),
         "power-outages-3.1.2-history-after-refresh.png": {},
     }:
         path = images / filename
@@ -6370,6 +6439,11 @@ def test_required_documentation_screenshots_exist_and_are_real_png(browser_metri
             "power-outages-3.2.0-availability-halcyon-light.png",
             "power-outages-3.2.0-availability-hover.png",
             "power-outages-3.2.0-average-tile.png",
+            "power-outages-3.2.1-availability-halcyon-dark.png",
+            "power-outages-3.2.1-availability-halcyon-light.png",
+            "power-outages-3.2.1-availability-bottom-margin.png",
+            "power-outages-3.2.1-availability-hover.png",
+            "power-outages-3.2.1-average-tile.png",
         }
         if filename in {
             "power-outages-3.1.2-history-icon.png",
@@ -6406,7 +6480,7 @@ def targeted_browser_metrics() -> dict:
                 "scenarios": ["runtime_ok", "active_outage"],
                 "widths": [360, 390, 430, 768, 1024, 1440],
             },
-            screenshot_specs=_screenshot_specs_320(),
+            screenshot_specs=_screenshot_specs_321(),
         )
     finally:
         pytest_socket.disable_socket(allow_unix_socket=True)
@@ -7184,12 +7258,11 @@ def test_320_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
         expected_pad_inline = 8 if rec["width"] <= 390 else 12
         check(
             len(body_pad) == 4
-            and abs(body_pad[0] - 10) <= 0.15
+            and abs(body_pad[0]) <= 0.15
             and abs(body_pad[2] - 10) <= 0.15
-            and abs(body_pad[0] - body_pad[2]) <= 0.15
             and abs(body_pad[1] - expected_pad_inline) <= 0.15
             and abs(body_pad[3] - expected_pad_inline) <= 0.15,
-            f"availability body padding {body_pad} expected symmetric 10/{expected_pad_inline}/10/{expected_pad_inline} Halcyon tokens",
+            f"availability body padding {body_pad} expected no duplicated top seam padding and one Halcyon bottom token: 0/{expected_pad_inline}/10/{expected_pad_inline}",
         )
         check(
             availability["bodyStyle"].get("display") == "grid"
@@ -7275,15 +7348,20 @@ def test_320_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
                 and abs(legend_rect["right"] - content_right) <= 1.5,
                 f"chart/legend margins or widths wrong: chart={chart_rect} legend={legend_rect} divider={divider_rect} gap={gap_px} content=[{content_left},{content_right}]",
             )
+            content_top = body_rect["top"] + body_pad[0]
+            content_bottom = body_rect["bottom"] - body_pad[2]
+            content_center_y = (content_top + content_bottom) / 2
             check(
                 abs(chart_center_y - legend_center_y) <= 2.0
-                and chart_rect["top"] >= body_rect["top"] + body_pad[0] - 1.0
-                and chart_rect["bottom"] <= body_rect["bottom"] - body_pad[2] + 1.0
-                and legend_rect["top"] >= body_rect["top"] + body_pad[0] - 1.5
-                and legend_rect["bottom"] <= body_rect["bottom"] - body_pad[2] + 1.5
-                and divider_rect["top"] >= body_rect["top"] + body_pad[0] + 5
-                and divider_rect["bottom"] <= body_rect["bottom"] - body_pad[2] - 5,
-                f"chart/legend/divider vertical geometry wrong: chart={chart_rect} legend={legend_rect} divider={divider_rect} body={body_rect}",
+                and abs(chart_center_y - content_center_y) <= 1.5
+                and abs(legend_center_y - content_center_y) <= 1.5
+                and chart_rect["top"] >= content_top - 1.0
+                and chart_rect["bottom"] <= content_bottom + 1.0
+                and legend_rect["top"] >= content_top - 1.5
+                and legend_rect["bottom"] <= content_bottom + 1.5
+                and divider_rect["top"] >= content_top + 5
+                and divider_rect["bottom"] <= content_bottom - 5,
+                f"chart/legend/divider vertical geometry wrong: chart={chart_rect} legend={legend_rect} divider={divider_rect} body={body_rect} content=[{content_top},{content_bottom}]",
             )
         check(
             availability["chartAriaHidden"] == "true"
@@ -7504,32 +7582,50 @@ def test_320_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
             first_item_rect, second_item_rect, third_item_rect = [item["rect"] for item in items]
             group_gap_1 = second_item_rect["top"] - first_item_rect["bottom"]
             group_gap_2 = third_item_rect["top"] - second_item_rect["bottom"]
-            top_gap = first_item_rect["top"] - body_rect["top"]
-            bottom_gap = body_rect["bottom"] - third_item_rect["bottom"]
+            content_top = body_rect["top"] + body_pad[0]
+            content_bottom = body_rect["bottom"] - body_pad[2]
+            content_center_y = (content_top + content_bottom) / 2
+            header_content_bottom = head_icon["rect"]["bottom"] if head_icon.get("rect") else None
+            outer_ring_rect = (
+                rings[-1]["trackRect"] if rings and rings[-1].get("trackRect") else None
+            )
+            legend_top_gap = (
+                first_item_rect["top"] - header_content_bottom
+                if header_content_bottom is not None
+                else None
+            )
+            legend_bottom_gap = panel_rect["bottom"] - third_item_rect["bottom"]
             check(
                 group_gap_1 >= 7.5 and group_gap_2 >= 7.5 and abs(group_gap_1 - group_gap_2) <= 0.8,
                 f"availability groups do not have equal Halcyon spacing: gap1={group_gap_1} gap2={group_gap_2}",
             )
             check(
-                top_gap >= body_pad[0] - 0.5
-                and bottom_gap >= body_pad[2] - 0.5
-                and bottom_gap <= top_gap + 0.5
-                and abs(top_gap - bottom_gap) <= 3.5
-                and abs(body_pad[0] - body_pad[2]) <= 0.15,
-                f"availability legend must stay visually balanced inside symmetric Halcyon body padding: top_gap={top_gap} bottom_gap={bottom_gap} body_pad={body_pad} legend={legend_rect} body={body_rect}",
+                abs(body_pad[0]) <= 0.15
+                and abs(body_pad[2] - 10) <= 0.15
+                and first_item_rect["top"] >= content_top - 0.5
+                and third_item_rect["bottom"] <= content_bottom + 0.5
+                and legend_bottom_gap >= body_pad[2] - 0.5,
+                f"availability legend must use the single bottom Halcyon padding without touching the edge: content=[{content_top},{content_bottom}] legend={legend_rect} body_pad={body_pad} bottom_gap={legend_bottom_gap}",
             )
-            check(
-                first_item_rect["top"] - body_rect["top"] >= body_pad[0] - 0.5
-                and body_rect["bottom"] - third_item_rect["bottom"] >= body_pad[2] - 0.5,
-                f"availability values touch the header/bottom boundary: first={first_item_rect} last={third_item_rect} body={body_rect}",
-            )
-            check(
-                abs(
-                    (legend_rect["top"] + legend_rect["bottom"]) / 2
-                    - (body_rect["top"] + body_rect["bottom"]) / 2
+            if legend_top_gap is not None:
+                check(
+                    legend_top_gap >= 8.0
+                    and legend_bottom_gap >= 8.0
+                    and abs(legend_top_gap - legend_bottom_gap) <= 1.0,
+                    f"availability legend optical top/bottom margins must balance below the header: top_gap={legend_top_gap} bottom_gap={legend_bottom_gap} header_bottom={header_content_bottom} panel={panel_rect}",
                 )
-                <= 3.0,
-                f"availability legend shifted too far from right column centre: legend={legend_rect} body={body_rect}",
+            if outer_ring_rect is not None and header_content_bottom is not None:
+                ring_top_gap = outer_ring_rect["top"] - header_content_bottom
+                ring_bottom_gap = panel_rect["bottom"] - outer_ring_rect["bottom"]
+                check(
+                    ring_top_gap >= 8.0
+                    and ring_bottom_gap >= 8.0
+                    and abs(ring_top_gap - ring_bottom_gap) <= 1.0,
+                    f"availability outer ring optical top/bottom margins must balance below the header: top_gap={ring_top_gap} bottom_gap={ring_bottom_gap} ring={outer_ring_rect} header_bottom={header_content_bottom} panel={panel_rect}",
+                )
+            check(
+                abs((legend_rect["top"] + legend_rect["bottom"]) / 2 - content_center_y) <= 1.5,
+                f"availability legend shifted from right column content centre: legend={legend_rect} content=[{content_top},{content_bottom}]",
             )
         for index, item in enumerate(items):
             item_rect = item["rect"]
@@ -8470,6 +8566,12 @@ def test_320_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
         assert snap["sameClock"] is True, f"{name}: clock node replaced"
         assert snap["sameDigits"] is True, f"{name}: clock digit nodes replaced"
         assert snap["sameHistory"] is True, f"{name}: history node replaced"
+        assert snap["sameAverage"] is True, f"{name}: average tile node replaced"
+        if name not in ("reconnected", "reconnected_wait"):
+            assert snap["sameViewModel"] is True, f"{name}: clock tick rebuilt the view model"
+            assert snap["sameAverageDialog"] is True, (
+                f"{name}: rolling-average data recomputed on clock tick"
+            )
         assert snap["scrollY"] == c_initial["scrollY"], f"{name}: scroll changed {snap['scrollY']}"
         if name != "disconnected" and name != "disconnected_wait":
             assert neighbor_core(snap) == c_initial["neighborBase"], (
@@ -8554,7 +8656,7 @@ def test_320_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
 
     screenshots = metrics.get("screenshots") or {}
     if screenshots:
-        assert set(screenshots) == set(_screenshot_specs_320())
+        assert set(screenshots) == set(_screenshot_specs_321())
         for filename, meta in screenshots.items():
             assert meta["bytes"] > 5000, f"screenshot too small {filename}"
     assert not failures, "\n".join(failures[:60])

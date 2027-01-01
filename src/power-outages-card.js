@@ -3,7 +3,7 @@
  * Home Assistant / local fallbacks. Battery runtime is configured per card and
  * calculated by the integration through the dedicated power_outages/runtime_calculate
  * WebSocket operation; this file never implements the runtime formula. */
-const CARD_VERSION = "3.2.0";
+const CARD_VERSION = "3.2.1";
 const CARD_TYPE = "power-outages-card";
 const EDITOR_TYPE = "power-outages-card-editor";
 const STYLE = "__PO_STYLES__";
@@ -1511,7 +1511,7 @@ function computeRollingAverageSeries(events, windowSize = ROLLING_AVERAGE_WINDOW
     if (event.status === "ongoing" || !event.end) return;
     const startDate = toDate(event.start);
     const endDate = toDate(event.end);
-    if (!startDate || !endDate) return;
+    if (!startDate || !endDate || endDate.getTime() < startDate.getTime()) return;
     const duration = durationSeconds(event.duration_seconds);
     if (duration === null) return;
     completed.push({

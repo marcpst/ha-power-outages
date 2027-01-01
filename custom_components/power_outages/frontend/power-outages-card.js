@@ -3,7 +3,7 @@
  * Home Assistant / local fallbacks. Battery runtime is configured per card and
  * calculated by the integration through the dedicated power_outages/runtime_calculate
  * WebSocket operation; this file never implements the runtime formula. */
-const CARD_VERSION = "3.2.0";
+const CARD_VERSION = "3.2.1";
 const CARD_TYPE = "power-outages-card";
 const EDITOR_TYPE = "power-outages-card-editor";
 const STYLE = `/* Power Outages Card — semantic visual layer for Halcyon and plain Home Assistant themes.
@@ -780,9 +780,11 @@ ha-card.po-card {
   align-items: center;
   column-gap: calc(clamp(8px, 2.4cqw, 16px) * var(--halcyon-gap, 1));
   min-width: 0;
-  /* Symmetric body padding keeps the ring and legend optically centred; the ring SVG
-   * already carries its own inset inside the square chart box. */
-  padding: var(--po-panel-pad-block) var(--po-panel-pad-inline);
+  /* The shared header already contributes the top block padding below its content.
+   * A second top padding here pushed the body away from the header and left the
+   * bottom margin visually tighter. Keep one Halcyon block padding at the bottom,
+   * no duplicated top seam padding, and the shared inline padding on both sides. */
+  padding: 0 var(--po-panel-pad-inline) var(--po-panel-pad-block);
 }
 .po-availability-chart {
   display: flex;
@@ -3745,7 +3747,7 @@ function computeRollingAverageSeries(events, windowSize = ROLLING_AVERAGE_WINDOW
     if (event.status === "ongoing" || !event.end) return;
     const startDate = toDate(event.start);
     const endDate = toDate(event.end);
-    if (!startDate || !endDate) return;
+    if (!startDate || !endDate || endDate.getTime() < startDate.getTime()) return;
     const duration = durationSeconds(event.duration_seconds);
     if (duration === null) return;
     completed.push({

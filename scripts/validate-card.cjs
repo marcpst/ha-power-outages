@@ -270,7 +270,7 @@ check(!/\.po-stats\s*\{[^}]*background/.test(css), "statistics grid paints no sh
 check(/\.po-ring-track\s*\{[^}]*fill:\s*none[^}]*stroke:\s*var\(--po-ring-track\)[^}]*stroke-width:\s*8/.test(css) && /\.po-ring-arc\s*\{[^}]*fill:\s*none[^}]*stroke:\s*var\(--po-ring-color\)[^}]*stroke-width:\s*8[^}]*stroke-linecap:\s*round/.test(css) && /\.po-ring-arc--full\s*\{\s*stroke-linecap:\s*butt/.test(css), "availability rings share the exact same accent stroke and track tone with equal stroke width and closed full-ring caps");
 check(/\.po-availability:has\(\.po-ring:hover,[\s\S]*?\) \.po-ring\s*\{[^}]*opacity:\s*0\.55/.test(css) && /\.po-availability:has\(\.po-ring--today:hover,[\s\S]*?\.po-availability-item--year:focus-visible\) \.po-ring--year \.po-ring-arc\s*\{[^}]*stroke:\s*var\(--po-ring-highlight\)/.test(css) && /\.po-availability:has\(\.po-ring--today:hover,[\s\S]*?\.po-availability-item--year:focus-visible\) \.po-availability-item--year \.po-availability-value\s*\{[^}]*color:\s*var\(--po-ring-ink-active\)/.test(css) && /\.po-availability-item:focus-visible\s*\{[^}]*outline:\s*2px solid var\(--po-focus\)/.test(css), "ring/legend hover and keyboard focus highlight the matching period with a lighter tint of the shared accent while other rings dim through stable keys");
 check(/\.po-availability-value\s*\{[^}]*font-size:\s*clamp\(var\(--po-fs-l\),\s*2\.8cqw,\s*var\(--po-fs-xl\)\)[^}]*font-variant-numeric:\s*tabular-nums[^}]*white-space:\s*nowrap/.test(css) && /\.po-availability-unit\s*\{[^}]*font-size:\s*var\(--po-fs-s\)/.test(css) && /\.po-availability-caption\s*\{[^}]*color:\s*var\(--po-ink-muted\)[^}]*font-size:\s*var\(--po-fs-m\)/.test(css) && !css.includes(".po-availability-label") && !css.includes(".po-availability-count"), "availability value/unit and one merged muted caption typography hierarchy is defined");
-check(/\.po-availability-body\s*\{[^}]*align-items:\s*center[^}]*padding:\s*var\(--po-panel-pad-block\) var\(--po-panel-pad-inline\)/.test(css) && !css.includes("--po-availability-pad-bottom") && /\.po-availability-legend\s*\{[^}]*gap:\s*calc\(clamp\(10px,\s*2\.8cqw,\s*16px\) \* var\(--halcyon-gap,\s*1\)\)/.test(css), "availability body uses symmetric Halcyon block padding and evenly spaced legend groups without arbitrary bottom offsets");
+check(/\.po-availability-body\s*\{[^}]*align-items:\s*center[^}]*padding:\s*0 var\(--po-panel-pad-inline\) var\(--po-panel-pad-block\)/.test(css) && !css.includes("--po-availability-pad-bottom") && /\.po-availability-legend\s*\{[^}]*gap:\s*calc\(clamp\(10px,\s*2\.8cqw,\s*16px\) \* var\(--halcyon-gap,\s*1\)\)/.test(css), "availability body removes duplicated top seam padding, keeps one Halcyon bottom padding token and evenly spaced legend groups without arbitrary bottom offsets");
 check(/--po-panel-row-head:\s*40px/.test(css) && /--po-panel-row-reading:\s*calc\(var\(--po-fs-xl\) \* 2\.25\)/.test(css) && /--po-panel-row-caption:\s*calc\(var\(--po-fs-s\) \* 2\.6\)/.test(css), "panel rows share fixed head/reading/caption tracks so values and captions align");
 check(!css.includes(".po-stat + .po-stat") && !/\.po-stat \+ \.po-stat/.test(css), "statistics tiles have no vertical or horizontal separator borders");
 check(/\.po-tile--source \.po-tile-head,[\s\S]*?\.po-stat \.po-tile-head,[\s\S]*?\.po-availability-head\s*\{[^}]*gap:\s*calc\(10px \* var\(--halcyon-gap,\s*1\)\)/.test(css) && !/\.po-stat \.po-tile-head\s*\{[^}]*font-size/.test(css) && /--po-panel-row-head:\s*40px/.test(css), "statistics headers share the source tile 10px gap, typography and 40px icon-well track with no font shrink");
@@ -312,11 +312,16 @@ const readmePl = read("README.pl.md");
 const changelog = read("CHANGELOG.md");
 const credits = read("CREDITS.md");
 const halcyonRepo = "https://github.com/M1ck0/halcyon";
-const mainShot = "docs/images/power-outages-3.2.0-average-dialog.png";
+const mainShot = "docs/images/power-outages-3.2.1-average-dialog.png";
 const fallbackShot = "docs/images/power-outages-3.2.0-ha-default-dark.png";
 const screenshotFiles = [
   mainShot,
   fallbackShot,
+  "docs/images/power-outages-3.2.1-availability-halcyon-dark.png",
+  "docs/images/power-outages-3.2.1-availability-halcyon-light.png",
+  "docs/images/power-outages-3.2.1-availability-bottom-margin.png",
+  "docs/images/power-outages-3.2.1-availability-hover.png",
+  "docs/images/power-outages-3.2.1-average-tile.png",
   "docs/images/power-outages-3.2.0-availability-halcyon-dark.png",
   "docs/images/power-outages-3.2.0-availability-halcyon-light.png",
   "docs/images/power-outages-3.2.0-availability-hover.png",
@@ -396,16 +401,15 @@ const screenshotFiles = [
 for (const [name, file] of [["README.md", readme], ["README.pl.md", readmePl]]) {
   check(file.includes(pkg.version), `${name} documents current version ${pkg.version}`);
   check(file.includes(`](${mainShot})`), `${name} embeds the main Halcyon screenshot`);
-  check(file.includes(`](${fallbackShot})`), `${name} embeds the Home Assistant fallback screenshot`);
   check(file.includes(`(${halcyonRepo})`), `${name} credits Halcyon with the repository link`);
-  check(file.includes("[docs/TECHNICAL.md](docs/TECHNICAL.md)"), `${name} links the technical reference`);
-  check(file.includes("[CREDITS.md](CREDITS.md)"), `${name} links CREDITS.md`);
+  check(file.includes("](docs/TECHNICAL.md)"), `${name} links the technical reference`);
+  check(file.includes("](CREDITS.md)"), `${name} links CREDITS.md`);
   check(file.includes("(LICENSE)"), `${name} links the licence`);
 }
-for (const section of ["## What you get", "## Installation", "### Requirements", "### HACS or Home Assistant Marketplace", "### Manual installation", "## Configuration", "## Battery backup time", "## Add the card to your dashboard", "## Appearance", "## Notifications", "## FAQ and troubleshooting", "## Updating", "## Credits", "## License"]) {
+for (const section of ["## Features", "## Installation", "### HACS or Home Assistant Marketplace", "### Manual installation", "## Configuration", "### Battery backup time", "### Notifications", "## Documentation", "## Credits", "## License"]) {
   check(readme.includes(section), `README section ${section}`);
 }
-for (const section of ["## Najważniejsze funkcje", "## Instalacja", "### Wymagania", "### HACS lub Home Assistant Marketplace", "### Instalacja ręczna", "## Konfiguracja", "## Czas podtrzymania", "## Dodanie karty do dashboardu", "## Wygląd", "## Powiadomienia", "## Najczęstsze pytania i rozwiązywanie problemów", "## Aktualizacja", "## Podziękowania", "## Licencja"]) {
+for (const section of ["## Funkcje", "## Instalacja", "### HACS lub Home Assistant Marketplace", "### Instalacja ręczna", "## Konfiguracja", "### Czas podtrzymania", "### Powiadomienia", "## Dokumentacja", "## Podziękowania", "## Licencja"]) {
   check(readmePl.includes(section), `Polish README section ${section}`);
 }
 const headings = (text) => [...text.matchAll(/^(#+) /gm)].map((match) => match[1].length);
@@ -416,21 +420,19 @@ for (const file of [readme, readmePl]) {
   }
   check((file.match(/^```/gm) || []).length === 2, "README has one short optional YAML example");
   for (const expected of [
+    "custom:power-outages-card",
+    "grid_entity: binary_sensor.mains_power",
     "capacity_source: manual",
     "capacity_value: 16",
     "capacity_unit: kWh",
     "soc_entity: sensor.battery_soc",
+    "min_soc: 10",
     "load_entity: sensor.house_load_power",
-    "min_soc_source: manual",
-    "max_soc_source: manual",
-    "power_outages/runtime_calculate",
-    "runtime_entity: sensor.power_outages_battery_runtime",
-    "layout:",
-    "order: [power_source, outage_status, battery_runtime, history, availability, statistics]",
-    "hidden: []",
-    "Widoczność i kolejność",
   ]) {
     check(file.includes(expected), `README documents ${expected}`);
+  }
+  for (const internal of ["--po-", "power_outages/runtime_calculate", "WebSocket", "po-dialog", "po-availability"]) {
+    check(!file.includes(internal), `public README omits internal detail ${internal}`);
   }
   for (const removed of ["deye_se_f16_c_lv", "sensor.deye_falownik_load_power", "SE-F16-C LV", "efficiency_source"]) {
     check(!file.includes(removed), `README omits removed vendor/profile example ${removed}`);

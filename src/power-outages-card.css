@@ -772,9 +772,11 @@ ha-card.po-card {
   align-items: center;
   column-gap: calc(clamp(8px, 2.4cqw, 16px) * var(--halcyon-gap, 1));
   min-width: 0;
-  /* Symmetric body padding keeps the ring and legend optically centred; the ring SVG
-   * already carries its own inset inside the square chart box. */
-  padding: var(--po-panel-pad-block) var(--po-panel-pad-inline);
+  /* The shared header already contributes the top block padding below its content.
+   * A second top padding here pushed the body away from the header and left the
+   * bottom margin visually tighter. Keep one Halcyon block padding at the bottom,
+   * no duplicated top seam padding, and the shared inline padding on both sides. */
+  padding: 0 var(--po-panel-pad-inline) var(--po-panel-pad-block);
 }
 .po-availability-chart {
   display: flex;
