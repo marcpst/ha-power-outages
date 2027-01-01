@@ -1060,10 +1060,11 @@ METRICS_JS = r"""
     if (!card.shadowRoot || card.shadowRoot.querySelector("style[data-po-test-stabilize]")) return;
     const style = document.createElement("style");
     style.setAttribute("data-po-test-stabilize", "");
-    style.textContent = ".po-tile, .po-stat, .po-event, .po-input, .po-select, .po-textarea, .po-btn, .po-ring-arc, .po-ring-track, .po-availability-value, .po-availability-caption, .po-history-toggle, .po-panel, .po-terminal { transition: none !important; }";
+    style.textContent = ".po-tile, .po-stat, .po-event, .po-input, .po-select, .po-textarea, .po-btn, .po-ring, .po-ring-arc, .po-ring-track, .po-availability-value, .po-availability-caption, .po-history-toggle, .po-panel, .po-terminal, .po-dialog, .po-dialog-close { transition: none !important; animation: none !important; }";
     card.shadowRoot.appendChild(style);
   }
   async function renderCardScenario(profileName, scenarioName, width) {
+    if (typeof card._closeAverageDialog === "function") card._closeAverageDialog();
     applyProfile(profileName);
     editorStage.style.display = "none";
     editorStage.innerHTML = "";
@@ -1326,11 +1327,11 @@ METRICS_JS = r"""
         arcPathLength: arc ? arc.getAttribute("pathLength") : null,
         arcTransform: arc ? arc.getAttribute("transform") : "",
         cursor: ringStyle.cursor,
+        opacity: ringStyle.opacity,
         ringColorVar: ringStyle.getPropertyValue("--po-ring-color").trim(),
+        ringHighlightVar: ringStyle.getPropertyValue("--po-ring-highlight").trim(),
         ringInkVar: ringStyle.getPropertyValue("--po-ring-ink").trim(),
-        arcMixVar: ringStyle.getPropertyValue("--po-ring-arc-mix").trim(),
-        trackMixVar: ringStyle.getPropertyValue("--po-ring-track-mix").trim(),
-        glowMixVar: ringStyle.getPropertyValue("--po-ring-glow-mix").trim(),
+        ringInkActiveVar: ringStyle.getPropertyValue("--po-ring-ink-active").trim(),
         hasArc: Boolean(arc),
       };
     });
@@ -1382,11 +1383,11 @@ METRICS_JS = r"""
         outlineWidth: itemCs.outlineWidth,
         outlineColor: itemCs.outlineColor,
         outlineOffset: itemCs.outlineOffset,
+        opacity: itemCs.opacity,
         ringColorVar: itemCs.getPropertyValue("--po-ring-color").trim(),
+        ringHighlightVar: itemCs.getPropertyValue("--po-ring-highlight").trim(),
         ringInkVar: itemCs.getPropertyValue("--po-ring-ink").trim(),
         ringInkActiveVar: itemCs.getPropertyValue("--po-ring-ink-active").trim(),
-        arcMixVar: itemCs.getPropertyValue("--po-ring-arc-mix").trim(),
-        trackMixVar: itemCs.getPropertyValue("--po-ring-track-mix").trim(),
         focused: root.activeElement === el,
         focusVisible: el.matches(":focus-visible"),
       };
@@ -1582,6 +1583,8 @@ METRICS_JS = r"""
     const averageLineEl = averageEl ? averageEl.querySelector(".po-stat-average-line") : null;
     const averageAreaEl = averageEl ? averageEl.querySelector(".po-stat-average-area") : null;
     const averageLatestEl = averageEl ? averageEl.querySelector(".po-stat-average-latest") : null;
+    const averageTileStyle = averageEl ? getComputedStyle(averageEl) : null;
+    const averageChartStyle = averageChartEl ? getComputedStyle(averageChartEl) : null;
     const spacingGrid = (el) => {
       if (!el) return null;
       const cs = getComputedStyle(el);
@@ -1696,6 +1699,15 @@ METRICS_JS = r"""
         averageWindow: averageEl ? averageEl.getAttribute("data-window") : null,
         averageSampleCount: averageEl ? averageEl.getAttribute("data-sample-count") : null,
         averageLatestAttr: averageEl ? averageEl.getAttribute("data-latest") : null,
+        averageTag: averageEl ? averageEl.tagName.toLowerCase() : null,
+        averageType: averageEl ? averageEl.getAttribute("type") : null,
+        averageAction: averageEl ? averageEl.getAttribute("data-action") : null,
+        averageHasPopup: averageEl ? averageEl.getAttribute("aria-haspopup") : null,
+        averageControls: averageEl ? averageEl.getAttribute("aria-controls") : null,
+        averageAriaLabel: averageEl ? averageEl.getAttribute("aria-label") : null,
+        averageCellOverflow: averageTileStyle ? averageTileStyle.overflow : "",
+        averageCellRadius: averageTileStyle ? averageTileStyle.borderRadius : "",
+        averageCellPointer: averageTileStyle ? averageTileStyle.cursor : "",
         averageLatest: textOf(averageLatestEl),
         averageLatestFontSize: parseFloat(styleProp(averageLatestEl, "fontSize")) || null,
         averageChart: {
@@ -1704,6 +1716,9 @@ METRICS_JS = r"""
           ariaLabel: averageWrapEl ? averageWrapEl.getAttribute("aria-label") : null,
           viewBox: averageChartEl ? averageChartEl.getAttribute("viewBox") : null,
           preserveAspectRatio: averageChartEl ? averageChartEl.getAttribute("preserveAspectRatio") : null,
+          position: averageChartStyle ? averageChartStyle.position : "",
+          overflow: averageChartStyle ? averageChartStyle.overflow : "",
+          pointerEvents: averageChartStyle ? averageChartStyle.pointerEvents : "",
           linePath: averageLineEl ? averageLineEl.getAttribute("d") || "" : "",
           areaPath: averageAreaEl ? averageAreaEl.getAttribute("d") || "" : "",
           lineStroke: averageLineEl ? getComputedStyle(averageLineEl).stroke : "",
@@ -1714,6 +1729,7 @@ METRICS_JS = r"""
           areaFill: averageAreaEl ? getComputedStyle(averageAreaEl).fill : "",
           rect: boxOf(averageChartEl),
           latestRect: boxOf(averageLatestEl),
+          cellRect: boxOf(averageEl),
         },
         averageSub: textOf(root.querySelector('.po-stat--average .po-stat-sub')),
         averageClock: null,
@@ -2245,6 +2261,8 @@ METRICS_JS = r"""
       hasRingReduceRule: /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.po-ring-arc\s*\{[^}]*transition:\s*none\s*!important/.test(text),
       hasAvailabilityReduceRule: /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.po-availability-caption\s*\{[^}]*transition:\s*none\s*!important/.test(text),
       hasRingMotionRule: /@media\s*\(prefers-reduced-motion:\s*no-preference\)[\s\S]*?\.po-ring-arc\s*\{[^}]*transition:\s*stroke-dashoffset/.test(text),
+      hasDialogReduceRule: /@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.po-dialog\[open\]\s*\{[^}]*animation:\s*none\s*!important/.test(text),
+      hasDialogMotionRule: /@media\s*\(prefers-reduced-motion:\s*no-preference\)[\s\S]*?\.po-dialog\[open\]\s*\{[^}]*animation:\s*po-dialog-in/.test(text),
     };
   }
 
@@ -2252,9 +2270,26 @@ METRICS_JS = r"""
   // Screenshot preparation (real browser captures, no image manipulation)
   // -------------------------------------------------------------------------
   async function prepareScreenshot(spec) {
+    try {
+      if (card.shadowRoot && card.shadowRoot.activeElement && typeof card.shadowRoot.activeElement.blur === "function") card.shadowRoot.activeElement.blur();
+      if (document.activeElement && typeof document.activeElement.blur === "function") document.activeElement.blur();
+    } catch (error) {}
     document.body.style.padding = spec.padding || "20px 20px";
     document.documentElement.style.backgroundColor = "";
-    if (spec.kind === "card") {
+    if (spec.kind === "average-dialog") {
+      if (typeof card._closeAverageDialog === "function") card._closeAverageDialog();
+      editorStage.style.display = "none";
+      editorStage.innerHTML = "";
+      stage.style.display = "block";
+      stage.style.width = `${spec.width}px`;
+      stage.style.maxWidth = spec.maxWidth || "100%";
+      await renderCardScenario(spec.profile, spec.scenario || "runtime_ok", spec.width);
+      const trigger = card.shadowRoot.querySelector('[data-action="open-average"]');
+      if (!trigger) throw new Error("average tile missing for dialog screenshot");
+      trigger.click();
+      await frames();
+      await frames();
+    } else if (spec.kind === "card") {
       editorStage.style.display = "none";
       editorStage.innerHTML = "";
       stage.style.display = "block";
@@ -2323,7 +2358,13 @@ METRICS_JS = r"""
       await frames();
     }
     await frames();
-    return { scrollHeight: Math.max(document.documentElement.scrollHeight, document.body.scrollHeight), innerWidth: window.innerWidth, innerHeight: window.innerHeight, scrollY: window.scrollY };
+    return {
+      scrollHeight: Math.max(document.documentElement.scrollHeight, document.body.scrollHeight),
+      innerWidth: window.innerWidth,
+      innerHeight: window.innerHeight,
+      scrollY: window.scrollY,
+      dialog: spec.kind === "average-dialog" ? averageDialogSnapshot() : null,
+    };
   }
 
   // -------------------------------------------------------------------------
@@ -2682,8 +2723,173 @@ METRICS_JS = r"""
     return availabilitySnapshot(card.shadowRoot);
   }
 
+  function averageDialogSnapshot() {
+    const root = card.shadowRoot;
+    const dialog = root.querySelector("dialog.po-average-dialog");
+    const surface = dialog ? dialog.querySelector(".po-dialog-surface") : null;
+    const title = dialog ? dialog.querySelector("#po-average-dialog-title") : null;
+    const description = dialog ? dialog.querySelector("#po-average-dialog-description") : null;
+    const closeEl = dialog ? dialog.querySelector("[data-action='close-average']") : null;
+    const body = dialog ? dialog.querySelector(".po-dialog-body") : null;
+    const chart = dialog ? dialog.querySelector(".po-dialog-chart") : null;
+    const svg = dialog ? dialog.querySelector(".po-dialog-chart-svg") : null;
+    const line = dialog ? dialog.querySelector(".po-dialog-chart-line") : null;
+    const area = dialog ? dialog.querySelector(".po-dialog-chart-area") : null;
+    const dots = dialog ? dialog.querySelector(".po-dialog-chart-dot") : null;
+    const grid = dialog ? dialog.querySelector(".po-dialog-chart-grid") : null;
+    const points = dialog ? [...dialog.querySelectorAll(".po-dialog-point")] : [];
+    const trigger = root.querySelector('[data-action="open-average"]');
+    const active = root.activeElement;
+    const dialogStyle = dialog ? getComputedStyle(dialog) : null;
+    const bodyStyle = body ? getComputedStyle(body) : null;
+    const surfaceStyle = surface ? getComputedStyle(surface) : null;
+    const isOpen = Boolean(dialog && dialog.open);
+    const dialogRect = isOpen ? dialog.getBoundingClientRect() : null;
+    const surfaceRect = isOpen && surface ? surface.getBoundingClientRect() : null;
+    const bodyRect = isOpen && body ? body.getBoundingClientRect() : null;
+    const overflow = [];
+    if (isOpen && dialogRect) {
+      for (const el of allElements(dialog)) {
+        const r = el.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) continue;
+        const cs = getComputedStyle(el);
+        if (cs.display === "none" || cs.visibility === "hidden") continue;
+        if (r.right > dialogRect.right + 1.5 || r.left < dialogRect.left - 1.5) {
+          if (overflow.length < 20) {
+            overflow.push({
+              cls: String(el.className || el.tagName),
+              left: Math.round(r.left * 10) / 10,
+              right: Math.round(r.right * 10) / 10,
+              text: snippet(el),
+            });
+          }
+        }
+      }
+    }
+    return {
+      present: Boolean(dialog),
+      open: isOpen,
+      id: dialog ? dialog.id : "",
+      role: dialog ? dialog.getAttribute("role") : null,
+      ariaModal: dialog ? dialog.getAttribute("aria-modal") : null,
+      labelledby: dialog ? dialog.getAttribute("aria-labelledby") : null,
+      describedby: dialog ? dialog.getAttribute("aria-describedby") : null,
+      title: textOf(title),
+      titleId: title ? title.id : "",
+      description: textOf(description),
+      descriptionId: description ? description.id : "",
+      currentLabel: textOf(dialog ? dialog.querySelector(".po-dialog-current-label") : null),
+      currentValue: textOf(dialog ? dialog.querySelector(".po-dialog-current-value") : null),
+      countText: textOf(dialog ? dialog.querySelector(".po-dialog-count") : null),
+      windowText: textOf(dialog ? dialog.querySelector(".po-dialog-window") : null),
+      sectionTitle: textOf(dialog ? dialog.querySelector(".po-dialog-section-title") : null),
+      chartPresent: Boolean(chart),
+      chartRole: chart ? chart.getAttribute("role") : null,
+      chartAriaLabel: chart ? chart.getAttribute("aria-label") : null,
+      svgViewBox: svg ? svg.getAttribute("viewBox") : null,
+      preserveAspectRatio: svg ? svg.getAttribute("preserveAspectRatio") : null,
+      gridPresent: Boolean(grid),
+      linePath: line ? line.getAttribute("d") || "" : "",
+      areaPath: area ? area.getAttribute("d") || "" : "",
+      dotsPath: dots ? dots.getAttribute("d") || "" : "",
+      lineStroke: line ? getComputedStyle(line).stroke : "",
+      lineWidth: line ? getComputedStyle(line).strokeWidth : "",
+      dotStroke: dots ? getComputedStyle(dots).stroke : "",
+      areaFill: area ? getComputedStyle(area).fill : "",
+      xLabels: dialog ? [...dialog.querySelectorAll(".po-dialog-chart-x-label")].map(textOf) : [],
+      yLabels: dialog ? [...dialog.querySelectorAll(".po-dialog-chart-y-label")].map(textOf) : [],
+      points: points.map((el) => ({
+        index: el.getAttribute("data-point-index"),
+        when: textOf(el.querySelector(".po-dialog-point-when")),
+        value: textOf(el.querySelector(".po-dialog-point-value")),
+        sample: textOf(el.querySelector(".po-dialog-point-sample")),
+        seconds: el.getAttribute("data-average-seconds"),
+      })),
+      emptyPresent: Boolean(dialog && dialog.querySelector(".po-dialog-chart-empty")),
+      noteText: textOf(dialog ? dialog.querySelector(".po-dialog-note") : null),
+      closePresent: Boolean(closeEl),
+      closeAriaLabel: closeEl ? closeEl.getAttribute("aria-label") : null,
+      closeFocused: Boolean(active && closeEl && active === closeEl),
+      activeTag: active ? active.tagName.toLowerCase() : "",
+      activeAction: active && active.getAttribute ? active.getAttribute("data-action") : null,
+      activeInsideDialog: Boolean(active && dialog && dialog.contains(active)),
+      triggerFocused: Boolean(active && trigger && active === trigger),
+      triggerTag: trigger ? trigger.tagName.toLowerCase() : null,
+      triggerAriaLabel: trigger ? trigger.getAttribute("aria-label") : null,
+      dialogRect,
+      surfaceRect,
+      bodyRect,
+      surfaceScrollWidth: surface ? surface.scrollWidth : null,
+      surfaceClientWidth: surface ? surface.clientWidth : null,
+      bodyScrollWidth: body ? body.scrollWidth : null,
+      bodyClientWidth: body ? body.clientWidth : null,
+      bodyScrollHeight: body ? body.scrollHeight : null,
+      bodyClientHeight: body ? body.clientHeight : null,
+      dialogBackground: dialogStyle ? dialogStyle.backgroundColor : "",
+      dialogColor: dialogStyle ? dialogStyle.color : "",
+      dialogBorderColor: dialogStyle ? dialogStyle.borderTopColor : "",
+      dialogRadius: dialogStyle ? dialogStyle.borderTopLeftRadius : "",
+      dialogShadow: dialogStyle ? dialogStyle.boxShadow : "",
+      surfaceRadius: surfaceStyle ? surfaceStyle.borderTopLeftRadius : "",
+      bodyOverflowY: bodyStyle ? bodyStyle.overflowY : "",
+      overflow,
+      viewport: { width: window.innerWidth, height: window.innerHeight },
+    };
+  }
+  async function prepareAverageDialog(profileName, scenarioName, width) {
+    await renderCardScenario(profileName || "halcyon-modern-dark", scenarioName || "runtime_ok", width || 390);
+    const trigger = card.shadowRoot.querySelector('[data-action="open-average"]');
+    if (!trigger) throw new Error("average trigger missing");
+    if (trigger.scrollIntoView) trigger.scrollIntoView({ block: "center", inline: "nearest" });
+    await frames();
+    trigger.focus();
+    await frames();
+    const rect = trigger.getBoundingClientRect();
+    return {
+      triggerPoint: {
+        x: rect.left + rect.width / 2,
+        y: rect.top + rect.height / 2,
+        width: rect.width,
+        height: rect.height,
+      },
+      trigger: averageDialogSnapshot(),
+      scrollHeight: document.documentElement.scrollHeight,
+      innerWidth: window.innerWidth,
+      innerHeight: window.innerHeight,
+    };
+  }
+  function readAverageDialog() {
+    return averageDialogSnapshot();
+  }
+  async function focusAverageTrigger() {
+    const trigger = card.shadowRoot.querySelector('[data-action="open-average"]');
+    if (!trigger) throw new Error("average trigger missing");
+    trigger.focus();
+    await frames();
+    return averageDialogSnapshot();
+  }
+  function getAverageDialogClosePoint() {
+    const closeEl = card.shadowRoot.querySelector("dialog.po-average-dialog [data-action='close-average']");
+    if (!closeEl) throw new Error("average dialog close button missing");
+    const r = closeEl.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  }
+  async function closeAverageDialogWithButton() {
+    const closeEl = card.shadowRoot.querySelector("dialog.po-average-dialog [data-action='close-average']");
+    if (!closeEl) throw new Error("average dialog close button missing");
+    closeEl.click();
+    await frames();
+    await frames();
+    return averageDialogSnapshot();
+  }
+
   window.__PO_TEST_HOOK__ = {
     prepareDisclosure,
+    prepareAverageDialog,
+    readAverageDialog,
+    focusAverageTrigger,
+    getAverageDialogClosePoint,
+    closeAverageDialogWithButton,
     readDisclosure,
     clickDisclosure,
     readReducedMotionRule,
@@ -3778,6 +3984,82 @@ def _screenshot_specs_315() -> dict[str, dict]:
     }
 
 
+def _screenshot_specs_320() -> dict[str, dict]:
+    return {
+        "power-outages-3.2.0-availability-halcyon-dark.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 640,
+            "isolateSelector": ".po-availability-section",
+            "viewport": (780, 320),
+            "full": True,
+        },
+        "power-outages-3.2.0-availability-halcyon-light.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-light",
+            "scenario": "runtime_ok",
+            "width": 640,
+            "isolateSelector": ".po-availability-section",
+            "viewport": (780, 320),
+            "full": True,
+        },
+        "power-outages-3.2.0-availability-hover.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 640,
+            "isolateSelector": ".po-availability-section",
+            "hoverPeriod": "month",
+            "hoverTarget": "ring",
+            "viewport": (780, 320),
+            "full": True,
+        },
+        "power-outages-3.2.0-average-tile.png": {
+            "kind": "card",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 640,
+            "isolateSelector": ".po-stats-section",
+            "onlyStat": "average",
+            "keepStatGrid": True,
+            "viewport": (780, 230),
+            "full": True,
+        },
+        "power-outages-3.2.0-average-dialog.png": {
+            "kind": "average-dialog",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 760,
+            "viewport": (900, 820),
+        },
+        "power-outages-3.2.0-average-dialog-mobile.png": {
+            "kind": "average-dialog",
+            "profile": "halcyon-modern-dark",
+            "scenario": "runtime_ok",
+            "width": 360,
+            "padding": "12px 12px",
+            "viewport": (390, 844),
+        },
+        "power-outages-3.2.0-ha-default-dark.png": {
+            "kind": "card",
+            "profile": "ha-default-dark",
+            "scenario": "runtime_ok",
+            "width": 760,
+            "viewport": (860, 1500),
+            "full": True,
+        },
+        "power-outages-3.2.0-ha-default-light.png": {
+            "kind": "card",
+            "profile": "ha-default-light",
+            "scenario": "runtime_ok",
+            "width": 760,
+            "viewport": (860, 1500),
+            "full": True,
+        },
+    }
+
+
 def _pointer_move(client, x: float, y: float) -> None:
     client.call(
         "WebDriver:PerformActions",
@@ -3795,6 +4077,50 @@ def _pointer_move(client, x: float, y: float) -> None:
                             "y": y,
                             "origin": "viewport",
                         }
+                    ],
+                }
+            ]
+        },
+    )
+
+
+def _pointer_click(client, x: float, y: float) -> None:
+    client.call(
+        "WebDriver:PerformActions",
+        {
+            "actions": [
+                {
+                    "type": "pointer",
+                    "id": "po-pointer",
+                    "parameters": {"pointerType": "mouse"},
+                    "actions": [
+                        {
+                            "type": "pointerMove",
+                            "duration": 0,
+                            "x": float(x),
+                            "y": float(y),
+                            "origin": "viewport",
+                        },
+                        {"type": "pointerDown", "button": 0},
+                        {"type": "pointerUp", "button": 0},
+                    ],
+                }
+            ]
+        },
+    )
+
+
+def _press_key(client, key: str) -> None:
+    client.call(
+        "WebDriver:PerformActions",
+        {
+            "actions": [
+                {
+                    "type": "key",
+                    "id": "po-keyboard",
+                    "actions": [
+                        {"type": "keyDown", "value": key},
+                        {"type": "keyUp", "value": key},
                     ],
                 }
             ]
@@ -3823,8 +4149,11 @@ def _availability_probe_view(snapshot: dict) -> dict:
                     "trackStroke",
                     "arcWidth",
                     "radius",
+                    "opacity",
                     "ringColorVar",
+                    "ringHighlightVar",
                     "ringInkVar",
+                    "ringInkActiveVar",
                     "hasArc",
                 )
             }
@@ -3840,6 +4169,7 @@ def _availability_probe_view(snapshot: dict) -> dict:
                     "captionColor",
                     "captionText",
                     "tabIndex",
+                    "opacity",
                     "outlineStyle",
                     "outlineWidth",
                     "outlineColor",
@@ -3847,6 +4177,7 @@ def _availability_probe_view(snapshot: dict) -> dict:
                     "focused",
                     "focusVisible",
                     "ringColorVar",
+                    "ringHighlightVar",
                     "ringInkVar",
                     "ringInkActiveVar",
                 )
@@ -4112,6 +4443,82 @@ def _exercise_availability_interactions(client) -> list[dict]:
     return results
 
 
+def _exercise_average_dialog(client) -> list[dict]:
+    results = []
+    targets = [(profile, width, "runtime_ok") for profile in KEY_PROFILES for width in (390, 1440)]
+    targets.extend(
+        [
+            ("halcyon-modern-dark", 390, "empty_history"),
+            ("halcyon-modern-dark", 390, "active_outage"),
+        ]
+    )
+    for profile, width, scenario in targets:
+        label = f"{profile}:{width}:{scenario}"
+        try:
+            viewport_width = 390 if width <= 430 else 1500
+            viewport_height = 844 if width <= 430 else 1100
+            client.call(
+                "WebDriver:SetWindowRect",
+                {"width": viewport_width, "height": viewport_height},
+            )
+            prepared = _execute_async_hook(
+                client, "prepareAverageDialog", [profile, scenario, width]
+            )
+            point = prepared["triggerPoint"]
+            _pointer_click(client, point["x"], point["y"])
+            _wait_browser_frames(client)
+            _wait_browser_frames(client)
+            time.sleep(0.08)
+            open_by_pointer = _execute_async_hook(client, "readAverageDialog", [])
+            _press_key(client, "\ue004")
+            _wait_browser_frames(client)
+            after_tab = _execute_async_hook(client, "readAverageDialog", [])
+            close_point = _execute_async_hook(client, "getAverageDialogClosePoint", [])
+            _pointer_click(client, close_point["x"], close_point["y"])
+            _wait_browser_frames(client)
+            _wait_browser_frames(client)
+            time.sleep(0.08)
+            closed_by_button = _execute_async_hook(client, "readAverageDialog", [])
+            _execute_async_hook(client, "focusAverageTrigger", [])
+            _press_key(client, "\ue007")
+            _wait_browser_frames(client)
+            _wait_browser_frames(client)
+            time.sleep(0.08)
+            open_by_keyboard = _execute_async_hook(client, "readAverageDialog", [])
+            _press_key(client, "\ue00c")
+            _wait_browser_frames(client)
+            _wait_browser_frames(client)
+            time.sleep(0.08)
+            closed_by_escape = _execute_async_hook(client, "readAverageDialog", [])
+            results.append(
+                {
+                    "profile": profile,
+                    "width": width,
+                    "scenario": scenario,
+                    "prepared": prepared,
+                    "openByPointer": open_by_pointer,
+                    "afterTab": after_tab,
+                    "closedByButton": closed_by_button,
+                    "openByKeyboard": open_by_keyboard,
+                    "closedByEscape": closed_by_escape,
+                }
+            )
+        except Exception as exc:
+            results.append(
+                {
+                    "profile": profile,
+                    "width": width,
+                    "scenario": scenario,
+                    "error": f"{label}: {exc}",
+                }
+            )
+    try:
+        client.call("WebDriver:SetWindowRect", {"width": 1500, "height": 1200})
+    except Exception:
+        pass
+    return results
+
+
 def run_browser_suite(
     capture_dir: pathlib.Path | None = None,
     run_options: dict | None = None,
@@ -4232,6 +4639,10 @@ def run_browser_suite(
                 metrics["availabilityInteractions"] = _exercise_availability_interactions(client)
             except Exception as exc:
                 metrics["availabilityInteractions"] = {"error": str(exc)}
+            try:
+                metrics["averageDialog"] = _exercise_average_dialog(client)
+            except Exception as exc:
+                metrics["averageDialog"] = {"error": str(exc)}
             try:
                 metrics["clock"] = _exercise_clock(client)
             except Exception as exc:
@@ -5903,6 +6314,7 @@ def test_required_documentation_screenshots_exist_and_are_real_png(browser_metri
         **_screenshot_specs_313(),
         **_screenshot_specs_314(),
         **_screenshot_specs_315(),
+        **_screenshot_specs_320(),
         "power-outages-3.1.2-history-after-refresh.png": {},
     }:
         path = images / filename
@@ -5954,6 +6366,10 @@ def test_required_documentation_screenshots_exist_and_are_real_png(browser_metri
             "power-outages-3.1.5-last.png",
             "power-outages-3.1.5-average-chart.png",
             "power-outages-3.1.5-total.png",
+            "power-outages-3.2.0-availability-halcyon-dark.png",
+            "power-outages-3.2.0-availability-halcyon-light.png",
+            "power-outages-3.2.0-availability-hover.png",
+            "power-outages-3.2.0-average-tile.png",
         }
         if filename in {
             "power-outages-3.1.2-history-icon.png",
@@ -5988,9 +6404,9 @@ def targeted_browser_metrics() -> dict:
                 "mode": "targeted",
                 "profiles": list(KEY_PROFILES),
                 "scenarios": ["runtime_ok", "active_outage"],
-                "widths": [390, 1440],
+                "widths": [360, 390, 430, 768, 1024, 1440],
             },
-            screenshot_specs=_screenshot_specs_315(),
+            screenshot_specs=_screenshot_specs_320(),
         )
     finally:
         pytest_socket.disable_socket(allow_unix_socket=True)
@@ -6002,18 +6418,19 @@ def targeted_browser_metrics() -> dict:
     return metrics
 
 
-def test_315_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: dict) -> None:
+def test_320_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: dict) -> None:
     metrics = targeted_browser_metrics
     assert "fatal" not in metrics, metrics.get("fatal")
     assert metrics.get("errors") == [], metrics.get("errors")
     records = metrics["records"]
-    assert len(records) == len(KEY_PROFILES) * 2 * 2
+    targeted_widths = (360, 390, 430, 768, 1024, 1440)
+    assert len(records) == len(KEY_PROFILES) * 2 * len(targeted_widths)
     seen = {(item["profile"], item["scenario"], item["width"]) for item in records}
     assert seen == {
         (profile, scenario, width)
         for profile in KEY_PROFILES
         for scenario in ("runtime_ok", "active_outage")
-        for width in (390, 1440)
+        for width in targeted_widths
     }
     profiles = json.loads(PROFILES_FILE.read_text(encoding="utf-8"))["profiles"]
     period_labels = _expected_period_labels()
@@ -6768,10 +7185,11 @@ def test_315_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
         check(
             len(body_pad) == 4
             and abs(body_pad[0] - 10) <= 0.15
-            and abs(body_pad[2] - 5) <= 0.15
+            and abs(body_pad[2] - 10) <= 0.15
+            and abs(body_pad[0] - body_pad[2]) <= 0.15
             and abs(body_pad[1] - expected_pad_inline) <= 0.15
             and abs(body_pad[3] - expected_pad_inline) <= 0.15,
-            f"availability body padding {body_pad} expected 10/{expected_pad_inline}/5/{expected_pad_inline} (optically balanced bottom token)",
+            f"availability body padding {body_pad} expected symmetric 10/{expected_pad_inline}/10/{expected_pad_inline} Halcyon tokens",
         )
         check(
             availability["bodyStyle"].get("display") == "grid"
@@ -6985,48 +7403,58 @@ def test_315_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
         value_colors = [item["valueColor"] for item in items]
         parsed_arcs = [_parse_color(color) for color in ring_colors]
         parsed_tracks = [_parse_color(color) for color in track_colors]
+
+        def _same_rgba(colors: list, alpha_tolerance: float = 0.01) -> bool:
+            return (
+                all(color is not None for color in colors)
+                and max(color[0] for color in colors) - min(color[0] for color in colors) <= 1.5
+                and max(color[1] for color in colors) - min(color[1] for color in colors) <= 1.5
+                and max(color[2] for color in colors) - min(color[2] for color in colors) <= 1.5
+                and max(color[3] for color in colors) - min(color[3] for color in colors)
+                <= alpha_tolerance
+            )
+
         check(
-            all(color is not None for color in parsed_arcs)
-            and max(color[0] for color in parsed_arcs) - min(color[0] for color in parsed_arcs)
-            <= 1.5
-            and max(color[1] for color in parsed_arcs) - min(color[1] for color in parsed_arcs)
-            <= 1.5
-            and max(color[2] for color in parsed_arcs) - min(color[2] for color in parsed_arcs)
-            <= 1.5
-            and parsed_arcs[0][3] > parsed_arcs[1][3] > parsed_arcs[2][3]
-            and parsed_arcs[0][3] <= 0.93
-            and parsed_arcs[2][3] >= 0.5,
-            f"ring arcs must share one base hue with inner>middle>outer intensity: {ring_colors}",
+            _same_rgba(parsed_arcs)
+            and parsed_arcs[0][3] > 0.95
+            and all(ring["opacity"] == "1" for ring in rings),
+            f"all ring arcs must use the exact same shared accent colour: {ring_colors}",
         )
         check(
-            all(color is not None for color in parsed_tracks)
-            and max(color[0] for color in parsed_tracks) - min(color[0] for color in parsed_tracks)
-            <= 1.5
-            and max(color[1] for color in parsed_tracks) - min(color[1] for color in parsed_tracks)
-            <= 1.5
-            and max(color[2] for color in parsed_tracks) - min(color[2] for color in parsed_tracks)
-            <= 1.5
-            and parsed_tracks[0][3] > parsed_tracks[1][3] > parsed_tracks[2][3]
-            and all(color[3] < 0.35 for color in parsed_tracks),
-            f"ring tracks must share one base hue with inner>middle>outer intensity: {track_colors}",
+            _same_rgba(parsed_tracks)
+            and 0.08 <= parsed_tracks[0][3] <= 0.3
+            and len(set(track_colors)) == 1,
+            f"all ring tracks must use the exact same shared accent tone: {track_colors}",
         )
         check(
-            len(set(value_colors)) == 3
+            len(set(value_colors)) == 1
             and all(item["valueColor"] == item["numberColor"] for item in items),
-            f"legend value colours are not distinct/matched: {value_colors}",
+            f"legend value colours must share one common accent-derived colour: {value_colors}",
+        )
+        highlight_vars = {ring["ringHighlightVar"] for ring in rings}
+        check(
+            len(highlight_vars) == 1
+            and next(iter(highlight_vars))
+            and "color-mix" in next(iter(highlight_vars))
+            and "80%" in next(iter(highlight_vars)),
+            f"all rings must share one lighter highlight token: {highlight_vars}",
         )
         for item, ring in zip(items, rings, strict=True):
             check(
                 item["ringColorVar"] == ring["ringColorVar"]
+                and item["ringHighlightVar"] == ring["ringHighlightVar"]
                 and item["ringInkVar"] == ring["ringInkVar"]
+                and item["ringInkActiveVar"] == ring["ringInkActiveVar"]
                 and item["ringColorVar"]
+                and item["ringInkVar"]
                 and item["ringInkActiveVar"],
-                f"period colour token not shared by ring and legend {item['period']}: {item['ringColorVar']!r}/{ring['ringColorVar']!r}",
+                f"period colour token not shared identically by ring and legend {item['period']}: {item['ringColorVar']!r}/{ring['ringColorVar']!r}",
             )
         check(
-            [ring["arcMixVar"] for ring in rings] == ["92%", "72%", "52%"]
-            and [ring["trackMixVar"] for ring in rings] == ["18%", "13%", "9%"],
-            f"ring intensity tokens do not follow the inner>middle>outer ladder: {[ring['arcMixVar'] for ring in rings]}/{[ring['trackMixVar'] for ring in rings]}",
+            len({item["ringInkVar"] for item in items}) == 1
+            and len({item["ringInkActiveVar"] for item in items}) == 1
+            and item["ringInkActiveVar"] != item["ringInkVar"],
+            "legend base/active ink must be common across periods and the active mix distinct",
         )
         value_sizes = [item["valueFontSize"] for item in items]
         value_weights = [item["valueFontWeight"] for item in items]
@@ -7086,8 +7514,9 @@ def test_315_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
                 top_gap >= body_pad[0] - 0.5
                 and bottom_gap >= body_pad[2] - 0.5
                 and bottom_gap <= top_gap + 0.5
-                and abs(body_pad[0] - body_pad[2] * 2) <= 0.15,
-                f"availability legend must stay clear of the bottom edge with the optically reduced Halcyon bottom token: top_gap={top_gap} bottom_gap={bottom_gap} body_pad={body_pad} legend={legend_rect} body={body_rect}",
+                and abs(top_gap - bottom_gap) <= 3.5
+                and abs(body_pad[0] - body_pad[2]) <= 0.15,
+                f"availability legend must stay visually balanced inside symmetric Halcyon body padding: top_gap={top_gap} bottom_gap={bottom_gap} body_pad={body_pad} legend={legend_rect} body={body_rect}",
             )
             check(
                 first_item_rect["top"] - body_rect["top"] >= body_pad[0] - 0.5
@@ -7493,8 +7922,20 @@ def test_315_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
                 and layout["lastTimesRect"]["bottom"] <= layout["lastSubRect"]["top"] + 1.0,
                 f"finished Last tile must render date, one-line start · end and duration below: {layout['lastStartRect']}/{layout['lastSepRect']}/{layout['lastEndRect']}/{layout['lastDateRect']}/{layout['lastTimesRect']}/{layout['lastSubRect']}",
             )
-        # Average chart: Halcyon SensorCard construction with time-only values derived from six completed events.
+        # Average chart: Halcyon SensorCard construction clipped to the tile bottom/radius.
         average_chart = layout["averageChart"]
+        check(
+            layout["averageTag"] == "button"
+            and layout["averageType"] == "button"
+            and layout["averageAction"] == "open-average"
+            and layout["averageHasPopup"] == "dialog"
+            and layout["averageControls"] == "po-average-dialog"
+            and layout["averageAriaLabel"] is not None
+            and "00:19:53" in layout["averageAriaLabel"]
+            and "otwórz historię zmian" in layout["averageAriaLabel"]
+            and layout["averageCellPointer"] == "pointer",
+            f"average tile must be a keyboard-operable dialog trigger: tag={layout['averageTag']} type={layout['averageType']} action={layout['averageAction']} aria={layout['averageAriaLabel']!r}",
+        )
         check(
             layout["averageState"] == "ok"
             and layout["averagePoints"] == "6"
@@ -7540,19 +7981,24 @@ def test_315_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
             and max(abs(line_color[i] - area_color[i]) for i in range(3)) <= 1.5,
             f"average chart line/area must use the Halcyon accent with a 2px rounded line and faint 18% area: line={average_chart['lineStroke']}/{average_chart['lineWidth']}/{average_chart['lineCap']}/{average_chart['lineJoin']} area={average_chart['areaFill']}",
         )
+        cell_rect = average_chart["cellRect"]
         check(
             average_chart["rect"] is not None
             and average_chart["latestRect"] is not None
+            and cell_rect is not None
+            and average_chart["position"] == "absolute"
+            and average_chart["overflow"] == "hidden"
+            and average_chart["pointerEvents"] == "none"
+            and layout["averageCellOverflow"] == "hidden"
+            and layout["averageCellRadius"] not in ("", "0px")
             and average_chart["rect"]["top"] >= average_cell["headRect"]["bottom"] + 1.0
             and average_chart["latestRect"]["bottom"] <= average_chart["rect"]["top"] + 1.5
             and average_chart["rect"]["height"] >= 21.0
-            and average_chart["rect"]["bottom"]
-            <= average_cell["rect"]["bottom"] - average_cell["paddingBottom"] + 1.5
-            and average_chart["rect"]["left"]
-            >= average_cell["rect"]["left"] + average_cell["paddingLeft"] - 1.0
-            and average_chart["rect"]["right"]
-            <= average_cell["rect"]["right"] - average_cell["paddingRight"] + 1.0,
-            f"average chart/latest value overlaps header or escapes padding: latest={average_chart['latestRect']} chart={average_chart['rect']} head={average_cell['headRect']} cell={average_cell['rect']}",
+            and abs(average_chart["rect"]["bottom"] - cell_rect["bottom"]) <= 1.2
+            and abs(average_chart["rect"]["left"] - cell_rect["left"]) <= 1.2
+            and abs(average_chart["rect"]["right"] - cell_rect["right"]) <= 1.2
+            and average_chart["rect"]["top"] >= cell_rect["top"] - 1.0,
+            f"average chart must be an absolute bottom layer clipped by the tile shape/radius without escaping: latest={average_chart['latestRect']} chart={average_chart['rect']} head={average_cell['headRect']} cell={cell_rect} style={ {k: average_chart[k] for k in ('position', 'overflow', 'pointerEvents')} } clip={layout['averageCellOverflow']}/{layout['averageCellRadius']}",
         )
         expected_total = (
             ("7", "(02:41:59)") if rec["scenario"] == "active_outage" else ("6", "(01:41:59)")
@@ -7834,7 +8280,7 @@ def test_315_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
     assert edited_reload["disclosure"]["rows"] == 6
     assert edited_reload["savedConfig"]["title"] == "Awarie zasilania (edycja)"
 
-    # 3.1.3 availability interactions: real pointer hover both directions and keyboard focus.
+    # 3.2.0 availability interactions: one shared accent, lighter hover/focus and muted peers.
     interactions = metrics.get("availabilityInteractions") or []
     assert isinstance(interactions, list) and len(interactions) == len(KEY_PROFILES) * 2, (
         interactions
@@ -7851,32 +8297,41 @@ def test_315_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
         initial_track_colors = {}
         for period in ("today", "month", "year"):
             assert initial_rings[period]["ringColorVar"] == initial_items[period]["ringColorVar"]
+            assert (
+                initial_rings[period]["ringHighlightVar"]
+                == initial_items[period]["ringHighlightVar"]
+                and initial_rings[period]["ringHighlightVar"]
+            )
+            assert initial_rings[period]["opacity"] == "1"
             initial_arc = _parse_color(initial_rings[period]["arcStroke"])
             initial_track = _parse_color(initial_rings[period]["trackStroke"])
-            assert initial_arc is not None and 0.45 <= initial_arc[3] <= 0.95, (
+            assert initial_arc is not None and initial_arc[3] > 0.95, (
                 label,
                 period,
                 initial_arc,
             )
-            assert initial_track is not None and initial_track[3] < 0.35, (
+            assert initial_track is not None and 0.08 <= initial_track[3] <= 0.3, (
                 label,
                 period,
                 initial_track,
             )
             initial_arc_colors[period] = initial_arc
             initial_track_colors[period] = initial_track
-        arc_ladder = [initial_arc_colors[period][3] for period in ("today", "month", "year")]
-        track_ladder = [initial_track_colors[period][3] for period in ("today", "month", "year")]
-        assert arc_ladder[0] > arc_ladder[1] > arc_ladder[2], (label, "arc intensity", arc_ladder)
-        assert track_ladder[0] > track_ladder[1] > track_ladder[2], (
+        # Every period starts with the exact same shared accent and track tone.
+        assert len({initial_rings[period]["arcStroke"] for period in initial_rings}) == 1, (
             label,
-            "track intensity",
-            track_ladder,
+            "all base ring strokes must be identical",
+            initial_arc_colors,
         )
-        for colors in (initial_arc_colors, initial_track_colors):
-            for channel in range(3):
-                values = [colors[period][channel] for period in ("today", "month", "year")]
-                assert max(values) - min(values) <= 1.5, (label, "shared base hue", colors)
+        assert len({initial_rings[period]["trackStroke"] for period in initial_rings}) == 1, (
+            label,
+            "all base ring tracks must be identical",
+            initial_track_colors,
+        )
+        assert len({initial_items[period]["valueColor"] for period in initial_items}) == 1, (
+            label,
+            "all base legend values must share one colour",
+        )
         assert len(combo["hovers"]) == 6
         assert len(combo["focus"]) == 3
         for hover in combo["hovers"]:
@@ -7886,12 +8341,21 @@ def test_315_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
             rings = {ring["period"]: ring for ring in snapshot["rings"]}
             items = {item["period"]: item for item in snapshot["items"]}
             active_arc = _parse_color(rings[period]["arcStroke"])
+            base_arc = initial_arc_colors[period]
             active_track = _parse_color(rings[period]["trackStroke"])
             assert active_arc is not None and active_arc[3] > 0.95, (
                 f"{label} {period} via {target}: ring not highlighted {rings[period]['arcStroke']}"
             )
+            assert all(active_arc[i] >= base_arc[i] - 0.5 for i in range(3)) and any(
+                active_arc[i] > base_arc[i] + 1 for i in range(3)
+            ), (
+                f"{label} {period} via {target}: highlight must be a lighter variant of the same accent: base={base_arc} active={active_arc}",
+            )
             assert active_track is not None and active_track[3] > initial_track_colors[period][3], (
                 f"{label} {period} via {target}: ring track not highlighted"
+            )
+            assert rings[period]["opacity"] == "1", (
+                f"{label} {period} via {target}: highlighted ring opacity {rings[period]['opacity']}"
             )
             assert items[period]["valueColor"] != initial_items[period]["valueColor"], (
                 f"{label} {period} via {target}: legend value not highlighted"
@@ -7904,11 +8368,14 @@ def test_315_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
                 if other == period:
                     continue
                 other_arc = _parse_color(rings[other]["arcStroke"])
-                assert other_arc is not None and other_arc[3] < 0.95, (
-                    f"{label} {period}: non-active ring {other} not muted"
+                assert other_arc is not None and other_arc[3] > 0.95, (
+                    f"{label} {period}: non-active ring {other} changed base colour"
                 )
                 assert rings[other]["arcStroke"] == initial_rings[other]["arcStroke"], (
-                    f"{label} {period}: non-active ring {other} changed"
+                    f"{label} {period}: non-active ring {other} base colour changed"
+                )
+                assert float(rings[other]["opacity"]) < 0.9, (
+                    f"{label} {period}: non-active ring {other} not muted: {rings[other]['opacity']}"
                 )
                 assert items[other]["valueColor"] == initial_items[other]["valueColor"]
                 assert items[other]["captionColor"] == initial_items[other]["captionColor"]
@@ -7942,8 +8409,8 @@ def test_315_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
                 and _parse_color(focused["outlineColor"]) is not None
                 and _parse_color(focused["outlineColor"])[3] > 0.5
             ), f"{label} {period}: focus outline missing {focused}"
-            assert _parse_color(focus_rings[period]["arcStroke"])[3] > 0.95, (
-                f"{label} {period}: keyboard focus does not highlight its ring"
+            assert focus_rings[period]["opacity"] == "1", (
+                f"{label} {period}: keyboard focus does not highlight its ring opacity"
             )
             assert focus_items[period]["valueColor"] == next(
                 item["valueColor"] for item in ring_hover["items"] if item["period"] == period
@@ -8082,10 +8549,123 @@ def test_315_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
     assert reduced.get("hasRingReduceRule") is True
     assert reduced.get("hasAvailabilityReduceRule") is True
     assert reduced.get("hasRingMotionRule") is True
+    assert reduced.get("hasDialogReduceRule") is True
+    assert reduced.get("hasDialogMotionRule") is True
 
     screenshots = metrics.get("screenshots") or {}
     if screenshots:
-        assert set(screenshots) == set(_screenshot_specs_315())
+        assert set(screenshots) == set(_screenshot_specs_320())
         for filename, meta in screenshots.items():
             assert meta["bytes"] > 5000, f"screenshot too small {filename}"
     assert not failures, "\n".join(failures[:60])
+
+
+def test_320_average_dialog_history_interactions(targeted_browser_metrics: dict) -> None:
+    metrics = targeted_browser_metrics
+    results = metrics.get("averageDialog")
+    assert isinstance(results, list), results
+    expected = {(profile, width, "runtime_ok") for profile in KEY_PROFILES for width in (390, 1440)}
+    expected |= {
+        ("halcyon-modern-dark", 390, "empty_history"),
+        ("halcyon-modern-dark", 390, "active_outage"),
+    }
+    assert {(item["profile"], item["width"], item["scenario"]) for item in results} == expected
+    for combo in results:
+        label = f"average dialog {combo['profile']} {combo['width']}px {combo['scenario']}"
+        assert "error" not in combo, combo.get("error")
+        prepared = combo["prepared"]
+        assert prepared["trigger"]["open"] is False, f"{label}: dialog opened before click"
+        assert prepared["trigger"]["triggerTag"] == "button"
+        assert "otwórz historię zmian" in prepared["trigger"]["triggerAriaLabel"]
+        opened = combo["openByPointer"]
+        assert opened["present"] is True and opened["open"] is True, (
+            f"{label}: pointer click did not open dialog"
+        )
+        assert opened["role"] == "dialog" and opened["ariaModal"] == "true"
+        assert opened["labelledby"] == opened["titleId"] == "po-average-dialog-title"
+        assert opened["describedby"] == opened["descriptionId"] == "po-average-dialog-description"
+        assert opened["title"] == "Średnio"
+        assert "maksymalnie 5" in opened["description"]
+        assert opened["currentLabel"] == "Bieżąca średnia krocząca"
+        assert (
+            opened["closePresent"] is True
+            and opened["closeAriaLabel"] == "Zamknij historię średniej"
+        )
+        assert opened["activeInsideDialog"] is True and opened["closeFocused"] is True, (
+            f"{label}: focus not moved into dialog"
+        )
+        assert opened["dialogBackground"] not in ("", "rgba(0, 0, 0, 0)", "transparent")
+        assert opened["dialogColor"] not in ("", "rgba(0, 0, 0, 0)", "transparent")
+        assert opened["dialogBorderColor"] not in ("", "rgba(0, 0, 0, 0)", "transparent")
+        assert opened["dialogRadius"] not in ("", "0px") and opened["dialogShadow"] != "none"
+        assert opened["bodyOverflowY"] == "auto"
+        assert opened["overflow"] == [], (
+            f"{label}: dialog horizontal overflow {opened['overflow'][:3]}"
+        )
+        assert opened["surfaceScrollWidth"] <= opened["surfaceClientWidth"] + 1.5
+        assert opened["bodyScrollWidth"] <= opened["bodyClientWidth"] + 1.5
+        rect = opened["dialogRect"]
+        viewport = opened["viewport"]
+        assert rect is not None and rect["left"] >= -1.0 and rect["top"] >= -1.0, (
+            f"{label}: dialog outside viewport {rect}/{viewport}"
+        )
+        assert (
+            rect["right"] <= viewport["width"] + 1.0 and rect["bottom"] <= viewport["height"] + 1.0
+        ), f"{label}: dialog overflows viewport {rect}/{viewport}"
+        assert opened["surfaceRect"] is not None
+        assert abs(opened["surfaceRect"]["left"] - rect["left"]) <= 1.5
+        assert abs(opened["surfaceRect"]["right"] - rect["right"]) <= 1.5
+        after_tab = combo["afterTab"]
+        assert after_tab["open"] is True and after_tab["activeInsideDialog"] is True, (
+            f"{label}: Tab escaped native dialog"
+        )
+        closed = combo["closedByButton"]
+        assert closed["open"] is False and closed["present"] is True
+        assert closed["triggerFocused"] is True, (
+            f"{label}: closing with button did not restore focus"
+        )
+        keyboard_open = combo["openByKeyboard"]
+        assert keyboard_open["open"] is True and keyboard_open["title"] == "Średnio", (
+            f"{label}: Enter on average tile did not open dialog"
+        )
+        assert keyboard_open["activeInsideDialog"] is True
+        escaped = combo["closedByEscape"]
+        assert escaped["open"] is False and escaped["triggerFocused"] is True, (
+            f"{label}: Escape did not close dialog and restore trigger focus"
+        )
+        if combo["scenario"] == "runtime_ok":
+            assert opened["currentValue"] == "00:19:53"
+            assert opened["countText"] == "Liczba uwzględnionych zakończonych awarii: 6"
+            assert opened["windowText"] == "okno: maks. 5"
+            assert opened["sectionTitle"] == "Historia zmian"
+            assert opened["chartPresent"] is True and opened["chartRole"] == "img"
+            assert (
+                "6 zakończonych awarii" in opened["chartAriaLabel"]
+                and "00:19:53" in opened["chartAriaLabel"]
+            )
+            assert opened["svgViewBox"] == "0 0 100 40" and opened["preserveAspectRatio"] == "none"
+            assert opened["gridPresent"] is True
+            assert opened["linePath"].startswith("M0.00 ") and opened["linePath"].count(" L") == 5
+            assert opened["areaPath"] == opened["linePath"] + " L100 40 L0 40 Z"
+            assert opened["dotsPath"].count("h0.01") == 6
+            assert opened["lineWidth"] == "2px"
+            assert _parse_color(opened["lineStroke"]) is not None
+            assert _parse_color(opened["areaFill"])[3] < 0.3
+            assert len(opened["xLabels"]) == 3 and all(opened["xLabels"])
+            assert len(opened["yLabels"]) == 3 and all(opened["yLabels"])
+            assert len(opened["points"]) == 6
+            assert [point["index"] for point in opened["points"]] == ["1", "2", "3", "4", "5", "6"]
+            assert opened["points"][-1]["value"] == "00:19:53"
+            assert opened["points"][0]["value"] == "00:02:35"
+            assert "5 z 5" in opened["points"][-1]["sample"]
+            assert opened["emptyPresent"] is False
+        elif combo["scenario"] == "empty_history":
+            assert opened["currentValue"] == "—"
+            assert opened["countText"] == "Liczba uwzględnionych zakończonych awarii: 0"
+            assert opened["chartPresent"] is False and opened["emptyPresent"] is True
+            assert opened["points"] == [] and opened["linePath"] == "" and opened["areaPath"] == ""
+            assert "Brak zakończonych awarii w dostępnej historii." in opened["noteText"]
+        elif combo["scenario"] == "active_outage":
+            assert opened["countText"] == "Liczba uwzględnionych zakończonych awarii: 6"
+            assert opened["currentValue"] == "00:19:53"
+            assert len(opened["points"]) == 6

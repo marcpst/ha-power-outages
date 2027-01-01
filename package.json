@@ -1,6 +1,6 @@
 {
   "name": "ha-power-outages-card",
-  "version": "3.1.5",
+  "version": "3.2.0",
   "private": true,
   "description": "Power Outages Lovelace card for Home Assistant with visual runtime tile, unified availability and statistics panels, per-card visibility and order configuration, outage history and native Halcyon theming",
   "license": "MIT",

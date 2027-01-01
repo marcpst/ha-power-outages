@@ -1,7 +1,7 @@
 # Migrating from the legacy outage archive
 
 This short guide is for installations that used the earlier YAML/script outage solution. It
-maps that solution to the `power_outages` integration (current version **3.1.5**) and shows how
+maps that solution to the `power_outages` integration (current version **3.2.0**) and shows how
 to migrate without losing history or sending duplicate notifications. Examples use synthetic
 entity names; use your own entities in Home Assistant.
 
@@ -515,3 +515,58 @@ Home Assistant Companion `mobile_app_*` services; all other messages remain non-
   overflow/contrast and eleven new synthetic screenshots. The preserved full browser matrix
   (1,740 card renders, 24 editor layouts) and backend pytest suite run in CI; no backend file
   changed.
+
+## Changes in 3.2.0
+
+- **Frontend-only visual and interaction update.** No Python backend module, entity, service, event,
+  archive format, outage detection/return handling, `OutageManager`, uptime/downtime definition,
+  statistics calculation, rolling-average window calculation, runtime/SOC formula, notification
+  mechanism, migration, config entry version or stored user data changed; all 23 entities,
+  `entity_id`/`unique_id` values, units, services, events and configuration compatibility are
+  untouched. Nothing is deployed to production Home Assistant and the existing archive/history
+  data and uptime/downtime definitions are preserved.
+- **Availability spacing and one shared ring accent.** Removed
+  `--po-availability-pad-bottom: calc(var(--po-panel-pad-block) / 2)`. `.po-availability-body` now
+  uses symmetric `var(--po-panel-pad-block) var(--po-panel-pad-inline)` with no child offsets. The
+  per-period intensity variables (`--po-ring-arc-mix`, `--po-ring-track-mix`,
+  `--po-ring-glow-mix`) and period-specific ink mixes were removed: every `.po-ring-arc` uses the
+  same `--po-ring-color` (`--halcyon-accent` → `--primary-color` → `--accent-color` → local
+  fallback), every `.po-ring-track` uses one shared 18% accented tint and base legend values use
+  one shared accent-derived ink. Ring radii, order, stroke width, percentages, captions
+  (`.po-availability-caption`) and data are unchanged.
+- **Availability hover/focus.** Hovering a ring or its legend row, or keyboard-focusing a legend
+  row, sets the matching ring to full opacity and highlights it with `--po-ring-highlight`
+  (`color-mix(in srgb, var(--po-ring-color) 80%, white)`) and a stronger same-accent glow while
+  muting the other rings to 55% opacity; the matching legend value and caption also brighten. The
+  bidirectional `:has()` linking, keyboard `:focus-visible` outlines, reduced-motion transition
+  removal and high-contrast overrides remain; no cycle-dependent colour changes were added.
+- **Average preview clipping.** The Average tile remains a `.po-stat` tile with shared header and
+  `mdi:timer-outline`/title, but its preview chart is now an absolute bottom layer
+  (`left/right/bottom: 0`, `overflow: hidden`, `pointer-events: none`, z-index below text) inside
+  the rounded, `overflow: hidden` tile. The line and area fill are clipped by the tile shape like
+  the PowerWalker UPS temperature tile; no clip-path, masking, duplicated chart or overflow visible
+  escape remains.
+- **Average history dialog.** The Average tile is a native `<button type="button">` with
+  `aria-haspopup="dialog"`, `aria-controls="po-average-dialog"` and a localized accessible label.
+  It opens a native top-layer `<dialog>` inside the card shadow root (no external library) showing
+  the current rolling average, included outage count, a detailed `100×40` chart with value/time
+  axes and point markers, and a chronological list of each point's average and window sample count.
+  Data is derived only from the existing archive history in the card model: ongoing, missing and
+  invalid events stay excluded, chronological order and the five-event rolling window are
+  preserved, and `sensor.power_outages_average_duration` / model `averageSeconds` are unchanged. No
+  history is refetched when opening; empty and single-point histories show limited-data states
+  without fabricated points.
+- **Dialog accessibility and theme tokens.** Close button (`mdi:close`, autofocus), Escape close,
+  backdrop click, explicit Tab/Shift+Tab focus trap, focus restoration to the Average trigger,
+  `role="dialog"`, `aria-modal="true"`, `aria-labelledby`, `aria-describedby`, localized labels,
+  `--po-dialog-shadow`/`--po-scrim` Halcyon → Home Assistant → local token chains, responsive sizing
+  down to 360 px with scrollable body, subtle open motion under `prefers-reduced-motion: no-preference`,
+  reduced-motion removal, `prefers-contrast: more` and forced-colors rules. All other UI sections,
+  history disclosure, runtime tile, statistics, notifications, editor and configuration stay
+  unchanged.
+- **Tests and screenshots.** Node tests cover 1023 functional + 303 runtime assertions; the targeted
+  Firefox 3.2.0 matrix covers four themes × widths 360/390/430/768/1024/1440 px × normal/outage =
+  48 card renders, availability hover/focus probes, dialog open/Tab/close/Escape/focus interaction
+  flows, limited-history and active-outage dialog checks, reduced-motion rules, overflow/contrast
+  and 8 new synthetic screenshots. The preserved full browser matrix (1,740 card renders, 24
+  editor layouts) and backend pytest suite run in CI; no backend file changed.

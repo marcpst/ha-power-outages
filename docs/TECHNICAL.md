@@ -1,20 +1,20 @@
 # Power Outages — technical reference
 
-This reference describes Power Outages **3.1.5** for maintainers and advanced users. It covers the
+This reference describes Power Outages **3.2.0** for maintainers and advanced users. It covers the
 integration backend, the schema-3 battery runtime model, the 3.1 visual card/editor rebuild,
 per-card visibility and order configuration, notifications, Halcyon token integration,
-compatibility contracts and validation. Version 3.1.5 is a frontend-only visual refinement of
-3.1.4: the **Recent outages** header reuses the shared tile-head/icon-well/tile-name construction
-and its chevron points up when expanded and down when collapsed; all main tile gaps use one
-`--po-gap` Halcyon token; Availability gets optically balanced bottom padding and three rings in
-one `--po-ring-color` accent with inner-strongest intensity; **Last** uses `mdi:calendar-clock`
-and shows the real stored end time; **Average** becomes a Halcyon temperature-sensor-style
-rolling-average chart over completed history (`po-stat-average-chart`); and **Total** is one equal
-tile left-aligned in row two instead of spanning both columns. The persistent history header
-state, local runtime countdown, runtime/SOC formulas and all backend behavior remain unchanged.
-Backend modules, all 23 entities, detection/state machine, archive/history, uptime/downtime,
-statistics calculations, services, events, notifications, migrations and configuration
-compatibility are unchanged from 3.1.4 (and 3.0.0). The minimum supported Home Assistant version
+compatibility contracts and validation. Version 3.2.0 is a frontend-only visual and interaction
+update of 3.1.5: **Availability** uses symmetric body padding (`--po-panel-pad-block` /
+`--po-panel-pad-inline`) and all three rings stroke the exact same `--po-ring-color` accent while
+its hover/focus highlight is a lighter tint of that same accent and non-active rings are muted;
+the **Average** tile is a native `<button>` opening a native `<dialog>` history view with a
+detailed rolling-average chart (`po-stat-average-chart` in the tile preview), real event
+timestamps, point values and rolling-window sample counts; and its compact preview chart is an
+absolute bottom layer clipped by the rounded tile like the PowerWalker UPS temperature tile. The
+persistent history header state, local runtime countdown, runtime/SOC formulas and all backend
+behavior remain unchanged. Backend modules, all 23 entities, detection/state machine,
+archive/history, uptime/downtime, statistics calculations, services, events, notifications,
+migrations and configuration compatibility are unchanged from 3.1.5 (and 3.0.0). The minimum supported Home Assistant version
 is **2026.3** for local brand assets and the repository targets **2026.10+** in HACS metadata.
 
 ## What the integration does
@@ -200,24 +200,24 @@ It is followed by `.po-availability-body`, a `minmax(0, 1fr) var(--po-availabili
 grid of equal chart and legend halves. The decorative `.po-availability-divider` uses
 `--po-line-soft`, width `--po-availability-divider-width: max(1px, var(--po-border-width))` (so
 themes such as Halcyon Porcelain with zero `--halcyon-line-width` still show a 1 px hairline), an
-inset 6 px Halcyon-pad-scaled block margin and pill radius. The body uses Halcyon spacing tokens:
-top padding `--po-panel-pad-block` (10 px at default Halcyon pad), inline padding
-`--po-panel-pad-inline` (12 px, or 8 px at ≤390 px card width) and the optically lighter bottom
-token `--po-availability-pad-bottom: calc(var(--po-panel-pad-block) / 2)` so the ring SVG and
-legend sit visually balanced against the outer bottom edge without child offsets or arbitrary
-height changes. The decorative `.po-availability-chart` SVG is centered in
+inset 6 px Halcyon-pad-scaled block margin and pill radius. The body uses symmetric Halcyon spacing tokens:
+block padding `--po-panel-pad-block` (10 px at default Halcyon pad) and inline padding
+`--po-panel-pad-inline` (12 px, or 8 px at ≤390 px card width), with no bottom-padding override
+and no child offsets, so the ring SVG and legend sit visually balanced against both outer block
+edges without arbitrary height changes. The decorative `.po-availability-chart` SVG is centered in
 its half at `clamp(108px, 28cqw, 160px)` square (`viewBox="0 0 120 120"`, center 60,60,
 `aria-hidden="true"`, `focusable="false"`) with three independent `<g>` rings using radii **22**
 (today, inner), **36** (month, middle) and **50** (year, outer), 8-unit stroke width and balanced
 6-unit gaps. Each ring has a tinted track and a progress arc with `pathLength="100"`,
 `stroke-dasharray="100"`, `stroke-dashoffset = 100 - clamp(percent, 0, 100)`, rotated `-90°` around
 the shared center; partial arcs use round line caps, a full 100% arc uses butt caps
-(`po-ring-arc--full`), and 0%/unavailable periods render no arc. All three rings share one accent base
+(`po-ring-arc--full`), and 0%/unavailable periods render no arc. All three ring arcs use the exact same
 `--po-ring-color: var(--halcyon-accent, var(--primary-color, var(--accent-color, var(--po-ink))))`
-and differ only by the intensity ladder: inner today `--po-ring-arc-mix: 92%`,
-`--po-ring-track-mix: 18%`, `--po-ring-glow-mix: 28%`; middle month `72% / 13% / 22%`; outer year
-`52% / 9% / 16%`. Tracks and arcs are `color-mix(in srgb, var(--po-ring-color) var(--po-ring-*-mix),
-transparent)` and the glow uses the same base, so no independent period hue or arbitrary RGB/HEX is
+and all tracks use the same
+`--po-ring-track: color-mix(in srgb, var(--po-ring-color) 18%, transparent)`; there is no
+per-period arc mix, track mix or glow mix. Base legend values use one shared
+`--po-ring-ink: color-mix(in srgb, var(--po-ring-color) 56%, var(--po-ink-strong))` and captions use
+`--po-ink-muted`, so no period has an independent hue or intensity and no arbitrary RGB/HEX is
 introduced. Legend rows are a `role="list"` of three
 `.po-availability-item` entries (`role="listitem"`, `tabindex="0"`), each stacking only a smaller
 proportional tabular value (`clamp(var(--po-fs-l), 2.8cqw, var(--po-fs-xl))`) with its `%` unit
@@ -228,15 +228,16 @@ percentage via `period_outages: "{period} ({count})"`: `Dzisiaj (0 awarii)`, `St
 `outage_forms` singular/plural rules. The old separate period-label and count rows
 (`.po-availability-label`/`.po-availability-count`) are removed, so the period name appears exactly
 once. The legend is a flex column with a `clamp(10px, 2.8cqw, 16px)` × `--halcyon-gap` group gap;
-the body centres both columns vertically, the panel spacing tokens keep the first value clear of the
-header/body boundary and the optically reduced bottom token keeps the last row and ring clear of the
-bottom edge, and the three groups receive equal spacing without per-row offsets. Ring → legend and legend → ring highlighting is pure CSS via
-`:has()` on stable `.po-ring--<period>` / `.po-availability-item--<period>` classes and
-`data-period` keys: active arcs become full-opacity `--po-ring-color` with a stronger glow, active
-values use `--po-ring-ink-active`, active captions switch to `--po-ink-strong`, while inactive
-rings keep their own place in the intensity ladder. Legend rows expose `:focus-visible` 2 px `--po-focus` outlines and the same
-ring/value/caption highlight from the keyboard; no extra buttons or JavaScript interaction handlers
-are added. The old summaries, status dots and `.po-period` cells remain removed while the
+the body centres both columns vertically, symmetric block/inline padding keeps the first and last
+rows and the ring clear of every tile edge, and the three groups receive equal spacing without
+per-row offsets. Ring → legend and legend → ring highlighting is pure CSS via `:has()` on stable
+`.po-ring--<period>` / `.po-availability-item--<period>` classes and `data-period` keys: hovering a
+ring or legend row or keyboard-focusing a legend row keeps the active ring at full opacity and
+highlights it with `--po-ring-highlight: color-mix(in srgb, var(--po-ring-color) 80%, white)`, a
+same-accent glow (`color-mix(..., 52%)`), a 30% highlight track and `--po-ring-ink-active` legend
+value plus `--po-ink-strong` caption; the other rings drop to 55% opacity. Legend rows expose
+`:focus-visible` 2 px `--po-focus` outlines and the same ring/value/caption highlight from the
+keyboard; no extra buttons or JavaScript interaction handlers are added. The old summaries, status dots and `.po-period` cells remain removed while the
 availability values, periods, warning/error notes and data sources are unchanged.
 **Outage statistics** renders three independent tiles in an explicit CSS Grid:
 `.po-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--po-gap); }`.
@@ -266,20 +267,51 @@ with the existing ongoing badge and no end slot; an empty archive keeps its dash
 compact layout.
 
 **Average/Średnio** is a presentation-only rolling-average chart modeled on the Halcyon temperature
-SensorCard. `computeRollingAverageSeries(events, 5)` reads the existing archive history, excludes
-ongoing events (`status === "ongoing"` or missing `end`), missing/invalid timestamps and invalid
-durations, orders completed outages chronologically by start timestamp and computes for each point
-the arithmetic mean of the last at most five completed outages (using fewer available events at the
-start, rounded to whole seconds). `rollingAverageChartGeometry(values)` maps the series to the
-Halcyon `viewBox="0 0 100 40"` geometry: x spans 0–100, y spans 3–36 with a calm midline y=20 for
-equal values, `preserveAspectRatio="none"` and a `vector-effect="non-scaling-stroke"` line. The
-markup is `.po-stat-average-chartwrap` (`role="img"`, localized `aria-label` containing only
-formatted times/counts) with a compact `.po-stat-average-latest` value above the SVG
-`po-stat-average-chart`, `po-stat-average-area` at 18% `--po-accent` fill and `po-stat-average-line`
-at 2 px with round caps/joins. Fewer than two valid points render the existing
+SensorCard and extended with a native history dialog. `computeRollingAverageSeries(events, 5)`
+reads the existing archive history, excludes ongoing events (`status === "ongoing"` or missing
+`end`), missing/invalid timestamps and invalid durations, orders completed outages chronologically
+by start timestamp and computes for each point the arithmetic mean of the last at most five
+completed outages (using fewer available events at the start, rounded to whole seconds); each point
+also carries `startMs`, `endMs` and `durationSeconds` for real axis/timestamp labels.
+`rollingAverageDialogChartGeometry(values)` maps the series to the `viewBox="0 0 100 40"` geometry:
+x spans 0–100, y spans 6–34 with a calm midline y=20 for equal values, single points centred at
+x=50, `preserveAspectRatio="none"` and a `vector-effect="non-scaling-stroke"` line. The tile is a
+native `<button type="button" data-action="open-average" aria-haspopup="dialog"
+aria-controls="po-average-dialog">` with a localized accessible label, visually identical to the
+other statistics tiles. Its preview markup keeps `.po-stat-average-chartwrap` (`role="img"`,
+localized `aria-label` containing only formatted times/counts) with compact
+`.po-stat-average-latest` above the SVG `po-stat-average-chart` (`po-stat-average-area` at 18%
+`--po-accent`, `po-stat-average-line` 2 px round caps/joins). The preview SVG is an absolute bottom
+layer (`position: absolute; z-index: 0; left/right/bottom: 0; width: 100%; height: max(22px,
+min(46%, calc(100% - 82px))); overflow: hidden; pointer-events: none`) below text at z-index 1
+inside the rounded `overflow: hidden` `.po-stat` tile, so it is clipped by the tile shape like the
+PowerWalker UPS temperature tile; the old layered/flex `overflow: visible` chart wrapper was
+removed.
+
+`buildAverageDialogModel(chart, lang, timeZone)` derives the dialog content from the existing
+`averageChart` series without fetching anything: current `latestText`, `count`, up to five point
+rows (index, real date/time label, `HH:MM:SS` value and rolling-window sample text), real
+start/end time axis labels, value-axis labels, chart `geometry` (path, area, one `h0.01` marker per
+point) and localized `ariaLabel`. Empty or single-point history produces `limited: true` and an
+explicit limited-data message without fabricating points. A native `<dialog id="po-average-dialog"
+class="po-dialog po-average-dialog" role="dialog" aria-modal="true" aria-labelledby="..."
+aria-describedby="...">` is lazily appended as a sibling of `<ha-card>` in the card shadow root
+(top layer, no external library) with `renderAverageDialogMarkup`: header icon/title/description
+and close button (`data-action="close-average"`, `mdi:close`, autofocus), summary value/count
+badge, chart section with y-axis/value labels, SVG plot, x-axis time labels, limited-data note,
+and an ordered `.po-dialog-points` list. Clicking the tile or activating it with Enter/Space opens
+the dialog, stores the trigger, shows it modally and focuses the close button; `_onAverageDialogClick`
+closes on the close button or backdrop, native Escape closes, `_onAverageDialogKeydown` traps
+Tab/Shift+Tab inside focused controls, and `_onAverageDialogClosed` restores focus to the Average
+tile. Opening does not refetch history or mutate `model.events`. Dialog styling uses
+`--po-dialog-shadow` and `--po-scrim` Halcyon → HA → local fallbacks, `width: min(560px,
+calc(100vw - 24px))`, `max-height: min(calc(100dvh - 24px), 820px)`, a scrollable `.po-dialog-body`,
+chart height `clamp(112px, 22dvh, 164px)`, subtle `po-dialog-in` animation only under
+`prefers-reduced-motion: no-preference`, reduced-motion removal, `prefers-contrast: more` and
+`forced-colors` palette rules. Fewer than two valid points in the tile render the existing
 `.po-stat-average-empty` dash state with `stat_average_insufficient` (or `Brak danych` when history
-is unavailable) and no SVG line; no fabricated points are created. The chart is compiled with the
-view model (not on the runtime clock tick) and leaves the integration's `avg_seconds`,
+is unavailable) and no SVG line; no fabricated points are created. The chart/dialog are compiled
+with the view model (not on the runtime clock tick) and leave the integration's `avg_seconds`,
 `avg_hms`, `sensor.power_outages_average_duration` definition and the model's `averageSeconds` /
 `averageText` fields unchanged. **Total/Łącznie** keeps the localized all-outage count and total
 duration unchanged.
@@ -426,47 +458,52 @@ legends and controls remain unclipped at 360 px, and long entity IDs wrap. The a
 width clamps between 108 px and 160 px (`28cqw`) while preserving a 1:1 aspect ratio; it is
 centered horizontally and vertically in its half with body padding margins and never touches the
 divider or tile edges. Icon wells, the runtime horizontal separator (`--po-runtime-divider` derived
-from `--po-line-soft`/active ink), ring base/intensity/ink tokens (`--po-ring-color` from the
-Halcyon accent chain, `--po-ring-arc-mix`, `--po-ring-track-mix`, `--po-ring-glow-mix`,
-`--po-ring-ink`, `--po-ring-ink-active`), panel/divider separators
-(`--po-line-soft`), numeric/unit/label/count typography, compact captions and shared panel surfaces
-all come from the existing Halcyon → HA → local fallback token layer; no second theme layer or
-hard-coded colour was added. `prefers-reduced-motion: no-preference` adds the subtle ring
-`stroke-dashoffset`/stroke/filter transition and the value/label/count colour transitions (plus
-history/runtime chevron transitions); `reduce` removes them. `prefers-contrast: more` strengthens
-the intensity ladder (100% / 86% / 72% arcs, 30% / 24% / 18% tracks) without dropping the hierarchy
-and uses primary ink for labels/counts; forced-colors maps ring tracks to `CanvasText`, arcs to
-`Highlight` (no filter), divider to `CanvasText`, average chart line to `Highlight` and area to
-`CanvasText`, and availability/average text and focus to system colors; focus-visible outlines remain
-on the shared focus token.
+from `--po-line-soft`/active ink), shared ring tokens (`--po-ring-color` from the Halcyon accent
+chain, `--po-ring-highlight`, `--po-ring-track`, `--po-ring-glow`, `--po-ring-ink`,
+`--po-ring-ink-active`), dialog tokens (`--po-dialog-shadow`, `--po-scrim`), panel/divider
+separators (`--po-line-soft`), numeric/unit/label/count typography, compact captions and shared
+panel surfaces all come from the existing Halcyon → HA → local fallback token layer; no second
+theme layer or hard-coded colour was added. `prefers-reduced-motion: no-preference` adds the
+subtle ring `stroke-dashoffset`/stroke/filter transition, ring opacity and value/label/count colour
+transitions, history/runtime chevron transitions and the dialog open animation; `reduce` removes
+them. `prefers-contrast: more` raises the shared track to 30%, uses primary ink for ring values and
+captions without filters and strengthens the dialog chart line/dots; forced-colors maps ring tracks
+to `CanvasText`, arcs to `Highlight` (no filter), divider to `CanvasText`, average chart line to
+`Highlight`, area to `CanvasText`, dialog/close surfaces and text to system colors; focus-visible
+outlines remain on the shared focus token.
 
 ## Screenshots, testing and validation
 
 Documentation screenshots in `docs/images/` are real Firefox captures with synthetic data (no
-image scaling or editing). Version 3.1.5 adds eleven captures:
-`power-outages-3.1.5-desktop.png`, `power-outages-3.1.5-ha-default-dark.png`,
-`power-outages-3.1.5-history-header.png`, `power-outages-3.1.5-history-collapsed.png`,
-`power-outages-3.1.5-history-expanded.png`, `power-outages-3.1.5-availability.png`,
-`power-outages-3.1.5-availability-rings.png`, `power-outages-3.1.5-last.png`,
-`power-outages-3.1.5-average-chart.png`, `power-outages-3.1.5-total.png` and
-`power-outages-3.1.5-mobile.png`. The ten 3.1.4 captures (`power-outages-3.1.4-*`), eleven 3.1.3
-captures (`power-outages-3.1.3-*`), twelve 3.1.2 captures (`power-outages-3.1.2-*`), eight 3.1.1
-captures (`power-outages-3.1.1-*`), twelve 3.1.0 captures (`power-outages-3.1-*`) and earlier 3.0
-captures remain for historical reference.
+image scaling or editing). Version 3.2.0 adds eight captures:
+`power-outages-3.2.0-availability-halcyon-dark.png`,
+`power-outages-3.2.0-availability-halcyon-light.png`,
+`power-outages-3.2.0-availability-hover.png`, `power-outages-3.2.0-average-tile.png`,
+`power-outages-3.2.0-average-dialog.png`, `power-outages-3.2.0-average-dialog-mobile.png`,
+`power-outages-3.2.0-ha-default-dark.png` and `power-outages-3.2.0-ha-default-light.png`. The
+eleven 3.1.5 captures (`power-outages-3.1.5-*`), ten 3.1.4 captures (`power-outages-3.1.4-*`),
+eleven 3.1.3 captures (`power-outages-3.1.3-*`), twelve 3.1.2 captures (`power-outages-3.1.2-*`),
+eight 3.1.1 captures (`power-outages-3.1.1-*`), twelve 3.1.0 captures (`power-outages-3.1-*`) and
+earlier 3.0 captures remain for historical reference.
 Test tiers:
 
 - **Quick local:** `npm run check` (build, syntax, card validator, functional Node tests with
-  961 assertions, runtime Node tests with 303 assertions), targeted Firefox 3.1.5 visual test (four
-  key themes — Halcyon Modern Dark/Light and HA Default Dark/Light — × widths 390/1440 px ×
-  normal/outage states = 16 card renders, plus runtime disclosure
+  1023 assertions, runtime Node tests with 303 assertions), targeted Firefox 3.2.0 visual test (four
+  key themes — Halcyon Modern Dark/Light and HA Default Dark/Light — × widths 360/390/430/768/1024/1440
+  px × normal/outage states = 48 card renders, plus runtime disclosure
   keyboard/focus/animation/re-render checks, disclosure/reduced-motion checks, real interval/DOM
   identity/scroll/visibility/reconnect clock probe, real refresh/view-switch/two-instance history
-  persistence checks, and a real-pointer/keyboard availability interaction probe across the same
-  four themes × 390/1440 px: ring hover, legend hover in both directions and keyboard focus for each
-  period, including disabled-card isolation and reduced-motion/high-contrast rule checks), and
-  `python3 scripts/validate_distribution.py`; Python backend tests are required only when backend
-  files change. A release still runs the complete CI workflow (which executes the full Firefox
-  suite with 1,740 card renders and 24 editor layouts).
+  persistence checks, a real-pointer/keyboard availability interaction probe across the same four
+  themes × 390/1440 px (shared base ring colour, lighter same-accent hover/focus, muted peers,
+  bidirectional ring/legend linking, keyboard focus, disabled-card isolation and
+  reduced-motion/high-contrast rules), real-pointer/keyboard Average dialog interaction flows
+  across the four themes (plus limited-history and active-outage cases: four themes × 390/1440 px ×
+  runtime_ok = 8, one Halcyon Modern Dark 390 px empty_history case and one Halcyon Modern Dark 390
+  px active_outage case = 10 dialog flows: pointer open, Tab focus trap, close button, trigger
+  Enter open, Escape close and focus restoration), and `python3 scripts/validate_distribution.py`;
+  Python backend tests are required only when backend files change. A release still runs the
+  complete CI workflow (which executes the full Firefox suite with 1,740 card renders and 24 editor
+  layouts).
 - **Full CI (backend pytest + Node checks):** full `pytest` including Firefox visual suite when
   available, integration, permissions, migration, detection, archive, statistics, runtime schema,
   notifications, SOC dedup/persistence and accessibility checks. The preserved extended browser

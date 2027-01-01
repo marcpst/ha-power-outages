@@ -4,6 +4,75 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## 3.2.0 — 2027-01-01
+
+Frontend-only visual and interaction update of 3.1.5. No backend module, entity, archive, outage
+detection/state machine, uptime/downtime definition, statistics or rolling-average calculation,
+runtime or SOC formula, service, event, notification, migration or configuration contract changed.
+Nothing is deployed to production Home Assistant.
+
+### Added
+
+- **Average history dialog.** The **Average / Średnio** tile is now a native `<button>` with
+  `aria-haspopup="dialog"`, `aria-controls` and a localized accessible name. Clicking the tile or
+  activating it with Enter/Space opens a native top-layer `<dialog>` inside the card shadow root
+  with the title, current rolling average, number of completed outages included, a detailed
+  `100×40` chart with line, 18% area fill, grid, point markers and real value/time axes, and a
+  chronological list of each point's rolling average and rolling-window sample count. The dialog
+  uses only the existing archive history already available in the card view model; ongoing,
+  missing and invalid events are excluded, chronological order and the five-event rolling window are
+  preserved, and `sensor.power_outages_average_duration` is unchanged. Empty and single-event
+  histories show an honest limited-data state without synthetic points.
+- **Accessible responsive dialog behaviour.** Native close button (`mdi:close`), Escape close, Tab
+  focus trap, focus restoration to the Average tile, `role="dialog"`, `aria-modal`,
+  `aria-labelledby`, `aria-describedby`, localized labels, Halcyon/HA surface, border, radius,
+  shadow and scrim tokens, viewport fitting from 360 px upward, vertical body scrolling, reduced
+  motion, high contrast and forced-colors rules. No external library or backend data source was
+  added.
+
+### Changed
+
+- **Availability body spacing fixed at the source.** Removed the optically halved
+  `--po-availability-pad-bottom` token. `.po-availability-body` now uses symmetric
+  `--po-panel-pad-block` / `--po-panel-pad-inline` Halcyon tokens, keeping the ring, legend and
+  inset divider optically centred and clear of the bottom edge without child offsets.
+- **All rings share one exact accent colour.** The per-period mix variables were removed. Every
+  ring arc uses the same `--po-ring-color` Halcyon accent chain and every track uses one shared
+  accent tint; base legend values also share one accent-derived ink. Ring order, radii, stroke
+  width, values, captions and data are unchanged.
+- **Hover/focus uses a lighter variant of the same accent.** Hovering a ring or legend row, or
+  keyboard-focusing a legend row, highlights the matching ring with `--po-ring-highlight`
+  (`color-mix(in srgb, var(--po-ring-color) 80%, white)`), mutes the other rings to 55% opacity,
+  highlights the matching value/caption, and preserves bidirectional `:has()` linking and
+  `:focus-visible` outlines. Reduced-motion and high-contrast rules were updated for the unified
+  model.
+- **Average preview clipped to the tile shape.** The compact chart is now an absolute bottom layer
+  (`left/right/bottom: 0`, `overflow: hidden`, `pointer-events: none`) inside the rounded,
+  `overflow: hidden` statistics tile, with text on a higher stacking layer. The 2 px accent line and
+  18% area fill are clipped by the tile radius like the PowerWalker UPS temperature tile, without
+  fragments outside the tile or arbitrary masking.
+- **Preserved UI and contracts.** History disclosure, source/status tiles and Halcyon highlights,
+  runtime tile and local clock, Last and Total tiles, availability captions and uptime data,
+  notifications, editor, all 23 entities and IDs, services, events, migrations, `layout:` and legacy
+  runtime contracts remain unchanged. Styling stays on the existing Halcyon → Home Assistant →
+  local fallback token layer.
+
+### Tests and screenshots
+
+- Node: **1023** functional assertions + **303** runtime assertions; `npm run check`,
+  `scripts/validate_distribution.py`, `ruff check` and `ruff format --check` passed.
+- Targeted real Firefox 3.2.0 verification: Halcyon Modern Dark/Light and HA Default Dark/Light ×
+  widths 360/390/430/768/1024/1440 px × normal/outage = **48** card renders, real-pointer/keyboard
+  availability hover/focus probes, real-pointer and keyboard dialog open/close/Escape/Tab/focus
+  restoration checks, limited-history and active-outage dialog checks, overflow/contrast and
+  reduced-motion rule checks.
+- **8** new synthetic screenshots document Availability in Halcyon Dark/Light, ring hover, the
+  clipped Average tile, the Average dialog on desktop and mobile, and HA Default Dark/Light cards.
+- Frontend-only change; full browser matrix (23 profiles, 1,740 card renders, 24 editor layouts)
+  and Python backend pytest remain in CI; no backend file changed.
+
+[3.2.0]: https://github.com/marcpst/ha-power-outages/releases/tag/v3.2.0
+
 ## 3.1.5 — 2027-01-01
 
 Frontend-only visual refinement of 3.1.4. No backend module, entity, archive, outage detection/state

@@ -3,7 +3,7 @@
  * Home Assistant / local fallbacks. Battery runtime is configured per card and
  * calculated by the integration through the dedicated power_outages/runtime_calculate
  * WebSocket operation; this file never implements the runtime formula. */
-const CARD_VERSION = "3.1.5";
+const CARD_VERSION = "3.2.0";
 const CARD_TYPE = "power-outages-card";
 const EDITOR_TYPE = "power-outages-card-editor";
 const STYLE = "__PO_STYLES__";
@@ -132,6 +132,18 @@ const STRINGS = {
     stat_total: "Total",
     stat_average_insufficient: "Not enough completed outages to show a trend",
     stat_average_chart_aria: "Rolling average outage duration ({count} completed outages). Latest average: {latest}.",
+    stat_average_open_aria: "Average: {value} — open history of changes",
+    stat_average_dialog_description: "Rolling average of completed outage durations from up to the last {window} completed outages in chronological order.",
+    stat_average_dialog_current: "Current rolling average",
+    stat_average_dialog_included: "Completed outages included: {count}",
+    stat_average_dialog_points_title: "History of changes",
+    stat_average_dialog_points_aria: "Rolling average values over successive completed outages",
+    stat_average_dialog_chart_aria: "Rolling average history: {count} completed outages from {first} to {last}. Latest average: {latest}.",
+    stat_average_dialog_window: "window: max {window}",
+    stat_average_dialog_sample: "in rolling window: {count} of {window}",
+    stat_average_dialog_limited: "Limited history: {count} completed outage(s) available; a trend line needs at least {min} points.",
+    stat_average_dialog_no_data: "No completed outages in the available history.",
+    stat_average_dialog_close: "Close average history",
     outage_forms: [
       "outage",
       "outages"
@@ -319,6 +331,18 @@ const STRINGS = {
     stat_total: "Łącznie",
     stat_average_insufficient: "Za mało zakończonych awarii, aby pokazać trend",
     stat_average_chart_aria: "Średnia krocząca czasu trwania awarii ({count} zakończonych awarii). Ostatnia średnia: {latest}.",
+    stat_average_open_aria: "Średnio: {value} — otwórz historię zmian",
+    stat_average_dialog_description: "Średnia krocząca czasu trwania zakończonych awarii z maksymalnie {window} ostatnich zakończonych zdarzeń w kolejności chronologicznej.",
+    stat_average_dialog_current: "Bieżąca średnia krocząca",
+    stat_average_dialog_included: "Liczba uwzględnionych zakończonych awarii: {count}",
+    stat_average_dialog_points_title: "Historia zmian",
+    stat_average_dialog_points_aria: "Wartości średniej kroczącej po kolejnych zakończonych awariach",
+    stat_average_dialog_chart_aria: "Historia średniej kroczącej: {count} zakończonych awarii od {first} do {last}. Najnowsza średnia: {latest}.",
+    stat_average_dialog_window: "okno: maks. {window}",
+    stat_average_dialog_sample: "w oknie kroczącym: {count} z {window}",
+    stat_average_dialog_limited: "Ograniczona historia: dostępnych zakończonych awarii: {count}; wykres trendu wymaga co najmniej {min} punktów.",
+    stat_average_dialog_no_data: "Brak zakończonych awarii w dostępnej historii.",
+    stat_average_dialog_close: "Zamknij historię średniej",
     outage_forms: [
       "awaria",
       "awarie",
@@ -491,6 +515,7 @@ const MDI_ICONS = {
   "mdi:history": "M13.5,8H12V13L16.28,15.54L17,14.33L13.5,12.25V8M13,3A9,9 0 0,0 4,12H1L4.96,16.03L9,12H6A7,7 0 0,1 13,5A7,7 0 0,1 20,12A7,7 0 0,1 13,19C11.07,19 9.32,18.21 8.06,16.94L6.64,18.36C8.27,20 10.5,21 13,21A9,9 0 0,0 22,12A9,9 0 0,0 13,3",
   "mdi:calendar-clock": "M15,13H16.5V15.82L18.94,17.23L18.19,18.53L15,16.69V13M19,8H5V19H9.67C9.24,18.09 9,17.07 9,16A7,7 0 0,1 16,9C17.07,9 18.09,9.24 19,9.67V8M5,21C3.89,21 3,20.1 3,19V5C3,3.89 3.89,3 5,3H6V1H8V3H16V1H18V3H19A2,2 0 0,1 21,5V11.1C22.24,12.36 23,14.09 23,16A7,7 0 0,1 16,23C14.09,23 12.36,22.24 11.1,21H5M16,11.15A4.85,4.85 0 0,0 11.15,16C11.15,18.68 13.32,20.85 16,20.85A4.85,4.85 0 0,0 20.85,16C20.85,13.32 18.68,11.15 16,11.15Z",
   "mdi:chevron-down": "M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z",
+  "mdi:close": "M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z",
   "mdi:chart-donut": "M13,2.05V5.08C16.39,5.57 19,8.47 19,12C19,12.9 18.82,13.75 18.5,14.54L21.12,16.07C21.68,14.83 22,13.45 22,12C22,6.82 18.05,2.55 13,2.05M12,19A7,7 0 0,1 5,12C5,8.47 7.61,5.57 11,5.08V2.05C5.94,2.55 2,6.81 2,12A10,10 0 0,0 12,22C15.3,22 18.23,20.39 20.05,17.91L17.45,16.38C16.17,18 14.21,19 12,19Z",
   "mdi:timer-outline": "M12,20A7,7 0 0,1 5,13A7,7 0 0,1 12,6A7,7 0 0,1 19,13A7,7 0 0,1 12,20M19.03,7.39L20.45,5.97C20,5.46 19.55,5 19.04,4.56L17.62,6C16.07,4.74 14.12,4 12,4A9,9 0 0,0 3,13A9,9 0 0,0 12,22C17,22 21,17.97 21,13C21,10.88 20.26,8.93 19.03,7.39M11,14H13V8H11M15,1H9V3H15V1Z",
   "mdi:counter": "M4,4H20A2,2 0 0,1 22,6V18A2,2 0 0,1 20,20H4A2,2 0 0,1 2,18V6A2,2 0 0,1 4,4M4,6V18H11V6H4M20,18V6H18.76C19,6.54 18.95,7.07 18.95,7.13C18.88,7.8 18.41,8.5 18.24,8.75L15.91,11.3L19.23,11.28L19.24,12.5L14.04,12.47L14,11.47C14,11.47 17.05,8.24 17.2,7.95C17.34,7.67 17.91,6 16.5,6C15.27,6.05 15.41,7.3 15.41,7.3L13.87,7.31C13.87,7.31 13.88,6.65 14.25,6H13V18H15.58L15.57,17.14L16.54,17.13C16.54,17.13 17.45,16.97 17.46,16.08C17.5,15.08 16.65,15.08 16.5,15.08C16.37,15.08 15.43,15.13 15.43,15.95H13.91C13.91,15.95 13.95,13.89 16.5,13.89C19.1,13.89 18.96,15.91 18.96,15.91C18.96,15.91 19,17.16 17.85,17.63L18.37,18H20M8.92,16H7.42V10.2L5.62,10.76V9.53L8.76,8.41H8.92V16Z",
@@ -1505,6 +1530,9 @@ function computeRollingAverageSeries(events, windowSize = ROLLING_AVERAGE_WINDOW
       eventId: event.eventId,
       averageSeconds: Math.round(sample.reduce((sum, entry) => sum + entry.duration, 0) / sample.length),
       sampleCount: sample.length,
+      startMs: event.startMs,
+      endMs: event.endMs,
+      durationSeconds: event.duration,
     };
   });
 }
@@ -1524,6 +1552,99 @@ function rollingAverageChartGeometry(values) {
   ]);
   const path = points.map(([x, y], index) => `${index ? "L" : "M"}${x.toFixed(2)} ${y.toFixed(2)}`).join(" ");
   return { path, area: `${path} L100 40 L0 40 Z` };
+}
+
+function rollingAverageDialogChartGeometry(values) {
+  const empty = { path: "", area: "", dots: "", minSeconds: null, midSeconds: null, maxSeconds: null, flat: false, count: 0 };
+  if (!Array.isArray(values) || values.length === 0) return empty;
+  const nums = values.map((value) => Number(value));
+  if (!nums.every((value) => Number.isFinite(value))) return empty;
+  const lo = Math.min(...nums);
+  const hi = Math.max(...nums);
+  const span = hi - lo;
+  const flat = span < 0.000000001;
+  const coords = nums.map((value, index) => ({
+    x: nums.length === 1 ? 50 : (index / (nums.length - 1)) * 100,
+    y: flat ? 20 : 34 - ((value - lo) / span) * 28,
+  }));
+  const dots = coords.map(({ x, y }) => `M${x.toFixed(2)} ${y.toFixed(2)} h0.01`).join(" ");
+  const base = { minSeconds: lo, midSeconds: lo + span / 2, maxSeconds: hi, flat, count: nums.length };
+  if (nums.length === 1) return Object.assign({}, empty, base, { dots });
+  const path = coords.map(({ x, y }, index) => `${index ? "L" : "M"}${x.toFixed(2)} ${y.toFixed(2)}`).join(" ");
+  return Object.assign({}, base, { path, area: `${path} L100 40 L0 40 Z`, dots });
+}
+
+function buildAverageDialogModel(chart, lang, timeZone) {
+  const s = STRINGS[lang] || STRINGS.en;
+  const rawWindow = chart ? Number(chart.window) : NaN;
+  const windowSize = Number.isFinite(rawWindow) && rawWindow > 0 ? Math.round(rawWindow) : ROLLING_AVERAGE_WINDOW;
+  const rawPoints = chart && Array.isArray(chart.points) ? chart.points : [];
+  const points = rawPoints.map((point, index) => {
+    if (!point || typeof point !== "object") return null;
+    const averageSeconds = durationSeconds(point.averageSeconds);
+    if (averageSeconds === null) return null;
+    const endDate = toDate(point.endMs);
+    const dateText = endDate ? formatDate(point.endMs, lang, timeZone) : "";
+    const timeText = endDate ? formatClock(point.endMs, lang, timeZone) : "";
+    const label = [dateText, timeText].filter(Boolean).join(", ");
+    const sampleCount = numberOrNull(point.sampleCount);
+    return {
+      index: index + 1,
+      eventId: point.eventId ? String(point.eventId) : "",
+      averageSeconds,
+      valueText: formatHms(averageSeconds),
+      sampleCount: sampleCount === null ? null : Math.max(0, Math.round(sampleCount)),
+      endMs: point.endMs,
+      dateText,
+      timeText,
+      label,
+      stamp: [dateText, timeText].filter(Boolean).join(" "),
+    };
+  }).filter(Boolean);
+  const geometry = rollingAverageDialogChartGeometry(points.map((point) => point.averageSeconds));
+  const count = points.length;
+  const latestPoint = count ? points[count - 1] : null;
+  const latestText = latestPoint ? latestPoint.valueText : "—";
+  const limited = count < AVERAGE_CHART_MIN_POINTS;
+  let message = "";
+  if (count === 0) message = s.stat_average_dialog_no_data;
+  else if (limited) message = t(lang, "stat_average_dialog_limited", { count, min: AVERAGE_CHART_MIN_POINTS });
+  let xLabels = [];
+  if (count === 1) xLabels = [points[0].stamp];
+  else if (count === 2) xLabels = [points[0].stamp, points[1].stamp];
+  else if (count > 2) xLabels = [points[0].stamp, points[Math.floor((count - 1) / 2)].stamp, points[count - 1].stamp];
+  const yLabels = count === 0
+    ? []
+    : geometry.flat
+      ? [formatHms(geometry.maxSeconds)]
+      : [formatHms(geometry.maxSeconds), formatHms(geometry.midSeconds), formatHms(geometry.minSeconds)];
+  const firstLabel = count ? points[0].label : "";
+  const lastLabel = latestPoint ? latestPoint.label : "";
+  const ariaLabel = count
+    ? t(lang, "stat_average_dialog_chart_aria", {
+      count,
+      first: firstLabel || "—",
+      last: lastLabel || "—",
+      latest: latestText,
+    })
+    : "";
+  return {
+    window: windowSize,
+    count,
+    points: points.map((point) => Object.assign({}, point, {
+      sampleText: point.sampleCount === null
+        ? ""
+        : t(lang, "stat_average_dialog_sample", { count: point.sampleCount, window: windowSize }),
+    })),
+    latestText,
+    limited,
+    message,
+    minPoints: AVERAGE_CHART_MIN_POINTS,
+    geometry,
+    xLabels,
+    yLabels,
+    ariaLabel,
+  };
 }
 
 function readTimeZone(hass) {
@@ -1608,6 +1729,7 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
       stats: [],
       availability: { periods: [], notes: [] },
       history: { visible: false, rows: [], emptyText: "", moreText: "" },
+      averageDialog: null,
     });
   }
 
@@ -1866,6 +1988,10 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
     path: averageReady ? averageGeometry.path : "",
     area: averageReady ? averageGeometry.area : "",
   };
+  const averageDialog = buildAverageDialogModel(averageChart, lang, timeZone);
+  const averageAccessibleValue = averageSeries.length
+    ? formatHms(averageSeries[averageSeries.length - 1].averageSeconds)
+    : "—";
   const stats = [
     {
       key: "last",
@@ -1892,6 +2018,7 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
       empty: !averageReady,
       state: averageReady ? "ok" : "empty",
       sub: averageReady ? "" : averageMessage,
+      openAria: t(lang, "stat_average_open_aria", { value: averageAccessibleValue }),
       chart: averageChart,
     },
     {
@@ -1951,6 +2078,7 @@ function buildViewModel(model, config, lang, timeZone, now, runtimeOverride) {
     stats,
     availability: { periods, notes },
     history,
+    averageDialog,
   });
 }
 
@@ -2073,6 +2201,75 @@ function renderAvailabilityMarkup(vm, elementClass) {
       : "")
     + "</section>";
 }
+function renderAverageDialogMarkup(vm) {
+  const lang = vm && vm.language ? vm.language : "en";
+  const s = STRINGS[lang] || STRINGS.en;
+  const dialog = vm && vm.averageDialog;
+  if (!dialog) return "";
+  const points = Array.isArray(dialog.points) ? dialog.points : [];
+  const count = dialog.count || 0;
+  const chart = dialog.geometry || {};
+  let chartMarkup;
+  if (count > 0) {
+    const yMarkup = (dialog.yLabels || [])
+      .map((label) => `<span class="po-dialog-chart-y-label${(dialog.yLabels || []).length === 1 ? " po-dialog-chart-y-label--single" : ""}">${escapeHtml(label)}</span>`)
+      .join("");
+    const xClass = dialog.xLabels.length === 1 ? "single" : dialog.xLabels.length === 2 ? "double" : "triple";
+    const xMarkup = (dialog.xLabels || [])
+      .map((label) => `<span class="po-dialog-chart-x-label">${escapeHtml(label || "—")}</span>`)
+      .join("");
+    chartMarkup = `<div class="po-dialog-chart" role="img" aria-label="${escapeHtml(dialog.ariaLabel)}">`
+      + `<span class="po-dialog-chart-y" aria-hidden="true">${yMarkup}</span>`
+      + '<div class="po-dialog-chart-plot">'
+      + '<svg class="po-dialog-chart-svg" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true" focusable="false">'
+      + '<path class="po-dialog-chart-grid" d="M0 6 H100 M0 20 H100 M0 34 H100" vector-effect="non-scaling-stroke"/>'
+      + (chart.area ? `<path class="po-dialog-chart-area" d="${chart.area}"/>` : "")
+      + (chart.path ? `<path class="po-dialog-chart-line" d="${chart.path}" vector-effect="non-scaling-stroke"/>` : "")
+      + (chart.dots ? `<path class="po-dialog-chart-dot" d="${chart.dots}" vector-effect="non-scaling-stroke"/>` : "")
+      + "</svg></div>"
+      + `<div class="po-dialog-chart-x po-dialog-chart-x--${xClass}" aria-hidden="true">${xMarkup}</div>`
+      + "</div>";
+  } else {
+    chartMarkup = `<div class="po-dialog-chart-empty"><span class="po-stat-empty">—</span><p class="po-dialog-note">${escapeHtml(dialog.message)}</p></div>`;
+  }
+  const note = count > 0 && dialog.limited
+    ? `<p class="po-dialog-note">${escapeHtml(dialog.message)}</p>`
+    : "";
+  const pointsMarkup = count > 0
+    ? `<ol class="po-dialog-points" aria-label="${escapeHtml(s.stat_average_dialog_points_aria)}">`
+      + points.map((point) => `<li class="po-dialog-point" data-point-index="${point.index}" data-average-seconds="${point.averageSeconds}"${point.sampleCount !== null ? ` data-sample-count="${point.sampleCount}"` : ""}>`
+        + `<span class="po-dialog-point-index">#${point.index}</span>`
+        + `<span class="po-dialog-point-when">${escapeHtml(point.label || "—")}</span>`
+        + `<span class="po-dialog-point-value">${escapeHtml(point.valueText)}</span>`
+        + (point.sampleText ? `<span class="po-dialog-point-sample">${escapeHtml(point.sampleText)}</span>` : "")
+        + "</li>").join("")
+      + "</ol>"
+    : "";
+  const windowText = t(lang, "stat_average_dialog_window", { window: dialog.window });
+  return '<div class="po-dialog-surface">'
+    + '<header class="po-dialog-head">'
+    + `<span class="po-icon-well po-dialog-icon">${mdiIcon("mdi:timer-outline", "po-tile-icon")}</span>`
+    + '<div class="po-dialog-heading">'
+    + `<h2 class="po-dialog-title" id="po-average-dialog-title">${escapeHtml(s.stat_average)}</h2>`
+    + `<p class="po-dialog-description" id="po-average-dialog-description">${escapeHtml(t(lang, "stat_average_dialog_description", { window: dialog.window }))}</p>`
+    + "</div>"
+    + `<button type="button" class="po-dialog-close" data-action="close-average" aria-label="${escapeHtml(s.stat_average_dialog_close)}" autofocus>${mdiIcon("mdi:close", "po-dialog-close-icon")}</button>`
+    + "</header>"
+    + '<div class="po-dialog-body">'
+    + '<div class="po-dialog-summary">'
+    + `<div class="po-dialog-current"><span class="po-dialog-current-label">${escapeHtml(s.stat_average_dialog_current)}</span><strong class="po-dialog-current-value">${escapeHtml(dialog.latestText)}</strong></div>`
+    + `<span class="po-dialog-count">${escapeHtml(t(lang, "stat_average_dialog_included", { count }))}</span>`
+    + "</div>"
+    + '<section class="po-dialog-section">'
+    + `<div class="po-dialog-section-head"><h3 class="po-dialog-section-title">${escapeHtml(s.stat_average_dialog_points_title)}</h3><span class="po-dialog-window">${escapeHtml(windowText)}</span></div>`
+    + chartMarkup
+    + note
+    + "</section>"
+    + pointsMarkup
+    + "</div>"
+    + "</div>";
+}
+
 function renderMarkup(vm, config, historyExpanded = true, runtimeDetailsExpanded = true) {
   void config;
   const s = STRINGS[vm.language] || STRINGS.en;
@@ -2161,20 +2358,21 @@ function renderMarkup(vm, config, historyExpanded = true, runtimeDetailsExpanded
     }
     if (stat.key === "average") {
       const chart = stat.chart;
+      const triggerAttrs = `type="button" data-action="open-average" aria-haspopup="dialog" aria-controls="po-average-dialog" aria-label="${escapeHtml(stat.openAria)}"`;
       if (!chart.sufficient) {
-        return `<article class="po-stat po-stat--average" data-stat="average" data-state="empty" data-points="${chart.count}" data-window="${chart.window}">`
+        return `<button class="po-stat po-stat--average" ${triggerAttrs} data-stat="average" data-state="empty" data-points="${chart.count}" data-window="${chart.window}">`
           + statHead(stat)
-          + `<div class="po-stat-average-empty"><span class="po-stat-empty">—</span><span class="po-stat-sub">${escapeHtml(chart.message)}</span></div>`
-          + "</article>";
+          + `<span class="po-stat-average-empty"><span class="po-stat-empty">—</span><span class="po-stat-sub">${escapeHtml(chart.message)}</span></span>`
+          + "</button>";
       }
-      return `<article class="po-stat po-stat--average" data-stat="average" data-state="ok" data-points="${chart.count}" data-window="${chart.window}" data-sample-count="${chart.sampleCount}" data-latest="${escapeHtml(chart.latestText)}">`
+      return `<button class="po-stat po-stat--average" ${triggerAttrs} data-stat="average" data-state="ok" data-points="${chart.count}" data-window="${chart.window}" data-sample-count="${chart.sampleCount}" data-latest="${escapeHtml(chart.latestText)}">`
         + statHead(stat)
-        + `<div class="po-stat-average-chartwrap" role="img" aria-label="${escapeHtml(chart.ariaLabel)}">`
+        + `<span class="po-stat-average-chartwrap" role="img" aria-label="${escapeHtml(chart.ariaLabel)}">`
         + `<span class="po-stat-average-latest" aria-hidden="true">${escapeHtml(chart.latestText)}</span>`
         + '<svg class="po-stat-average-chart" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true" focusable="false">'
         + `<path class="po-stat-average-area" d="${chart.area}"/>`
         + `<path class="po-stat-average-line" d="${chart.path}" vector-effect="non-scaling-stroke"/>`
-        + "</svg></div></article>";
+        + "</svg></span></button>";
     }
     const reading = stat.count.number !== "—"
       ? `<span class="po-stat-number">${escapeHtml(stat.count.number)}</span><span class="po-stat-unit">${escapeHtml(stat.count.unit)}</span>`
@@ -2302,6 +2500,9 @@ class PowerOutagesCard extends HTMLElement {
     this._domPatchCount = 0;
     this._clockTickCount = 0;
     this._clockDomUpdateCount = 0;
+    this._averageDialog = null;
+    this._averageDialogTrigger = null;
+    this._averageDialogOpen = false;
   }
 
   static get version() {
@@ -2553,6 +2754,11 @@ class PowerOutagesCard extends HTMLElement {
 
   disconnectedCallback() {
     this._isConnected = false;
+    if (this._averageDialog && this._averageDialog.open && typeof this._averageDialog.close === "function") {
+      try { this._averageDialog.close(); } catch (error) { /* already detached */ }
+    }
+    this._averageDialogOpen = false;
+    this._averageDialogTrigger = null;
     this._detachVisibilityListener();
     this._clearRuntimeTimers();
     this._releaseInstanceOwner();
@@ -2895,6 +3101,123 @@ class PowerOutagesCard extends HTMLElement {
     if (runtimeToggle && !this._boundControls.has(runtimeToggle)) {
       runtimeToggle.addEventListener("click", () => this._toggleRuntimeDetails());
       this._boundControls.add(runtimeToggle);
+    }
+    const averageTrigger = this.shadowRoot.querySelector("[data-action='open-average']");
+    if (averageTrigger && !this._boundControls.has(averageTrigger)) {
+      averageTrigger.addEventListener("click", () => this._openAverageDialog());
+      this._boundControls.add(averageTrigger);
+    }
+  }
+
+  _ensureAverageDialog() {
+    if (!this.shadowRoot || typeof document === "undefined" || !document || typeof document.createElement !== "function") return null;
+    if (this._averageDialog && this._averageDialog.parentNode === this.shadowRoot) return this._averageDialog;
+    const dialog = document.createElement("dialog");
+    dialog.className = "po-dialog po-average-dialog";
+    dialog.id = "po-average-dialog";
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("aria-modal", "true");
+    dialog.setAttribute("aria-labelledby", "po-average-dialog-title");
+    dialog.setAttribute("aria-describedby", "po-average-dialog-description");
+    dialog.innerHTML = renderAverageDialogMarkup(this._viewModel);
+    dialog.addEventListener("click", (event) => this._onAverageDialogClick(event));
+    dialog.addEventListener("keydown", (event) => this._onAverageDialogKeydown(event));
+    dialog.addEventListener("close", () => this._onAverageDialogClosed());
+    this.shadowRoot.appendChild(dialog);
+    this._averageDialog = dialog;
+    return dialog;
+  }
+
+  _onAverageDialogKeydown(event) {
+    const dialog = this._averageDialog;
+    if (!dialog || !dialog.open || !event || event.key !== "Tab") return;
+    const focusable = Array.from(dialog.querySelectorAll("button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])")).filter((el) => !el.hidden && typeof el.getClientRects === "function" && el.getClientRects().length > 0);
+    if (!focusable.length) {
+      event.preventDefault();
+      if (typeof dialog.focus === "function") dialog.focus();
+      return;
+    }
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    const active = this.shadowRoot ? this.shadowRoot.activeElement : null;
+    if (!dialog.contains(active)) {
+      event.preventDefault();
+      (event.shiftKey ? last : first).focus();
+      return;
+    }
+    if (!event.shiftKey && active === last) {
+      event.preventDefault();
+      first.focus();
+    } else if (event.shiftKey && active === first) {
+      event.preventDefault();
+      last.focus();
+    }
+  }
+
+  _onAverageDialogClick(event) {
+    const dialog = this._averageDialog;
+    if (!dialog) return;
+    const target = event && event.target;
+    if (target && typeof target.closest === "function" && target.closest("[data-action='close-average']")) {
+      this._closeAverageDialog();
+      return;
+    }
+    if (target === dialog) {
+      const rect = dialog.getBoundingClientRect();
+      const outside = event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom;
+      if (outside) this._closeAverageDialog();
+    }
+  }
+
+  _openAverageDialog() {
+    if (!this._config || !this._hass || !this._viewModel || !this._viewModel.found) return false;
+    this._averageDialogTrigger = this.shadowRoot ? this.shadowRoot.querySelector("[data-action='open-average']") : null;
+    const dialog = this._ensureAverageDialog();
+    if (!dialog) return false;
+    const markup = renderAverageDialogMarkup(this._viewModel);
+    if (markup) dialog.innerHTML = markup;
+    this._averageDialogOpen = true;
+    if (typeof dialog.showModal === "function") {
+      if (!dialog.open) {
+        try {
+          dialog.showModal();
+        } catch (error) {
+          dialog.setAttribute("open", "");
+        }
+      }
+    } else {
+      dialog.setAttribute("open", "");
+    }
+    const closeButton = dialog.querySelector("[data-action='close-average']");
+    if (closeButton && typeof closeButton.focus === "function") closeButton.focus({ preventScroll: true });
+    return true;
+  }
+
+  _closeAverageDialog() {
+    const dialog = this._averageDialog;
+    if (!dialog) return false;
+    if (dialog.open) {
+      if (typeof dialog.close === "function") dialog.close();
+      else {
+        dialog.removeAttribute("open");
+        this._onAverageDialogClosed();
+      }
+    } else if (this._averageDialogOpen) {
+      this._onAverageDialogClosed();
+    }
+    return true;
+  }
+
+  _onAverageDialogClosed() {
+    this._averageDialogOpen = false;
+    const trigger = this._averageDialogTrigger;
+    this._averageDialogTrigger = null;
+    if (trigger && typeof trigger.focus === "function" && trigger.isConnected !== false) {
+      try {
+        trigger.focus({ preventScroll: true });
+      } catch (error) {
+        trigger.focus();
+      }
     }
   }
 
@@ -4298,6 +4621,9 @@ const INTERNALS = {
   AVERAGE_CHART_MIN_POINTS,
   computeRollingAverageSeries,
   rollingAverageChartGeometry,
+  rollingAverageDialogChartGeometry,
+  buildAverageDialogModel,
+  renderAverageDialogMarkup,
   renderAvailabilityMarkup,
   renderRuntimeTileMarkup,
   defaultRuntimeConfig,
