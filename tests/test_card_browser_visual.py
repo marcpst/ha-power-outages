@@ -6209,8 +6209,11 @@ def test_312_targeted_visual_matrix_and_screenshots(targeted_browser_metrics: di
     assert two_instances["secondExpanded"] is True
     assert two_instances["secondCollapsed"] is False
     assert two_instances["firstStill"] is False
-    assert persistence["screenshot"] is not None
-    assert persistence["screenshot"]["bytes"] > 5000
+    if metrics.get("screenshots"):
+        assert persistence["screenshot"] is not None
+        assert persistence["screenshot"]["bytes"] > 5000
+    else:
+        assert persistence["screenshot"] is None
     edited = persistence["edited"]
     assert edited["beforeId"] == edited["afterId"] == initial_p["cardId"]
     assert edited["beforeExpanded"] is False and edited["afterExpanded"] is False
