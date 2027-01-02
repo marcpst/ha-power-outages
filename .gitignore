@@ -47,6 +47,9 @@ events.json
 events.csv
 pge_outages/
 
+# Local diagnostic packages (private telemetry; never commit)
+/diagnostics/
+
 # IDE and OS
 .DS_Store
 ._*

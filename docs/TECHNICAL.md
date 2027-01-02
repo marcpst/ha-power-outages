@@ -1,15 +1,20 @@
 # Power Outages — technical reference
 
-This reference describes Power Outages **3.3.2** for maintainers and advanced users. It covers
+This reference describes Power Outages **3.3.3** for maintainers and advanced users. It covers
 the integration backend, the schema-3 battery runtime model, the visual card/editor rebuild,
 per-card visibility and order configuration, notifications, Halcyon token integration,
-compatibility contracts and validation. Version 3.3.2 is a presentation and documentation patch
-of 3.3.1: it adds the bilingual showcase (`assets/screenshots/en/`, `assets/screenshots/pl/`),
-the shared vector mockup (`assets/mockups/iphone-blueprint.svg`), the offline synthetic generator
-(`scripts/render-showcase.py`, `scripts/showcase_data.py`) and a refreshed blueprint brand icon.
+compatibility contracts and validation. Version 3.3.3 is a runtime data-quality patch: a
+`stale_data` response no longer exposes previous `load_power_w`, `load_power_kw`, `soc_percent`
+or derived SOC/energy metrics, and its stale source entry is marked without numeric values; the
+legacy `stale` path likewise omits measured values. The card omits missing metrics and notification
+placeholders render `—`; status literals, the runtime formula, entities, services, history,
+statistics and configuration are unchanged. The 3.3.2 presentation and documentation work remains:
+the bilingual showcase (`assets/screenshots/en/`, `assets/screenshots/pl/`), the shared vector
+mockup (`assets/mockups/iphone-blueprint.svg`), the offline synthetic generator
+(`scripts/render-showcase.py`, `scripts/showcase_data.py`) and the refreshed blueprint brand icon.
 Integration logic, card logic, runtime and SOC calculations, outage detection, history,
 uptime/downtime definitions, statistics, entities, services, notifications and configuration are
-unchanged. Version 3.3.1 introduced the card
+unchanged from 3.3.2. Version 3.3.1 introduced the card
 editor's **Visibility and order** section now uses one row per tile with a drag handle
 (`data-layout-drag-handle`, `draggable="true"`), localized name, dynamic **Ukryj/Pokaż**
 (**Hide/Show**) button and separate Up/Down buttons. `moveLayoutOrderByOffset` swaps an item by
@@ -148,9 +153,13 @@ available energy is 0; equal to minimum with positive load returns value 0 (`00:
 returns `no_load` with value null and all other known metrics preserved; the card shows **—** /
 **Brak obciążenia** and never infinity. Missing/invalid/wrong-unit/unavailable/stale inputs return
 `not_configured`, `invalid_unit`, `invalid_value`, `invalid_capacity`, `invalid_soc_range`,
-`stale_data` or `unavailable`, and the card shows **— / Brak danych**. The response carries
-`schema_version`, `capacity_kwh`, `capacity_source`, `capacity_details`, `available_energy_kwh`,
-`soc_percent`, `min_soc_percent`, `max_soc_percent`, `effective_soc_percent`,
+`stale_data` or `unavailable`, and the card shows **— / Brak danych**. A `stale_data` response
+does not expose measurement-derived fields (`load_power_w`, `load_power_kw`, `soc_percent`,
+`available_soc_percent`, `available_energy_kwh`) or numeric values in the stale source entry, so an
+old load reading is never presented as current telemetry. Legacy stale responses likewise omit
+`load_power_w` and `soc_percent` while retaining capacity/reserve/efficiency configuration fields.
+The response carries `schema_version`, `capacity_kwh`, `capacity_source`, `capacity_details`,
+`available_energy_kwh`, `soc_percent`, `min_soc_percent`, `max_soc_percent`, `effective_soc_percent`,
 `available_soc_percent`, `load_power_w`, `load_power_kw`, `valid_until` and per-parameter
 `sources` (`source`, `label_key`, `entity_id`, `value`, `unit`, status/error when invalid).
 
@@ -584,7 +593,7 @@ earlier 3.0 captures remain for historical reference.
 Test tiers:
 
 - **Quick local:** `npm run check` (build, syntax, card validator, functional Node tests with
-  1152 assertions, runtime Node tests with 305 assertions), targeted Firefox 3.3.1 visual test (four
+  1152 assertions, runtime Node tests with 306 assertions), targeted Firefox 3.3.1 visual test (four
   key themes — Halcyon Modern Dark/Light and HA Default Dark/Light — × widths 360/390/430/640/768/1024/1440
   px × normal/outage states = 56 card renders, plus runtime disclosure
   keyboard/focus/animation/re-render checks including Enter/Space/click operation, ARIA semantics,

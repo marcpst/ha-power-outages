@@ -523,9 +523,10 @@ function okResult(seconds = 20160, extra = {}) {
   ok(html.includes('data-state="soc_below_min"') && html.includes("Brak danych"), "SOC below reserve renders No data rather than negative runtime");
 
   card._runtimeRequestSeq = 5;
-  card._applyRuntimeResult(5, { mode: "calculated", status: "stale_data", value: 1000, error_field: "soc_entity" });
+  card._applyRuntimeResult(5, { mode: "calculated", status: "stale_data", value: null, error_field: "soc_entity", load_power_w: null, load_power_kw: null, soc_percent: null });
   html = visibleMarkup(card);
   ok(html.includes('data-state="stale_data"') && html.includes("Brak danych"), "stale calculation renders No data");
+  ok(!html.includes('data-runtime-metric="load"') && !html.includes('data-load-w='), "stale calculation omits stale load telemetry");
 
   // Legacy runtime sensor contract still renders the backend value and stale state.
   const legacyCard = new pickerI.PowerOutagesCard();

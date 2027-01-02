@@ -405,12 +405,61 @@ async def test_stale_load_or_soc_is_rejected(hass: HomeAssistant, freezer) -> No
     stale = runtime_api.calculate_runtime(fake_hass, _params())
     _assert_no_value(stale, RUNTIME_STATUS_STALE_DATA)
     assert stale["error_field"] == "load_entity"
+    assert stale["load_power_w"] is None
+    assert stale["load_power_kw"] is None
 
     fake_load.last_reported = now.timestamp()
     fake_soc.last_reported = stale_load
     stale_soc = runtime_api.calculate_runtime(fake_hass, _params())
     _assert_no_value(stale_soc, RUNTIME_STATUS_STALE_DATA)
     assert stale_soc["error_field"] == "soc_entity"
+    assert stale_soc["load_power_w"] is None
+    assert stale_soc["load_power_kw"] is None
+    assert stale_soc["soc_percent"] is None
+
+
+async def test_stale_data_never_returns_previous_load_or_measurements(
+    hass: HomeAssistant, freezer
+) -> None:
+    freezer.move_to(FROZEN)
+    _set_defaults(hass, load="1910", load_unit="W")
+    fresh = runtime_api.calculate_runtime(hass, _params())
+    assert fresh["status"] == RUNTIME_STATUS_OK
+    assert fresh["load_power_w"] == pytest.approx(1910.0)
+    assert fresh["load_power_kw"] == pytest.approx(1.91)
+    assert fresh["soc_percent"] == pytest.approx(80.0)
+
+    freezer.move_to("2026-12-31 12:05:01+00:00")
+    stale = runtime_api.calculate_runtime(hass, _params())
+    _assert_no_value(stale, RUNTIME_STATUS_STALE_DATA)
+    assert stale["error_field"] == "load_entity"
+    assert stale["load_power_w"] is None
+    assert stale["load_power_kw"] is None
+    assert stale["soc_percent"] is None
+    assert stale["available_energy_kwh"] is None
+    load_source = stale["sources"]["load"]
+    assert load_source["status"] == RUNTIME_STATUS_STALE_DATA
+    assert "value" not in load_source
+    assert "value_w" not in load_source
+    assert "value_kw" not in load_source
+
+    # A fresh load after expiry is accepted again, but a stale SOC still blocks
+    # the calculation without returning the fresh load as an overall result.
+    _set(hass, LOAD, "1910", "W")
+    stale_soc = runtime_api.calculate_runtime(hass, _params())
+    _assert_no_value(stale_soc, RUNTIME_STATUS_STALE_DATA)
+    assert stale_soc["error_field"] == "soc_entity"
+    assert stale_soc["load_power_w"] is None
+    assert stale_soc["load_power_kw"] is None
+    assert stale_soc["soc_percent"] is None
+    assert stale_soc["sources"]["soc"]["status"] == RUNTIME_STATUS_STALE_DATA
+    assert "value" not in stale_soc["sources"]["soc"]
+
+    _set(hass, SOC, "80", "%")
+    recovered = runtime_api.calculate_runtime(hass, _params())
+    assert recovered["status"] == RUNTIME_STATUS_OK
+    assert recovered["load_power_w"] == pytest.approx(1910.0)
+    assert recovered["soc_percent"] == pytest.approx(80.0)
 
 
 async def test_valid_until_uses_oldest_live_input(hass: HomeAssistant, freezer) -> None:

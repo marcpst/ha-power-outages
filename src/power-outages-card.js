@@ -3,7 +3,7 @@
  * Home Assistant / local fallbacks. Battery runtime is configured per card and
  * calculated by the integration through the dedicated power_outages/runtime_calculate
  * WebSocket operation; this file never implements the runtime formula. */
-const CARD_VERSION = "3.3.2";
+const CARD_VERSION = "3.3.3";
 const CARD_TYPE = "power-outages-card";
 const EDITOR_TYPE = "power-outages-card-editor";
 const STYLE = "__PO_STYLES__";

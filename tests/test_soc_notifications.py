@@ -163,6 +163,21 @@ async def test_configured_outage_and_restore_fire_once_after_confirmation(
     assert len(calls) == 2
 
 
+async def test_stale_runtime_inputs_do_not_expose_previous_load_in_notifications(
+    hass: HomeAssistant, freezer
+) -> None:
+    entry, _calls = await _setup_custom(hass, freezer, _notifications([]))
+    manager = entry.runtime_data
+    variables = manager._notification_variables()
+    assert variables["load"] == "2.0 kW"
+    assert variables["runtime"] == "06:00:00"
+
+    await advance(hass, freezer, 301)
+    stale_variables = manager._notification_variables()
+    assert stale_variables["load"] == "—"
+    assert stale_variables["runtime"] == "—"
+
+
 async def test_short_interruption_does_not_send_configured_restore_notification(
     hass: HomeAssistant, freezer
 ) -> None:

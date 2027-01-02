@@ -48,7 +48,7 @@ Requirements: Home Assistant 2026.10.0 or newer and a binary sensor showing main
 ### HACS or Home Assistant Marketplace
 
 1. Open **HACS → Integrations**, search for **Power Outages**, or add `https://github.com/marcpst/ha-power-outages` as a custom repository of type *Integration*.
-2. Install version **3.3.2**.
+2. Install version **3.3.3**.
 3. Restart Home Assistant when prompted.
 
 ### Manual installation

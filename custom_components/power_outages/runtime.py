@@ -240,19 +240,22 @@ def estimate_runtime(
     if load_status != RUNTIME_STATUS_OK or load_watts is None:
         result["status"] = load_status
         return result
-    result["load_power_w"] = load_watts
 
     soc, soc_status = battery_soc_percent(soc_value, soc_unit)
     if soc_status != RUNTIME_STATUS_OK or soc is None:
         result["status"] = soc_status
         return result
-    result["soc_percent"] = soc
 
     if is_stale(load_reported_at, now, max_age_seconds=max_age_seconds) or is_stale(
         soc_reported_at, now, max_age_seconds=max_age_seconds
     ):
         result["status"] = RUNTIME_STATUS_STALE
         return result
+
+    # Expose measured values only after both readings pass validation and
+    # freshness checks; stale responses must not carry old telemetry.
+    result["load_power_w"] = load_watts
+    result["soc_percent"] = soc
 
     if soc < min_soc:
         result["status"] = RUNTIME_STATUS_SOC_BELOW_MIN

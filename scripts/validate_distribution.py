@@ -68,6 +68,8 @@ REQUIRED_FILES = (
     "docs/release-notes/3.3.1.pl.md",
     "docs/release-notes/3.3.2.en.md",
     "docs/release-notes/3.3.2.pl.md",
+    "docs/release-notes/3.3.3.en.md",
+    "docs/release-notes/3.3.3.pl.md",
     "assets/mockups/iphone-blueprint.svg",
     "assets/screenshots/en/overview.png",
     "assets/screenshots/en/outage.png",
@@ -636,7 +638,7 @@ def validate_docs(version: str) -> None:
     assert "Brand icon" in credits and "docs/branding/power-outages-icon.svg" in credits
     tech = (ROOT / "docs" / "TECHNICAL.md").read_text(encoding="utf-8")
     for needle in (
-        "Power Outages **3.3.2**",
+        "Power Outages **3.3.3**",
         "runtime_api.py",
         "runtime_sources.py",
         "notification_settings.py",
@@ -665,7 +667,7 @@ def validate_docs(version: str) -> None:
         "24 editor layouts",
         "56 card renders",
         "1152 assertions",
-        "305 assertions",
+        "306 assertions",
         "po-availability-head",
         "po-availability-divider",
         "po-availability-caption",
@@ -743,9 +745,11 @@ def validate_docs(version: str) -> None:
         "## Changes in 3.3.0",
         "## Changes in 3.3.1",
         "## Changes in 3.3.2",
+        "## Changes in 3.3.3",
     ):
         assert section in migration, f"migration guide section: {section}"
-    assert "**3.3.2**" in migration
+    assert "**3.3.3**" in migration
+    assert "**3.3.2**" not in migration
     assert "**3.3.1**" not in migration
     assert "**3.3.0**" not in migration
     assert "**3.2.2**" not in migration
@@ -786,12 +790,12 @@ def validate_docs(version: str) -> None:
         assert f"v{version}" in notes, f"{language} release notes release tag"
         assert HALCYON_REPO in notes, f"{language} release notes credit Halcyon"
         assert len(notes.splitlines()) <= 40, f"{language} release notes stay concise"
-        for needle in ("Home Assistant", "SOC", "blueprint", version):
+        for needle in ("Home Assistant", "SOC", "stale_data", "no_load", "load_power_w", "runtime"):
             assert needle in notes, f"{language} release notes mention {needle}"
         language_words = (
-            ("Visibility and order", "Hide", "Show", "drag", "preview")
+            ("stale_data", "no_load", "notification", "legacy", "runtimeDataFromBackend")
             if language == "en"
-            else ("Widoczność i kolejność", "Ukryj", "Pokaż", "Przeciąganie", "podgląd")
+            else ("stale_data", "no_load", "powiadomień", "estymator", "runtimeDataFromBackend")
         )
         for needle in language_words:
             assert needle in notes, f"{language} release notes mention {needle}"
@@ -846,7 +850,7 @@ def main() -> None:
     assert manifest["issue_tracker"] == "https://github.com/marcpst/ha-power-outages/issues"
     assert manifest["integration_type"] == "hub" and manifest["iot_class"] == "local_push"
     version = manifest["version"]
-    assert version == "3.3.2", "manifest version is 3.3.2"
+    assert version == "3.3.3", "manifest version is 3.3.3"
     assert package["version"] == version, "package.json version matches manifest"
     assert hacs.get("name") == "Power Outages" and hacs.get("render_readme") is True
     assert hacs.get("homeassistant") == "2026.10.0", "minimum HA supports local brand assets"
@@ -945,6 +949,8 @@ def main() -> None:
         "docs/release-notes/3.3.1.pl.md",
         "docs/release-notes/3.3.2.en.md",
         "docs/release-notes/3.3.2.pl.md",
+        "docs/release-notes/3.3.3.en.md",
+        "docs/release-notes/3.3.3.pl.md",
     ):
         check_local_markdown_links(markdown)
     for screenshot in (

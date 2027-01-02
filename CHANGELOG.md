@@ -4,6 +4,19 @@ All notable changes to Power Outages are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## 3.3.3 — 2027-01-02
+
+### Fixed
+
+- **Stale runtime telemetry withheld.** Schema-3 `stale_data` responses no longer include previous `load_power_w`, `load_power_kw`, `soc_percent` or derived SOC/energy metrics; the stale source entry is marked `stale_data` and drops its previous numeric value. Legacy `estimate_runtime()` and runtime sensor `stale` responses likewise omit `load_power_w` and `soc_percent` while retaining capacity, reserve and efficiency configuration fields.
+- **Card and notification placeholders stay truthful.** Missing load values are omitted from the Load metric in the card, which shows **— / No data** instead of an old reading; `{load}` and `{runtime}` notification placeholders render `—` while inputs are stale.
+
+### Compatibility
+
+- Patch release only: zero load remains `no_load`, missing or unavailable inputs remain `unavailable`, invalid values remain `invalid_value`, and stale inputs keep `stale_data` (schema 3) or `stale` (legacy). Response keys, runtime formula, entities, `unique_id` values, history, statistics, services, notifications and configuration are unchanged; no migration is required.
+
+[3.3.3]: https://github.com/marcpst/ha-power-outages/releases/tag/v3.3.3
+
 ## 3.3.2 — 2027-01-01
 
 ### Changed

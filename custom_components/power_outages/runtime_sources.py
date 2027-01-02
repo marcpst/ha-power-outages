@@ -240,6 +240,15 @@ def _fail(result: dict[str, Any], status: str, error_field: str | None = None) -
     return result
 
 
+def _mark_source_stale(result: dict[str, Any], key: str) -> None:
+    entry = result.get("sources", {}).get(key)
+    if not isinstance(entry, dict):
+        return
+    for field in ("value", "value_w", "value_kw"):
+        entry.pop(field, None)
+    entry["status"] = RUNTIME_STATUS_STALE_DATA
+
+
 def _read_state(
     hass: Any,
     entity_id: str,
@@ -564,8 +573,6 @@ def calculate_simple_runtime(
     soc, soc_state, status, error_field = _resolve_soc(hass, params, result, allowed_entities)
     if status is not None or soc is None:
         return _fail(result, status or RUNTIME_STATUS_UNAVAILABLE, error_field)
-    result["soc_percent"] = soc
-
     min_soc, status, error_field = _resolve_soc_limit(
         hass,
         params,
@@ -597,14 +604,20 @@ def calculate_simple_runtime(
     load_w, load_state, status, error_field = _resolve_load(hass, params, result, allowed_entities)
     if status is not None or load_w is None:
         return _fail(result, status or RUNTIME_STATUS_UNAVAILABLE, error_field)
-    result["load_power_w"] = load_w
-    result["load_power_kw"] = load_w / 1000.0
 
     now = dt_util.utcnow()
     if is_stale(_reported_at(load_state), now):
+        _mark_source_stale(result, "load")
         return _fail(result, RUNTIME_STATUS_STALE_DATA, "load_entity")
     if is_stale(_reported_at(soc_state), now):
+        _mark_source_stale(result, "soc")
         return _fail(result, RUNTIME_STATUS_STALE_DATA, "soc_entity")
+
+    # Measurement fields are exposed only after freshness validation, so a
+    # stale_data response never presents an old reading as current telemetry.
+    result["soc_percent"] = soc
+    result["load_power_w"] = load_w
+    result["load_power_kw"] = load_w / 1000.0
 
     effective_soc = min(soc, max_soc)
     available_soc = max(0.0, effective_soc - min_soc)

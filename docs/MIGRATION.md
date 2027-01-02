@@ -1,7 +1,7 @@
 # Migrating from the legacy outage archive
 
 This short guide is for installations that used the earlier YAML/script outage solution. It
-maps that solution to the `power_outages` integration (current version **3.3.2**) and shows how
+maps that solution to the `power_outages` integration (current version **3.3.3**) and shows how
 to migrate without losing history or sending duplicate notifications. Examples use synthetic
 entity names; use your own entities in Home Assistant.
 
@@ -589,6 +589,19 @@ Home Assistant Companion `mobile_app_*` services; all other messages remain non-
 - **Public documentation simplified.** README, changelog, release notes and GitHub repository
   description focus on features, installation and configuration; technical details stay here and
   in `TECHNICAL.md`.
+
+## Changes in 3.3.3
+
+- **Stale runtime telemetry.** When a live load or SOC input exceeds the freshness window, schema-3
+  responses return `stale_data` without previous `load_power_w`, `load_power_kw`, `soc_percent`
+  or derived SOC/energy metrics, and the stale source entry is marked without numeric values. The
+  legacy estimator and runtime sensor `stale` responses likewise omit `load_power_w` and
+  `soc_percent` while retaining configuration fields. The card omits missing metrics, shows
+  **— / Brak danych**, and notification placeholders `{load}` and `{runtime}` render `—`.
+- **Compatibility.** Status literals (`no_load`, `unavailable`, `invalid_value`, `stale_data`,
+  legacy `stale`), response keys, runtime formula, entities, `unique_id` values, history,
+  statistics, services, notifications and configuration are unchanged. No migration or
+  configuration change is required and nothing is deployed to Home Assistant.
 
 ## Changes in 3.3.2
 

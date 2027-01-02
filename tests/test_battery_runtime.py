@@ -603,6 +603,41 @@ def test_estimate_rejects_stale_load_or_soc() -> None:
     )
 
 
+def test_stale_estimate_never_returns_previous_measurements() -> None:
+    now = datetime(2026, 12, 31, 12, 0, tzinfo=UTC)
+    fresh_ts = now.timestamp() - 10
+    stale_ts = now.timestamp() - runtime.MAX_RUNTIME_INPUT_AGE_SECONDS - 1
+    inputs: dict[str, Any] = {
+        "load_value": "1910",
+        "load_unit": "W",
+        "soc_value": "80",
+        "soc_unit": "%",
+        "capacity_kwh": 16,
+        "now": now,
+    }
+    fresh = runtime.estimate_runtime(**inputs, load_reported_at=fresh_ts, soc_reported_at=fresh_ts)
+    assert fresh["status"] == runtime.RUNTIME_STATUS_OK
+    assert fresh["load_power_w"] == pytest.approx(1910.0)
+    assert fresh["soc_percent"] == pytest.approx(80.0)
+
+    stale_load = runtime.estimate_runtime(
+        **inputs, load_reported_at=stale_ts, soc_reported_at=fresh_ts
+    )
+    assert stale_load["status"] == runtime.RUNTIME_STATUS_STALE
+    assert stale_load["value"] is None
+    assert stale_load["load_power_w"] is None
+    assert stale_load["soc_percent"] is None
+    assert stale_load["available_energy_wh"] is None
+
+    stale_soc = runtime.estimate_runtime(
+        **inputs, load_reported_at=fresh_ts, soc_reported_at=stale_ts
+    )
+    assert stale_soc["status"] == runtime.RUNTIME_STATUS_STALE
+    assert stale_soc["value"] is None
+    assert stale_soc["load_power_w"] is None
+    assert stale_soc["soc_percent"] is None
+
+
 # ---------------------------------------------------------------------------
 # Migration, Options Flow and legacy runtime sensor compatibility
 # ---------------------------------------------------------------------------
@@ -858,6 +893,8 @@ async def test_stale_estimate_inputs_stop_producing_a_value(hass: HomeAssistant,
     assert state.attributes["status"] == "stale"
     assert state.attributes["source"] == "estimate"
     assert state.attributes["estimate"] is True
+    assert "load_power_w" not in state.attributes
+    assert "soc_percent" not in state.attributes
     diagnostics = await async_get_config_entry_diagnostics(hass, entry)
     assert diagnostics["runtime"]["battery_runtime"]["status"] == "stale"
     assert diagnostics["config"]["battery_runtime"]["status"] == "stale"
